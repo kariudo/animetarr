@@ -1,6 +1,7 @@
 import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
 import {
+  type SonarrFailure,
   sonarrFailureSchema,
   sonarrLookupSchema,
   type SonarrSeries,
@@ -54,6 +55,12 @@ export class Sonarr {
    * @returns Added series.
    */
   async addSeries(tvdbId: number): Promise<SonarrSeries> {
+    if (this.config.qualityProfileId === undefined) {
+      throw new HttpError(
+        500,
+        "Series can't be added because SONARR_QUALITY_PROFILE_ID is not a whole number. Correct it and restart Animetarr."
+      );
+    }
     // Use Sonarr to lookup the series for TVDB, since we need its properties.
     const found = firstOf(
       await this.client.request(`/series/lookup?term=tvdb:${tvdbId}`).catch(explain)
@@ -83,7 +90,7 @@ export class Sonarr {
           },
         },
       })
-      .catch(explainFailedAdd);
+      .catch((error: unknown) => this.explainFailedAdd(error));
 
     // Only report success if Sonarr returned the series that was added. For
     // example, a redirect can turn the request into a plain list of the library.
@@ -97,6 +104,63 @@ export class Sonarr {
     }
     return added.data;
   }
+
+  private explainFailedAdd(error: unknown): never {
+    if (error instanceof UpstreamError && error.upstreamStatus === 400) {
+      const failures = failuresIn(error.body);
+      if (
+        failures.some(
+          (failure) =>
+            failure.errorCode === "SeriesExistsValidator" ||
+            /already been added/i.test(failure.errorMessage)
+        )
+      ) {
+        throw alreadyAdded();
+      }
+      const reasons = failures
+        .map((failure) => this.presentable(failure.errorMessage))
+        .filter((reason) => reason !== undefined);
+      throw new HttpError(
+        422,
+        reasons.length > 0
+          ? `Sonarr refused the series: ${reasons.join(" ")}`
+          : "Sonarr refused the series."
+      );
+    }
+    // Something else added it at the same moment.
+    if (error instanceof UpstreamError && error.upstreamStatus === 409) throw alreadyAdded();
+    // The request may have arrived even though its answer did not.
+    if (error instanceof UpstreamError && error.kind !== "status") {
+      throw new UpstreamError(
+        "Sonarr",
+        error.kind,
+        `${error.message} The series may still have been added, so check Sonarr before trying again.`
+      );
+    }
+    return explain(error);
+  }
+
+  /** Sonarr's own words, if they are short and plain, without addresses or the key. */
+  private presentable(message: string): string | undefined {
+    const text = message
+      .trim()
+      .replaceAll(this.config.apiKey, "[API key]")
+      .replace(/\w+:\/\/\S+/g, "[address]");
+    return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
+  }
+}
+
+function alreadyAdded(): HttpError {
+  return new HttpError(409, "This series is already in Sonarr.");
+}
+
+/** Sonarr sends a list of validation errors, or an object with one message. */
+function failuresIn(body: unknown): SonarrFailure[] {
+  const items: unknown[] = Array.isArray(body) ? body : [body];
+  return items.flatMap((item) => {
+    const result = sonarrFailureSchema.safeParse(item);
+    return result.success ? [result.data] : [];
+  });
 }
 
 /** Sonarr 4 returns lists where earlier versions returned a single item. */
@@ -123,42 +187,14 @@ function explain(error: unknown): never {
       { upstreamStatus: error.upstreamStatus }
     );
   }
-  if (error.upstreamStatus === 404 || error.kind === "invalid-response") throw unexpectedReply();
-  throw error;
-}
-
-function explainFailedAdd(error: unknown): never {
-  if (error instanceof UpstreamError && error.upstreamStatus === 400) {
-    const body: unknown[] = Array.isArray(error.body) ? error.body : [error.body];
-    const failures = body.flatMap((item) => {
-      const result = sonarrFailureSchema.safeParse(item);
-      return result.success ? [result.data] : [];
-    });
-    if (
-      failures.some(
-        (failure) =>
-          failure.errorCode === "SeriesExistsValidator" ||
-          /already been added/i.test(failure.errorMessage)
-      )
-    ) {
-      throw new HttpError(409, "This series is already in Sonarr.");
-    }
-    const reasons = failures
-      .map((failure) => failure.errorMessage)
-      .join(" ")
-      .replace(/https?:\/\/\S+/gi, "[address]");
-    throw new HttpError(
-      422,
-      reasons ? `Sonarr refused the series: ${reasons}` : "Sonarr refused the series."
-    );
-  }
-  // The request may have arrived even though its answer did not.
-  if (error instanceof UpstreamError && error.kind !== "status") {
+  if (error.upstreamStatus && error.upstreamStatus >= 300 && error.upstreamStatus < 400) {
     throw new UpstreamError(
       "Sonarr",
-      error.kind,
-      `${error.message} The series may still have been added, so check Sonarr before trying again.`
+      "status",
+      "Sonarr's address redirects to a different one, which is not followed. Set SONARR_API_BASE_URL to the final address.",
+      { upstreamStatus: error.upstreamStatus }
     );
   }
-  return explain(error);
+  if (error.upstreamStatus === 404 || error.kind === "invalid-response") throw unexpectedReply();
+  throw error;
 }

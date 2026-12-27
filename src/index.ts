@@ -37,13 +37,18 @@ function logStartup(config: Config): void {
   console.log(
     `${banner}${line}Animetarr server is listening at http://localhost:${config.port}
   with:
-    Sonarr Quality Profile: ${config.sonarr.qualityProfileId}
+    Sonarr Quality Profile: ${config.sonarr.qualityProfileId ?? "not valid"}
     Sonarr Base Path: ${config.sonarr.rootFolderPath}
     TVDB API Key: ${config.tvdb.apiKey ? "custom (configured)" : "built-in"}${line}`
   );
 }
 
 const config = readConfig();
+if (config.sonarr.qualityProfileId === undefined) {
+  console.warn(
+    "SONARR_QUALITY_PROFILE_ID must be a whole number. Series can't be added until it is corrected."
+  );
+}
 const server = createServer(
   createApp({
     password: config.password,

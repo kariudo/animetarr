@@ -15,8 +15,14 @@ export const sonarrLookupSchema = z.object({
   images: z.array(z.unknown()).nullish(),
 });
 
-/** One reason why Sonarr refused a request. */
-export const sonarrFailureSchema = z.object({
-  errorMessage: z.string(),
-  errorCode: z.string().nullish(),
-});
+/** One reason why Sonarr refused a request, in any of the forms it uses. */
+export const sonarrFailureSchema = z.union([
+  z.object({ errorMessage: z.string(), errorCode: z.string().nullish() }),
+  z.object({ message: z.string() }).transform(({ message }) => ({
+    errorMessage: message,
+    errorCode: undefined,
+  })),
+  z.string().transform((message) => ({ errorMessage: message, errorCode: undefined })),
+]);
+
+export type SonarrFailure = z.infer<typeof sonarrFailureSchema>;

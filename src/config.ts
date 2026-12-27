@@ -22,24 +22,31 @@ const port = z
   })
   .transform(Number);
 
+/**
+ * Without one pair of quotes around the whole value. Older templates showed
+ * quotes in places where Docker keeps them as part of the value.
+ */
+const unquoted = required.transform((value) =>
+  value.trim().replace(/^(["'])(.*)\1$/, "$2").trim()
+);
+
 const settings = z.object({
   API_PORT: port,
   PASSWORD: required,
-  SONARR_API_BASE_URL: required
+  SONARR_API_BASE_URL: unquoted
     .refine(isHttpUrl, {
-      error: "must be an http:// or https:// address, without quotes or a user name",
+      error: "must be an http:// or https:// address without a user name",
     })
-    .transform((value) => value.trim().replace(/\/+$/, "")),
+    .transform((value) => value.replace(/\/+$/, "")),
   // It is sent as a header, where other characters are not allowed.
   SONARR_API_KEY: required.transform((value) => value.trim()).refine(
     (value) => /^[\x21-\x7e]+$/.test(value),
     { error: "contains spaces or characters that an API key cannot have" }
   ),
-  SONARR_QUALITY_PROFILE_ID: required
-    .transform((value) => value.trim())
-    .refine((value) => /^\d+$/.test(value), {
-      error: "must be a whole number, without quotes",
-    }),
+  // Only adding needs it, so a bad value doesn't stop the server.
+  SONARR_QUALITY_PROFILE_ID: unquoted.transform((value) =>
+    /^\d+$/.test(value) ? value : undefined
+  ),
   SONARR_BASE_PATH: required,
   TVDB_API_KEY: optional,
   TVDB_PIN: optional,
@@ -51,8 +58,11 @@ export interface Config {
   sonarr: {
     baseUrl: string;
     apiKey: string;
-    /** Digits, kept as text because that is how it is sent to Sonarr. */
-    qualityProfileId: string;
+    /**
+     * Digits, kept as text because that is how it is sent to Sonarr. Undefined
+     * if the setting is not a whole number; then nothing can be added.
+     */
+    qualityProfileId?: string;
     rootFolderPath: string;
   };
   tvdb: {
@@ -96,7 +106,7 @@ export function parseConfig(env: Env): Config {
 }
 
 function isHttpUrl(value: string): boolean {
-  const url = URL.parse(value.trim());
+  const url = URL.parse(value);
   return (
     url !== null &&
     (url.protocol === "http:" || url.protocol === "https:") &&

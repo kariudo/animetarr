@@ -42,6 +42,20 @@ describe("parseConfig", () => {
     expect(config.tvdb).toEqual({ apiKey: undefined, pin: undefined });
   });
 
+  it.each(['"', "'"])("accepts a Sonarr address and profile wrapped in %s", (quote) => {
+    const { sonarr } = parseConfig({
+      ...valid,
+      SONARR_API_BASE_URL: `${quote}http://sonarr.test/api/v3${quote}`,
+      SONARR_QUALITY_PROFILE_ID: `${quote}3${quote}`,
+    });
+    expect(sonarr).toMatchObject({ baseUrl: "http://sonarr.test/api/v3", qualityProfileId: "3" });
+  });
+
+  it.each(["HD", "3.5", "\"3'", "''3''"])("starts with the malformed profile %s", (value) => {
+    const { sonarr } = parseConfig({ ...valid, SONARR_QUALITY_PROFILE_ID: value });
+    expect(sonarr.qualityProfileId).toBeUndefined();
+  });
+
   it("names every missing setting", () => {
     expect(problemsOf({ PASSWORD: "" })).toEqual([
       "PASSWORD is missing",
@@ -55,11 +69,10 @@ describe("parseConfig", () => {
   it.each([
     ["API_PORT", "s3cret"],
     ["API_PORT", "70000"],
-    ["SONARR_API_BASE_URL", '"http://s3cret"'],
+    ["SONARR_API_BASE_URL", "\"http://s3cret'"],
     ["SONARR_API_BASE_URL", "http://user:s3cret@sonarr.test"],
     ["SONARR_API_BASE_URL", "s3cret:8989"],
     ["SONARR_API_KEY", "s3cret\nkey"],
-    ["SONARR_QUALITY_PROFILE_ID", '"3"'],
   ])("names an invalid %s without its value", (name, value) => {
     const problems = problemsOf({ ...valid, [name]: value });
     expect(problems).toHaveLength(1);

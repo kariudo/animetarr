@@ -53,7 +53,8 @@ const found: Respond = () => ({
 
 /** Start the app against stubs. A string is used as the address instead. */
 async function start(
-  upstream: { anilist?: Respond | string; tvdb?: Respond | string; sonarr?: Respond | string } = {}
+  upstream: { anilist?: Respond | string; tvdb?: Respond | string; sonarr?: Respond | string } = {},
+  sonarrSettings: { qualityProfileId?: string } = { qualityProfileId: "3" }
 ) {
   const fallback: Respond = () => ({ status: 500, json: {} });
   const address = async (respond: Respond | string | undefined) =>
@@ -74,8 +75,8 @@ async function start(
         {
           baseUrl: sonarr.baseUrl,
           apiKey: "sonarr-key",
-          qualityProfileId: "3",
           rootFolderPath: "/anime/",
+          ...sonarrSettings,
         },
         quick
       ),
@@ -310,6 +311,15 @@ describe("Sonarr", () => {
     }
   );
 
+  it("explains that a malformed profile prevents adding, without calling Sonarr", async () => {
+    const { request, post, sonarr } = await start({ sonarr: () => ({ json: [{ tvdbId: 1 }] }) }, {});
+    const { status, body } = await post("/series", { tvdbId: 5 });
+    expect(status).toBe(500);
+    expect(JSON.stringify(body)).toContain("SONARR_QUALITY_PROFILE_ID");
+    expect(sonarr.requests).toHaveLength(0);
+    expect(await request("/series/ids")).toEqual({ status: 200, body: [1] });
+  });
+
   it("answers 404 when the lookup finds nothing", async () => {
     const { post, sonarr } = await start({ sonarr: adding({ json: {} }, []) });
     expect((await post("/series", { tvdbId: 5 })).status).toBe(404);
@@ -334,6 +344,21 @@ describe("Sonarr", () => {
       422,
       "Sonarr refused the series: Root folder does not exist, see [address]",
     ],
+    [
+      "a message",
+      { status: 400, json: { message: "Bad path for sonarr-key", description: "at Sonarr.Api" } },
+      422,
+      "Sonarr refused the series: Bad path for [API key]",
+    ],
+    ["plain text", { status: 400, json: "Bad path" }, 422, "Sonarr refused the series: Bad path"],
+    [
+      "a message that is too long",
+      { status: 400, json: { message: "x".repeat(201) } },
+      422,
+      "Sonarr refused the series.",
+    ],
+    ["a simultaneous add", { status: 409, json: {} }, 409, "This series is already in Sonarr."],
+    ["a server error", { status: 500, json: {} }, 502, "Sonarr answered with an error (HTTP 500)."],
     ["a bad request without details", { status: 400, text: "" }, 422, "Sonarr refused the series."],
     ["a bad API key", { status: 401, text: "" }, 502, "Sonarr rejected the API key. Check SONARR_API_KEY."],
     [
