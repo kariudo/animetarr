@@ -43,6 +43,8 @@ You can also just make a copy of the `docker-compose.template.yml` as `docker-co
 - The container now runs as the `node` user (uid 1000) instead of root. If you mount a settings file at `/app/.env`, that user must be able to read it. Otherwise, set `user:` in your compose file (or `--user` with `docker run`) to a user that can.
 - If you override the container's command with `node .`, remove the override. The server is now at `dist/app.js`, and the image starts it by default.
 - Settings are checked at startup. If one is missing or invalid, the server names it and stops. The variable names and the way a `.env` file is read have not changed.
+- If `SONARR_QUALITY_PROFILE_ID` is not a whole number, the server starts with a warning, but series can't be added until you correct it.
+- `SONARR_API_BASE_URL` must be the final address of Sonarr. A redirect to another host name or IP address, or from `https` to `http`, is no longer followed, because that would send your API key there. A redirect from `http` to `https` on the same host still works.
 
 ## Usage (Development/shell)
 

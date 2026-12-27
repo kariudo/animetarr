@@ -96,23 +96,23 @@ describe("TVDB login", () => {
     expect(searches()).toHaveLength(2);
   });
 
-  it.each<[string, StubReply, string]>([
+  it.each<[string, StubReply, string, number?]>([
     ["a rejected key", unauthorized, "Set TVDB_API_KEY to a valid key"],
     ["an empty token", token(""), "Unable to log in to TheTVDB: TheTVDB sent an unexpected reply"],
     ["an odd status", { json: { status: "failure" } }, "Unable to log in to TheTVDB"],
     ["a page that is not JSON", { text: "<html>" }, "not valid JSON"],
-    ["a server error", { status: 500, json: {} }, "HTTP 500"],
+    ["a server error", { status: 500, json: {} }, "HTTP 500", 2],
     ["no answer", "stall", "did not answer"],
-  ])("fails without trying shorter titles after %s", async (_case, reply, message) => {
+  ])("fails without trying shorter titles after %s", async (_case, reply, message, attempts = 1) => {
     const { tvdb, logins, searches } = await setUp({ login: () => reply });
     await expect(match(tvdb, "A Long Title")).rejects.toThrow(message);
-    expect(logins()).toHaveLength(1);
+    expect(logins()).toHaveLength(attempts);
     expect(searches()).toHaveLength(0);
   });
 
   it("is tried again by a later request after it failed", async () => {
     const { tvdb } = await setUp({
-      login: (count) => (count === 1 ? { status: 500, json: {} } : token("token")),
+      login: (count) => (count === 1 ? token("") : token("token")),
     });
     await expect(tvdb.searchSeries("a")).rejects.toThrow();
     await expect(tvdb.searchSeries("a")).resolves.toMatchObject({ tvdb_id: 424536 });
@@ -148,7 +148,8 @@ describe("matchSeriesTitle", () => {
   it("does not take an error for no results", async () => {
     const { tvdb, searches } = await setUp({ search: () => ({ status: 500, json: {} }) });
     await expect(match(tvdb, "Two Words")).rejects.toThrow("HTTP 500");
-    expect(searches()).toHaveLength(1);
+    // The same title both times.
+    expect(new Set(searches().map((r) => r.url)).size).toBe(1);
   });
 
   it("copes with a result that has almost no data", async () => {

@@ -83,12 +83,12 @@ describe("UpstreamClient", () => {
     expect(stub.requests).toHaveLength(3);
   });
 
-  it("repeats a GET once after a temporary error, but not a POST", async () => {
-    const recovering = await inTurn({ status: 503, json: {} }, { json: 1 });
+  it.each([500, 502, 503, 504])("repeats a GET once after a %i, but not a POST", async (status) => {
+    const recovering = await inTurn({ status, json: {} }, { json: 1 });
     await expect(client(recovering.baseUrl).request("/x")).resolves.toBe(1);
 
-    const failing = await inTurn({ status: 503, json: {} });
-    const failure = { kind: "status", status: 502, upstreamStatus: 503 };
+    const failing = await inTurn({ status, json: {} });
+    const failure = { kind: "status", status: 502, upstreamStatus: status };
     await expect(client(failing.baseUrl).request("/x")).rejects.toMatchObject(failure);
     expect(failing.requests).toHaveLength(2);
     await expect(
@@ -123,7 +123,7 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("30")).toBe(30_000);
     expect(parseRetryAfter(new Date(Date.now() + 10_000).toUTCString())).toBeGreaterThan(8000);
     expect(parseRetryAfter("soon")).toBeUndefined();
-    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter(undefined)).toBeUndefined();
   });
 });
 

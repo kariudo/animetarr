@@ -15,10 +15,12 @@ export type StubReply =
   | { status?: number; headers?: Record<string, string>; text: string }
   | "stall";
 
-/** Listen on a free local port until the test ends. */
-export async function listen(handler: RequestListener | Server): Promise<string> {
+/** Listen until the test ends, on any free local port unless one is given. */
+export async function listen(handler: RequestListener | Server, port = 0): Promise<string> {
   const server = typeof handler === "function" ? createServer(handler) : handler;
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject).listen(port, "127.0.0.1", resolve);
+  });
   onTestFinished(() => {
     server.close();
     server.closeAllConnections();
@@ -26,6 +28,18 @@ export async function listen(handler: RequestListener | Server): Promise<string>
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("No port.");
   return `http://127.0.0.1:${address.port}`;
+}
+
+/** Listen on a port that fetch refuses to connect to. */
+export async function listenOnBlockedPort(handler: RequestListener): Promise<string> {
+  for (const port of [10080, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697]) {
+    try {
+      return await listen(handler, port);
+    } catch {
+      // In use, so try the next one.
+    }
+  }
+  throw new Error("No blocked port is free.");
 }
 
 /** Stands in for an upstream service and records what it was sent. */

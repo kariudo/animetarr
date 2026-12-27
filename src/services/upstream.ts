@@ -2,9 +2,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { z } from "zod";
 
 import { errorCode, UpstreamError } from "../errors";
+import { sendRequest } from "./http";
 import { QueueTimeoutError, RateLimiter, type RateLimits } from "./rateLimiter";
 
 const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 1000;
 
 export interface UpstreamOptions extends Partial<RateLimits> {
   /** Name shown in messages, e.g. "Sonarr". */
@@ -26,7 +28,7 @@ export interface UpstreamRequest {
   body?: unknown;
   /**
    * Whether sending it twice is harmless, so it can be repeated once after a
-   * dropped connection or a temporary server error. Defaults to GETs only.
+   * dropped connection or a server error. Defaults to GETs only.
    */
   repeatable?: boolean;
   timeoutMs?: number;
@@ -48,22 +50,14 @@ export class UpstreamClient {
 
   /** @throws UpstreamError unless the reply has a 2xx status and valid JSON. */
   async request(path: string, request: UpstreamRequest = {}): Promise<unknown> {
-    const { retryDelayMs = 1000, maxRetryAfterMs = 60_000 } = this.options;
-    const repeatable = request.repeatable ?? (request.method ?? "GET") === "GET";
-    let repeated = false;
-
+    const { retryDelayMs = RETRY_DELAY_MS, maxRetryAfterMs = 60_000 } = this.options;
     for (let attempt = 1; ; attempt++) {
       let reply: Reply;
       try {
-        reply = await this.limiter.run(() => this.send(path, request), request.signal);
+        reply = await this.limiter.run(() => this.sendOrRepeat(path, request), request.signal);
       } catch (error) {
         if (error instanceof QueueTimeoutError) {
           throw this.error("rate-limited", "is receiving too many requests. Try again in a minute");
-        }
-        if (repeatable && !repeated && isKind(error, "unreachable")) {
-          repeated = true;
-          await sleep(retryDelayMs, undefined, { signal: request.signal });
-          continue;
         }
         throw error;
       }
@@ -74,11 +68,6 @@ export class UpstreamClient {
         this.limiter.pause(Math.min(wait, maxRetryAfterMs));
         if (attempt < MAX_ATTEMPTS && wait <= maxRetryAfterMs) continue;
         throw this.error("rate-limited", "is limiting requests. Try again in a minute", reply);
-      }
-      if (repeatable && !repeated && [502, 503, 504].includes(reply.status)) {
-        repeated = true;
-        await sleep(retryDelayMs, undefined, { signal: request.signal });
-        continue;
       }
       if (reply.status < 200 || reply.status > 299) {
         throw this.error("status", `answered with an error (HTTP ${reply.status})`, reply);
@@ -122,12 +111,32 @@ export class UpstreamClient {
     return valid;
   }
 
+  /**
+   * Send a request, and once more if that is harmless and it failed in a way
+   * that may pass. It keeps its turn while it waits, so that an outage is
+   * noticed before every waiting request has been tried.
+   */
+  private async sendOrRepeat(path: string, request: UpstreamRequest): Promise<Reply> {
+    if (request.repeatable ?? (request.method ?? "GET") === "GET") {
+      try {
+        const reply = await this.send(path, request);
+        if (![500, 502, 503, 504].includes(reply.status)) return reply;
+      } catch (error) {
+        if (!(error instanceof UpstreamError && error.kind === "unreachable")) throw error;
+      }
+      await sleep(this.options.retryDelayMs ?? RETRY_DELAY_MS, undefined, {
+        signal: request.signal,
+      });
+    }
+    return this.send(path, request);
+  }
+
   private async send(path: string, request: UpstreamRequest): Promise<Reply> {
     const timeoutMs = request.timeoutMs ?? this.options.timeoutMs;
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), timeoutMs);
     try {
-      const response = await fetch(this.options.baseUrl + path, {
+      const reply = await sendRequest(this.options.baseUrl + path, {
         method: request.method ?? "GET",
         headers: {
           Accept: "application/json",
@@ -140,14 +149,13 @@ export class UpstreamClient {
           ? AbortSignal.any([timeout.signal, request.signal])
           : timeout.signal,
       });
-      const text = await response.text();
       return {
-        status: response.status,
-        retryAfterMs: parseRetryAfter(response.headers.get("retry-after")),
-        ...parseJson(text),
+        status: reply.status,
+        retryAfterMs: parseRetryAfter(reply.retryAfter),
+        ...parseJson(reply.body),
       };
     } catch (error) {
-      if (request.signal?.aborted) throw error;
+      request.signal?.throwIfAborted();
       if (timeout.signal.aborted) {
         throw this.error("timeout", `did not answer within ${timeoutMs / 1000} seconds`);
       }
@@ -173,10 +181,6 @@ interface Reply {
   body: unknown;
 }
 
-function isKind(error: unknown, kind: UpstreamError["kind"]): boolean {
-  return error instanceof UpstreamError && error.kind === kind;
-}
-
 function parseJson(text: string): { isJson: boolean; body: unknown } {
   try {
     const body: unknown = JSON.parse(text);
@@ -187,7 +191,7 @@ function parseJson(text: string): { isJson: boolean; body: unknown } {
 }
 
 /** Retry-After is either a number of seconds or a date. */
-export function parseRetryAfter(value: string | null): number | undefined {
+export function parseRetryAfter(value: string | undefined): number | undefined {
   if (!value) return undefined;
   if (/^\d+$/.test(value.trim())) return Number(value) * 1000;
   const date = Date.parse(value);
