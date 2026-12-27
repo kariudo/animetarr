@@ -38,6 +38,7 @@ import {
 } from "./scoring";
 import type { Sonarr } from "./sonarr";
 import type { TVDB } from "./tvdb";
+import { compareTitles } from "./titles";
 import { parseQuery, type Query, type SeriesReference } from "./tvdbLink";
 
 /** Results of a search that are shown, with their seasons and posters. */
@@ -358,13 +359,17 @@ export class Corrections {
     signal: AbortSignal
   ): Promise<SeriesCandidate[]> {
     const found = await this.services.tvdb.searchSeries(text, undefined, signal);
-    // The order of the results means little, so the best fits are looked at.
+    // The order of the results means little, so the best fits are looked at. But
+    // the user may know better than the scores what the show is called.
     const ranked = found
-      .map((series) => ({ series, ...rate(show, fromSearch(series)) }))
-      .sort((a, b) => b.confidence - a.confidence)
+      .map((series) => {
+        const facts = fromSearch(series);
+        return { series, isNamed: facts.names.some((name) => isNamedBy(text, name)), ...rate(show, facts) };
+      })
+      .sort((a, b) => Number(b.isNamed) - Number(a.isNamed) || b.confidence - a.confidence)
       .slice(0, MAX_RESULTS);
     const looked = await Promise.all(
-      ranked.map(async ({ series }) => {
+      ranked.map(async ({ series, isNamed }) => {
         const details = await this.lookUp(series.tvdb_id, signal, series).catch(
           (error: unknown) => {
             // The search worked, so the result is shown with what it said.
@@ -372,20 +377,20 @@ export class Corrections {
             throw error;
           }
         );
-        return { series, details };
+        return { series, isNamed, details };
       })
     );
-    const rated = looked.flatMap(({ series, details }) => {
+    const rated = looked.flatMap(({ series, isNamed, details }) => {
       // It has been deleted since the search was indexed.
       if (details === undefined) return [];
       return [
         details === "unavailable"
-          ? { ...rate(show, fromSearch(series)), basic: searchSeries(series) }
-          : { ...rate(show, details.facts), details },
+          ? { ...rate(show, fromSearch(series)), isNamed, basic: searchSeries(series) }
+          : { ...rate(show, details.facts), isNamed, details },
       ];
     });
     return rated
-      .sort((a, b) => b.confidence - a.confidence)
+      .sort((a, b) => Number(b.isNamed) - Number(a.isNamed) || b.confidence - a.confidence)
       .map((one) =>
         toCandidate("details" in one ? one.details.picker : one.basic, one, ids)
       );
@@ -481,6 +486,12 @@ function describeSeasons(seasons: number[]): string {
   const specials = seasons.includes(0) ? " and specials" : "";
   if (regular.length === 0) return "only specials";
   return `season${regular.length > 1 ? "s" : ""} ${regular.join(", ")}${specials}`;
+}
+
+/** Whether a text is a title, or how it begins. */
+function isNamedBy(text: string, title: string): boolean {
+  const { score, prefix } = compareTitles(text, title);
+  return score === 1 || prefix === "ours";
 }
 
 function rate(show: ShowFacts, series: SeriesFacts) {

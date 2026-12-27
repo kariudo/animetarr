@@ -511,6 +511,13 @@ describe("GET /matches/:anilistId/candidates", () => {
     expect(await candidates(1, "   ")).toMatchObject({ body: { search: null } });
   });
 
+  it("puts series first that are called what was searched for, whatever the show is", async () => {
+    const other = (id: number) => ({ ...searchEntry(id, `Something ${id}`), first_air_time: "2023-09-29" });
+    const results = [...Array.from({ length: 12 }, (_, index) => other(100 + index)), searchEntry(10, "Frieren Remake")];
+    const { candidates } = await start({ tvdb: tvdbStub({ results }) });
+    expect(await candidates(3, "frieren")).toMatchObject({ body: { search: { results: [{ tvdbId: 10 }, {}, {}, {}, {}, {}, {}, {}] } } });
+  });
+
   it("says that TheTVDB is unavailable instead of returning no results", async () => {
     const down = await start({ tvdb: () => ({ status: 500, json: {} }) });
     expect(await down.candidates(1, "frieren")).toEqual({
