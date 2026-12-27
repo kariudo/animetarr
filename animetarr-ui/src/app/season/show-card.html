@@ -41,7 +41,7 @@
 
     <footer>
       <p class="genres">{{ media().genres.slice(0, 3).join(" · ") }}</p>
-      <!-- PR 12 opens the trailer in a dialog instead. -->
+      <!-- To play the trailer in a dialog, start from this link. -->
       <a
         mat-icon-button
         target="_blank"
@@ -54,12 +54,13 @@
       </a>
       @switch (addState()) {
         @case ("in-library") {
-          <span class="in-library"><mat-icon svgIcon="check-circle" />In Sonarr</span>
+          <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
         }
         @case ("impossible") {}
         @default {
           @let isAdding = addState() === "adding";
           <button
+            #addButton
             class="add"
             type="button"
             disabledInteractive

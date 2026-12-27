@@ -84,6 +84,7 @@ describe("loading a season", () => {
     app.http.expectOne(FALL).flush({ message: "Sign in first." }, { status: 401, statusText: "" });
     await settle();
     expect(app.text()).toContain("Your session has ended.");
+    expect(document.activeElement).toBe(app.query("input[name=password]"));
   });
 });
 
@@ -131,9 +132,53 @@ describe("adding a show", () => {
   it("does not claim to know what happened without an answer", async () => {
     const app = await openSeason([show(1, "Frieren")]);
     await app.click("Add Frieren");
-    app.http.expectOne("/series").error(new ProgressEvent("error"));
+    const request = app.http.expectOne("/series");
+    expect(request.request.timeout).toBeGreaterThan(121_000);
+    request.error(new ProgressEvent("error"));
     await settle();
-    expect(app.text()).toContain("It is not known whether “Frieren” was added, so check Sonarr.");
+    expect(app.text()).toContain("It is not known whether “Frieren” was added.");
+    expect(app.text()).toContain("Check Sonarr before trying again.");
+  });
+
+  it("does not claim to know what happened when the server doesn't", async () => {
+    const app = await openSeason([show(1, "Frieren")]);
+    await app.click("Add Frieren");
+    const message = "Sonarr did not answer. It may still have been added, so check Sonarr before trying again.";
+    app.http
+      .expectOne("/series")
+      .flush({ message, code: "outcome-unknown" }, { status: 504, statusText: "" });
+    await settle();
+    expect(app.text()).toContain(`It is not known whether “Frieren” was added. ${message}`);
+    expect(app.text()).not.toContain("was not added");
+  });
+
+  it("does not claim to know what happened when a proxy gives up", async () => {
+    const app = await openSeason([show(1, "Frieren")]);
+    await app.click("Add Frieren");
+    app.http.expectOne("/series").flush("<html>", { status: 504, statusText: "" });
+    await settle();
+    expect(app.text()).toContain("It is not known whether “Frieren” was added.");
+    expect(app.text()).toContain("Check Sonarr before trying again.");
+  });
+
+  it("keeps the focus on the card", async () => {
+    const app = await openSeason([show(1, "Frieren", matched(8)), show(2, "Other", matched(9))]);
+    app.find("Add Other")?.focus();
+    await app.click("Add Other");
+    app.http.expectOne("/series").flush({ tvdbId: 9 });
+    await settle();
+    expect(document.activeElement?.textContent).toContain("In Sonarr");
+    expect(document.activeElement?.closest("article")?.textContent).toContain("Other");
+  });
+
+  it("does not take the focus from somewhere else", async () => {
+    const app = await openSeason([show(1, "Frieren")]);
+    app.find("Add Frieren")?.focus();
+    await app.click("Add Frieren");
+    app.find("Main menu")?.focus();
+    app.http.expectOne("/series").flush({ tvdbId: 1 });
+    await settle();
+    expect(document.activeElement).toBe(app.find("Main menu"));
   });
 
   it("recognises what was already in the library", async () => {

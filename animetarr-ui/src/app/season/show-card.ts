@@ -1,4 +1,16 @@
-import { Component, computed, inject, input, signal } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  untracked,
+  viewChild,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatTooltipModule } from "@angular/material/tooltip";
@@ -29,4 +41,19 @@ export class ShowCard {
   protected readonly isDoubtful = computed(() => this.show().match.status !== "matched");
   protected readonly addState = computed(() => this.addShow.stateOf(this.show()));
   protected readonly hasCover = signal(true);
+
+  private readonly addButton = viewChild<string, ElementRef<HTMLElement>>("addButton", { read: ElementRef });
+  private readonly inLibrary = viewChild<string, ElementRef<HTMLElement>>("inLibrary", { read: ElementRef });
+
+  constructor() {
+    const injector = inject(Injector);
+    // The button disappears once the show was added, and the focus with it. So
+    // someone who uses a keyboard would have to start again from the top.
+    effect(() => {
+      if (this.addState() !== "in-library") return;
+      const button = untracked(this.addButton)?.nativeElement;
+      if (!button || button !== document.activeElement) return;
+      afterNextRender(() => this.inLibrary()?.nativeElement.focus(), { injector });
+    });
+  }
 }
