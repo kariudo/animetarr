@@ -3,10 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { provideAppInitializer } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { MATERIAL_ANIMATIONS } from "@angular/material/core";
-import { provideRouter, withComponentInputBinding } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 
-import { routes } from "../app/app.routes";
+import { provideAppRouter } from "../app/app.routes";
 import { apiInterceptor } from "../app/core/api-interceptor";
 import { registerIcons } from "../app/core/icons";
 // Loaded on demand by the app, but here at once so that tests need not wait.
@@ -18,7 +17,7 @@ import "../app/shell/about";
 export function configureApp(): HttpTestingController {
   TestBed.configureTestingModule({
     providers: [
-      provideRouter(routes, withComponentInputBinding()),
+      provideAppRouter(),
       provideHttpClient(withInterceptors([apiInterceptor])),
       provideHttpClientTesting(),
       provideAppInitializer(registerIcons),

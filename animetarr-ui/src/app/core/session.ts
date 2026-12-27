@@ -53,7 +53,6 @@ export class Session {
     await firstValueFrom(this.api.signOut());
     this.signedIn.set(false);
     this.dialog.closeAll();
-    await this.router.navigate(["/login"]);
   }
 
   /** The server no longer knows the session. */

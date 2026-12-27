@@ -6,9 +6,9 @@ import {
   provideBrowserGlobalErrorListeners,
 } from "@angular/core";
 import { MAT_ICON_DEFAULT_OPTIONS } from "@angular/material/icon";
-import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from "@angular/router";
+import { withInMemoryScrolling } from "@angular/router";
 
-import { routes } from "./app.routes";
+import { provideAppRouter } from "./app.routes";
 import { apiInterceptor } from "./core/api-interceptor";
 import { registerIcons } from "./core/icons";
 import { Theme } from "./core/theme";
@@ -16,11 +16,7 @@ import { Theme } from "./core/theme";
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(
-      routes,
-      withComponentInputBinding(),
-      withInMemoryScrolling({ scrollPositionRestoration: "enabled" })
-    ),
+    provideAppRouter(withInMemoryScrolling({ scrollPositionRestoration: "enabled" })),
     provideHttpClient(withInterceptors([apiInterceptor])),
     provideAppInitializer(() => {
       registerIcons();

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { TestBed } from "@angular/core/testing";
+import { Router } from "@angular/router";
+import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
 import { season, show } from "../../testing/shows";
@@ -47,6 +49,15 @@ describe("the toolbar", () => {
     await settle();
     expect(app.query("input[name=password]")).not.toBeNull();
     expect(app.text()).not.toContain("Your session has ended.");
+  });
+
+  it("does not claim to be signed in when only the next page fails", async () => {
+    const app = await openMenu();
+    vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(false);
+    await app.click("Sign out");
+    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).flush(null);
+    await settle();
+    expect(app.text()).not.toContain("You are still signed in.");
   });
 
   it("does not pretend to be signed out when that failed", async () => {

@@ -4,8 +4,9 @@ import type { ShowResult } from "@api";
 import { firstValueFrom } from "rxjs";
 
 import { Api } from "../core/api";
-import { describeError } from "../core/api-error";
+import { describeError, isOutcomeUnknown } from "../core/api-error";
 import { Notices } from "../core/notices";
+import { PageParts } from "../core/page-parts";
 import { seriesOf, titleOf } from "./show-view";
 
 /**
@@ -17,6 +18,7 @@ export class AddShow {
   private readonly api = inject(Api);
   private readonly dialog = inject(MatDialog);
   private readonly notices = inject(Notices);
+  private readonly parts = inject(PageParts);
 
   /** By TheTVDB id. Two shows can be seasons of the same series. */
   private readonly adding = signal<ReadonlySet<number>>(new Set());
@@ -51,12 +53,15 @@ export class AddShow {
       this.remember(series.tvdbId);
       this.notices.info(`Added “${title}” to Sonarr.`);
     } catch (error) {
-      const { status, message } = describeError(error);
+      const problem = describeError(error);
+      const { status, message } = problem;
       // Already in Sonarr, which is what the user wanted.
       if (status === 409) this.remember(series.tvdbId);
       // With 401, the sign-in page has already opened.
-      if (status === 0) {
-        this.notices.error(`It is not known whether “${title}” was added, so check Sonarr. ${message}`);
+      if (isOutcomeUnknown(problem)) {
+        // The server's own message says what to do next.
+        const advice = problem.isFromServer ? "" : " Check Sonarr before trying again.";
+        this.notices.error(`It is not known whether “${title}” was added. ${message}${advice}`);
       } else if (status !== 401) {
         this.notices.error(`“${title}” was not added. ${message}`);
       }
@@ -69,10 +74,11 @@ export class AddShow {
     this.added.update((ids) => new Set(ids).add(tvdbId));
   }
 
-  /** PR 10 opens the dialog to correct a match here instead. */
+  /** To let the user correct the match, open another dialog here instead. */
   private async confirm(show: ShowResult): Promise<boolean> {
-    const { ConfirmMatch } = await import("./confirm-match");
-    const dialog = this.dialog.open<unknown, ShowResult, boolean>(ConfirmMatch, {
+    const part = await this.parts.load(() => import("./confirm-match"));
+    if (!part) return false;
+    const dialog = this.dialog.open<unknown, ShowResult, boolean>(part.ConfirmMatch, {
       data: show,
       width: "520px",
       autoFocus: "dialog",
