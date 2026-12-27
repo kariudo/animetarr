@@ -1,3 +1,6 @@
+/** Marks a file as Animetarr's: "Anmt" in ASCII. Never change it. */
+export const APPLICATION_ID = 0x416e6d74;
+
 /**
  * The steps that build the database, in order. The number of steps a database
  * has been through is its version, so never change or remove one that has been
@@ -7,6 +10,8 @@ export const MIGRATIONS: readonly string[] = [
   // Times are in milliseconds since 1970. `result`, `candidates` and `value`
   // hold JSON. A series' season is null when it is unknown.
   `
+  PRAGMA application_id = ${APPLICATION_ID};
+
   CREATE TABLE match_override (
     anilist_id  INTEGER PRIMARY KEY,
     kind        TEXT NOT NULL,

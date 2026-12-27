@@ -1,12 +1,22 @@
 // Decides where data is kept, and what happens when it can't be kept there.
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  closeSync,
+  constants,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { Config } from "../config";
 import { errorCode } from "../errors";
 import { type Database, openDatabase, StorageError } from "./db";
 
-const FILE_NAME = "animetarr.db";
+export const FILE_NAME = "animetarr.db";
 
 export interface Storage {
   db: Database;
@@ -68,6 +78,29 @@ function prepareDirectory(dir: string, file: string, inImage: boolean): void {
       if (errorCode(error) !== "ENOENT") throw unusable(path, error, inImage);
     }
   }
+  try {
+    createPrivateFile(file);
+  } catch (error) {
+    throw unusable(file, error, inImage);
+  }
+  for (const path of [file, `${file}-wal`, `${file}-shm`]) makePrivate(path);
+}
+
+/**
+ * Create an empty file that only its owner can read, unless it exists. SQLite
+ * gives the files it creates next to a database the same mode.
+ */
+export function createPrivateFile(path: string): void {
+  closeSync(openSync(path, "a", 0o600));
+}
+
+function makePrivate(path: string): void {
+  try {
+    const { uid, mode } = statSync(path);
+    if (uid === process.getuid?.() && mode & 0o077) chmodSync(path, 0o600);
+  } catch {
+    // It doesn't exist, or its file system has no modes.
+  }
 }
 
 function unusable(path: string, error: unknown, inImage: boolean): StorageError {
@@ -81,7 +114,9 @@ function unusable(path: string, error: unknown, inImage: boolean): StorageError 
     advice =
       `Animetarr runs as uid ${uid}, gid ${gid}, which must own the directory or be able to write to it. ` +
       (inImage
-        ? `For a mounted directory, run "sudo chown -R ${user} <directory>" on the host.`
+        ? `For a mounted directory, run "sudo chown -R ${user} <directory>" on the host, ` +
+          `or with rootless Podman "podman unshare chown -R ${user} <directory>". ` +
+          `If the host uses SELinux, also add ":Z" to the mount.`
         : `Run "sudo chown -R ${user} <directory>", or set DATA_DIR to another directory.`);
   }
   return new StorageError(`Animetarr can't write to ${path} (${code}). ${advice}`, {

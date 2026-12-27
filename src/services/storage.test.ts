@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -45,6 +45,18 @@ describe("openStorage", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("keeps the files private, and makes existing ones private", () => {
+    const dir = newDir();
+    const file = join(dir, "animetarr.db");
+    const modes = () => ["", "-wal", "-shm"].map((suffix) => statSync(file + suffix).mode & 0o777);
+    const first = open({ ...local, dir });
+    expect(modes()).toEqual([0o600, 0o600, 0o600]);
+    for (const suffix of ["", "-wal", "-shm"]) chmodSync(file + suffix, 0o644);
+    expect(first.db.isOpen).toBe(true);
+    open({ ...local, dir });
+    expect(modes()).toEqual([0o600, 0o600, 0o600]);
+  });
+
   it("warns that data is lost with the container when nothing is mounted", () => {
     const dir = newDir();
     expect(open({ ...image, dir }, containerRoot).file).toBeDefined();
@@ -77,7 +89,7 @@ describe("openStorage", () => {
     chmodSync(dir, 0o500);
     const owner = `${process.getuid?.()}:${process.getgid?.()}`;
     expect(() => openStorage({ ...image, dir }, containerRoot + mountLine(dir))).toThrow(
-      new RegExp(`${dir} \\(EACCES\\).*uid ${process.getuid?.()}.*sudo chown -R ${owner}`)
+      new RegExp(`${dir} \\(EACCES\\).*uid ${process.getuid?.()}.*sudo chown -R ${owner}.*podman unshare chown -R ${owner}.*:Z`)
     );
   });
 

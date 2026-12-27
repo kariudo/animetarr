@@ -1,8 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import type { CachedMatch, MatchDecision } from "../models";
-import { type Database, openDatabase } from "./db";
+import { type Database, openDatabase, StorageError } from "./db";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./repositories";
 
 let db: Database;
@@ -123,11 +127,51 @@ describe("KeyValueStore", () => {
     expect(kv.get("season", z.unknown())).toBeUndefined();
   });
 
-  it("logs and ignores a value of the wrong type, without quoting it", () => {
+  it("logs and ignores a value of the wrong type, without quoting it or its key", () => {
     const kv = new KeyValueStore(db);
-    kv.set("secret", "s3cret");
-    expect(kv.get("secret", z.number())).toBeUndefined();
+    kv.set("token", { s3cret: "s3cret" });
+    expect(kv.get("token", z.record(z.string(), z.number()))).toBeUndefined();
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).not.toContain("s3cret");
+    expect(warnings[0]).not.toMatch(/s3cret|token/);
+  });
+});
+
+it("ignores a row with a number that is too large to read", () => {
+  db.exec("INSERT INTO match_override VALUES (1, 'series', 'matched', 9007199254740993, 1, NULL, 0)");
+  expect(new MatchOverrides(db).get(1)).toBeUndefined();
+  expect(warnings).toEqual(["Ignoring the stored match_override 1: it holds a number that is too large"]);
+});
+
+describe("a database that is damaged while the server runs", () => {
+  /** Overwrite every page but the first, which holds the list of tables. */
+  function openDamaged(): Database {
+    const dir = mkdtempSync(join(tmpdir(), "animetarr-damaged-"));
+    const file = join(dir, "animetarr.db");
+    openDatabase(file).close();
+    const bytes = readFileSync(file);
+    bytes.fill(0xff, 4096);
+    writeFileSync(file, bytes);
+    const damaged = new DatabaseSync(file);
+    onTestFinished(() => {
+      damaged.close();
+      rmSync(dir, { recursive: true });
+    });
+    return damaged;
+  }
+
+  it("continues without the cache, and says so", () => {
+    const cache = new MatchCache(openDamaged(), "1");
+    expect(cache.get(1)).toBeUndefined();
+    cache.set(1, { result: null, method: "search", confidence: 0, candidates: [] }, 1000);
+    const warning = expect.stringMatching(/^Continuing without the match cache\..*damaged/) as unknown;
+    expect(warnings).toEqual([warning, warning]);
+  });
+
+  it("reports that the user's decisions can't be read", () => {
+    const damaged = openDamaged();
+    const overrides = new MatchOverrides(damaged);
+    expect(() => overrides.get(1)).toThrow(StorageError);
+    expect(() => overrides.get(1)).toThrow(/^The database is damaged.*Restore a backup/);
+    expect(() => new KeyValueStore(damaged).get("a", z.unknown())).toThrow(StorageError);
   });
 });

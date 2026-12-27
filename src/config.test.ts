@@ -47,6 +47,14 @@ describe("parseConfig", () => {
     });
   });
 
+  it.each(["", " ", '""', "''"])("treats DATA_DIR=%s as not set", (value) => {
+    expect(parseConfig({ ...valid, DATA_DIR: value }).data).toMatchObject({ dir: "data", isDefault: true });
+  });
+
+  it.each(["\"/my data\"", "'/my data'", " /my data "])("reads DATA_DIR=%s", (value) => {
+    expect(parseConfig({ ...valid, DATA_DIR: value }).data.dir).toBe("/my data");
+  });
+
   it("does not need a port or TheTVDB settings", () => {
     const config = parseConfig({ ...valid, API_PORT: undefined, TVDB_API_KEY: "", TVDB_PIN: " " });
     expect(config.port).toBe(3000);

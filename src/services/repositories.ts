@@ -2,7 +2,7 @@
 // one that is not valid is logged and treated as missing, but never deleted.
 import { z } from "zod";
 
-import { describeIssues } from "../errors";
+import { describeIssues, errorCode } from "../errors";
 import {
   type CachedMatch,
   cachedMatchSchema,
@@ -10,7 +10,7 @@ import {
   type MatchOverride,
   matchTargetSchema,
 } from "../models";
-import type { Database } from "./db";
+import { type Database, explain, StorageError } from "./db";
 
 const id = z.int().positive();
 const time = z.int();
@@ -43,8 +43,9 @@ export class MatchOverrides {
   constructor(private readonly db: Database) {}
 
   get(anilistId: number): MatchOverride | undefined {
-    const row = this.db.prepare("SELECT * FROM match_override WHERE anilist_id = ?").get(anilistId);
-    return check(overrideRow, row, `match_override ${anilistId}`);
+    return read(overrideRow, `match_override ${anilistId}`, () =>
+      this.db.prepare("SELECT * FROM match_override WHERE anilist_id = ?").get(anilistId)
+    );
   }
 
   /** Save a decision, replacing the earlier one for this AniList entry. */
@@ -61,18 +62,22 @@ export class MatchOverrides {
     };
     // Never store what could not be read back.
     overrideRow.parse(row);
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO match_override
-           (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at)
-         VALUES
-           (:anilist_id, :kind, :state, :tvdb_id, :tvdb_season, :tmdb_id, :updated_at)`
-      )
-      .run(row);
+    access(() =>
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO match_override
+             (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at)
+           VALUES
+             (:anilist_id, :kind, :state, :tvdb_id, :tvdb_season, :tmdb_id, :updated_at)`
+        )
+        .run(row)
+    );
   }
 
   delete(anilistId: number): void {
-    this.db.prepare("DELETE FROM match_override WHERE anilist_id = ?").run(anilistId);
+    access(() =>
+      this.db.prepare("DELETE FROM match_override WHERE anilist_id = ?").run(anilistId)
+    );
   }
 }
 
@@ -93,7 +98,10 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
-/** Matches that were found automatically, to be looked up again later. */
+/**
+ * Matches that were found automatically, to be looked up again later. Losing
+ * them does no harm, so a database that fails is logged instead of thrown.
+ */
 export class MatchCache {
   /**
    * @param matcher Identifies the rules that produce the matches. Entries made
@@ -106,35 +114,56 @@ export class MatchCache {
   ) {}
 
   get(anilistId: number): (CachedMatch & { resolvedAt: number }) | undefined {
-    const row = this.db
-      .prepare("SELECT * FROM match_cache WHERE anilist_id = ? AND matcher = ? AND expires_at > ?")
-      .get(anilistId, this.matcher, Date.now());
-    return check(cacheRow, row, `match_cache ${anilistId}`);
+    return this.tolerate(() =>
+      read(cacheRow, `match_cache ${anilistId}`, () =>
+        this.db
+          .prepare(
+            "SELECT * FROM match_cache WHERE anilist_id = ? AND matcher = ? AND expires_at > ?"
+          )
+          .get(anilistId, this.matcher, Date.now())
+      )
+    );
   }
 
   set(anilistId: number, match: CachedMatch, lifetimeMs: number): void {
     const { result, method, confidence, candidates } = cachedMatchSchema.parse(match);
     const now = Date.now();
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO match_cache
-           (anilist_id, matcher, result, method, confidence, candidates, resolved_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    const values = [
+      id.parse(anilistId),
+      this.matcher,
+      JSON.stringify(result),
+      method,
+      confidence,
+      JSON.stringify(candidates),
+      now,
+      now + lifetimeMs,
+    ];
+    this.tolerate(() =>
+      access(() =>
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO match_cache
+               (anilist_id, matcher, result, method, confidence, candidates, resolved_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(...values)
       )
-      .run(
-        id.parse(anilistId),
-        this.matcher,
-        JSON.stringify(result),
-        method,
-        confidence,
-        JSON.stringify(candidates),
-        now,
-        now + lifetimeMs
-      );
+    );
   }
 
+  /** Unlike the others, this throws if it fails: the old match would come back. */
   delete(anilistId: number): void {
-    this.db.prepare("DELETE FROM match_cache WHERE anilist_id = ?").run(anilistId);
+    access(() => this.db.prepare("DELETE FROM match_cache WHERE anilist_id = ?").run(anilistId));
+  }
+
+  private tolerate<T>(work: () => T): T | undefined {
+    try {
+      return work();
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      console.warn(`Continuing without the match cache. ${error.message}`);
+      return undefined;
+    }
   }
 }
 
@@ -143,29 +172,59 @@ export class KeyValueStore {
   constructor(private readonly db: Database) {}
 
   get<T>(key: string, schema: z.ZodType<T>): T | undefined {
-    const row = this.db
-      .prepare("SELECT value FROM kv WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)")
-      .get(key, Date.now());
-    return check(z.object({ value: json.pipe(schema) }), row, `kv "${key}"`)?.value;
+    const row = read(z.object({ value: z.string() }), "kv entry", () =>
+      this.db
+        .prepare("SELECT value FROM kv WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)")
+        .get(key, Date.now())
+    );
+    if (!row) return undefined;
+    const value = json.pipe(schema).safeParse(row.value);
+    if (value.success) return value.data;
+    // Neither the key nor where the value is wrong, since both can hold secrets.
+    console.warn("Ignoring a stored kv entry: its value does not have the expected form.");
+    return undefined;
   }
 
   /** @param lifetimeMs Forget the value after this time. By default it is kept. */
   set(key: string, value: unknown, lifetimeMs?: number): void {
     const now = Date.now();
-    this.db
-      .prepare("INSERT OR REPLACE INTO kv (key, value, updated_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(key, JSON.stringify(value), now, lifetimeMs === undefined ? null : now + lifetimeMs);
+    const expiresAt = lifetimeMs === undefined ? null : now + lifetimeMs;
+    access(() =>
+      this.db
+        .prepare(
+          "INSERT OR REPLACE INTO kv (key, value, updated_at, expires_at) VALUES (?, ?, ?, ?)"
+        )
+        .run(key, JSON.stringify(value), now, expiresAt)
+    );
   }
 
   delete(key: string): void {
-    this.db.prepare("DELETE FROM kv WHERE key = ?").run(key);
+    access(() => this.db.prepare("DELETE FROM kv WHERE key = ?").run(key));
   }
 }
 
-function check<T>(schema: z.ZodType<T>, row: unknown, name: string): T | undefined {
-  if (row === undefined) return undefined;
-  const result = schema.safeParse(row);
-  if (result.success) return result.data;
-  console.warn(`Ignoring the stored ${name}: ${describeIssues(result.error, "row")}`);
+/** @throws StorageError with a clear message if the database fails. */
+function access<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    throw explain(error);
+  }
+}
+
+function read<T>(schema: z.ZodType<T>, name: string, query: () => unknown): T | undefined {
+  let problem: string;
+  try {
+    const row = access(query);
+    if (row === undefined) return undefined;
+    const result = schema.safeParse(row);
+    if (result.success) return result.data;
+    problem = describeIssues(result.error, "row");
+  } catch (error) {
+    // Node refuses to read an integer that a number can't hold.
+    if (errorCode(error) !== "ERR_OUT_OF_RANGE") throw error;
+    problem = "it holds a number that is too large";
+  }
+  console.warn(`Ignoring the stored ${name}: ${problem}`);
   return undefined;
 }
