@@ -1,8 +1,8 @@
 // The API's answers. These types are meant to be shared with the UI, so new
 // fields and new values of `status` and `method` may be added, but the existing
 // ones keep their meaning.
-import type { AnichartMedia } from "./AnichartMedia";
 import type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
+import type { Media } from "./Media";
 import type { Season } from "./Season.enum";
 
 interface MatchDetails {
@@ -34,10 +34,15 @@ export type ShowMatch =
 
 export interface ShowResult {
   /** The show as AniList describes it, which is what identifies it. */
-  media: AnichartMedia;
+  media: Media;
   match: ShowMatch;
   /** Whether the target is in the library. Null if that is not known. */
   inLibrary: boolean | null;
+  /**
+   * It started in an earlier season, `media.season` of `media.seasonYear`, and
+   * still goes on. Only listed if asked for with `?continuing=true`.
+   */
+  isContinuing: boolean;
 }
 
 /** Whether the library could be read. If not, every `inLibrary` is null. */
@@ -49,6 +54,9 @@ export interface SeasonResult {
   /** Matches with a lower confidence need to be reviewed. */
   matchThreshold: number;
   library: LibraryStatus;
-  /** Every show of the season, also those without a match. */
+  /**
+   * Everything of the season, also without a match, and also music. If asked
+   * for, followed by the shows that still go on from the seasons before.
+   */
   shows: ShowResult[];
 }

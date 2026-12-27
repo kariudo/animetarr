@@ -1,6 +1,7 @@
 export * from "./AnichartMedia";
 export * from "./Format.enum";
 export * from "./Match";
+export * from "./Media";
 export * from "./Season";
 export * from "./Season.enum";
 export * from "./SeriesData";

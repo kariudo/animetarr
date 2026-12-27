@@ -52,6 +52,7 @@ export const anichartMediaSchema = z.object({
   endDate: fuzzyDate.nullable(),
   status: z.string().nullable(),
   season: z.string().nullable(),
+  seasonYear: z.number().nullable(),
   format: z.string().nullable(),
   genres: lenientList(z.string()),
   synonyms: lenientList(z.string()),
@@ -64,6 +65,11 @@ export const anichartMediaSchema = z.object({
   hashtag: z.string().nullable(),
   /** Percentage. */
   averageScore: z.number().nullable(),
+  /** Percentage. Often there before the average score, which needs more votes. */
+  meanScore: z.number().nullable(),
+  favourites: z.number().nullable(),
+  /** How much was done with it on AniList in the last days. */
+  trending: z.number().nullable(),
   siteUrl: z.string().nullable(),
   description: z.string().nullable(),
   bannerImage: z.string().nullable(),
@@ -82,19 +88,21 @@ export const anichartMediaSchema = z.object({
   rankings: lenientList(ranking),
   studios: z.object({ nodes: lenientList(studio) }).nullable(),
   relations: z.object({ edges: lenientList(relation) }).nullable(),
+  /** `airingAt` is in seconds since 1970. */
+  nextAiringEpisode: airing.nullable(),
   airingSchedule: z.object({ nodes: lenientList(airing) }).nullable(),
 });
 
 export type AnichartMedia = z.infer<typeof anichartMediaSchema>;
 
-/** One page of a season. The media are checked one by one. */
+const page = z.object({
+  pageInfo: z.object({ hasNextPage: z.boolean().nullable() }),
+  media: z.array(z.unknown()),
+});
+
+/** A page of one list, or of two. The media are checked one by one. */
 export const anichartPageSchema = z.object({
-  data: z.object({
-    Page: z.object({
-      pageInfo: z.object({ hasNextPage: z.boolean().nullable() }),
-      media: z.array(z.unknown()),
-    }),
-  }),
+  data: z.object({ Page: page, more: page.optional() }),
 });
 
 /**

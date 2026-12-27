@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { Season } from "../models";
 import { toSeriesData } from "../services/legacySchedule";
-import { getMatchedShows, getSeason, type ScheduleServices } from "../services/schedule";
+import { getLegacyShows, getSeason, type ScheduleServices } from "../services/schedule";
 import { parseInput } from "./input";
 
 const FIRST_YEAR = 1940;
@@ -18,12 +18,22 @@ const yearSchema = z
 
 const seasonSchema = z.string().toUpperCase().pipe(z.enum(Season));
 
-/** GET /seasons/:year/:season */
+const continuingSchema = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((value) => value === "true");
+
+/** GET /seasons/:year/:season?continuing=true */
 export function seasons(services: ScheduleServices): Router {
   const router = express.Router();
   router.get("/:year/:season", async (req, res) => {
     const { year, season } = parseSeason(req.params);
-    res.json(await getSeason(services, year, season, untilClosed(res)));
+    const withContinuing = parseInput(
+      continuingSchema,
+      req.query.continuing,
+      "continuing must be true or false."
+    );
+    res.json(await getSeason(services, year, season, { withContinuing }, untilClosed(res)));
   });
   return router;
 }
@@ -33,7 +43,7 @@ export function schedule(services: ScheduleServices): Router {
   const router = express.Router();
   router.get("/:year/:season", async (req, res) => {
     const { year, season } = parseSeason(req.params);
-    const shows = await getMatchedShows(services, year, season, untilClosed(res));
+    const shows = await getLegacyShows(services, year, season, untilClosed(res));
     res.json(shows.map((show) => toSeriesData(show, year, season)));
   });
   return router;

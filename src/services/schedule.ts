@@ -9,10 +9,12 @@ import {
   type Season,
   type SeasonResult,
   type ShowMatch,
+  type ShowResult,
 } from "../models";
 import type { AniList } from "./anichart";
 import { StorageError } from "./db";
 import type { Matcher } from "./matcher";
+import { toMedia } from "./media";
 import type { KeyValueStore } from "./repositories";
 import type { Sonarr } from "./sonarr";
 
@@ -26,8 +28,13 @@ export interface ScheduleServices {
   kv: KeyValueStore;
 }
 
+export interface SeasonOptions {
+  /** Also list the shows that still go on from the seasons before. */
+  withContinuing?: boolean;
+}
+
 /**
- * Get every show of a season with its match and whether it is in the library.
+ * Get everything of a season with its match and whether it is in the library.
  *
  * @throws UpstreamError if AniList is unavailable. TheTVDB or Sonarr being
  * unavailable is part of the result.
@@ -36,36 +43,59 @@ export async function getSeason(
   services: ScheduleServices,
   year: number,
   season: Season,
+  { withContinuing = false }: SeasonOptions,
   signal: AbortSignal
 ): Promise<SeasonResult> {
-  const [shows, { library, ids }] = await Promise.all([
-    getMatchedShows(services, year, season, signal),
-    readLibrary(services.sonarr),
-  ]);
+  const { matcher, sonarr } = services;
+  const load = async () => {
+    const own = await getShows(services, "season", year, season, signal);
+    const known = new Set(own.map(({ id }) => id));
+    const others = withContinuing
+      ? await getShows(services, "continuing", year, season, signal)
+      : [];
+    const shows = [...own, ...others.filter(({ id }) => !known.has(id))];
+    const matches = await matcher.matchAll(shows, signal);
+    return shows.map((media, index) => ({
+      media,
+      match: matches[index],
+      isContinuing: index >= own.length,
+    }));
+  };
+  const [shows, { library, ids }] = await Promise.all([load(), readLibrary(sonarr)]);
   return {
     year,
     season,
-    matchThreshold: services.matcher.threshold,
+    matchThreshold: matcher.threshold,
     library,
-    shows: shows.map(({ media, match }) => ({
-      media,
-      match,
-      // Movies are in another library, which is not supported yet.
-      inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
-    })),
+    shows: shows.map((show) => toShowResult(show, ids)),
   };
 }
 
-export async function getMatchedShows(
+/** @param ids The TheTVDB ids of the library, if it could be read. */
+function toShowResult(
+  { media, match, isContinuing }: { media: AnichartMedia; match: ShowMatch; isContinuing: boolean },
+  ids?: Set<number>
+): ShowResult {
+  return {
+    media: toMedia(media),
+    match,
+    // Movies are in another library, which is not supported yet.
+    inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
+    isContinuing,
+  };
+}
+
+/** What the old /schedule route lists: first TV, then ONA. */
+export async function getLegacyShows(
   { anilist, matcher, kv }: Omit<ScheduleServices, "sonarr">,
   year: number,
   season: Season,
   signal: AbortSignal
 ): Promise<{ media: AnichartMedia; match: ShowMatch }[]> {
-  const shows: AnichartMedia[] = [];
-  for (const format of [Format.TV, Format.ONA]) {
-    shows.push(...(await getShows({ anilist, kv }, year, season, format, signal)));
-  }
+  const all = await getShows({ anilist, kv }, "season", year, season, signal);
+  const shows = [Format.TV, Format.ONA].flatMap((format) =>
+    all.filter((show) => show.format === format)
+  );
   const matches = await matcher.matchAll(shows, signal);
   return shows.map((media, index) => ({ media, match: matches[index] }));
 }
@@ -73,15 +103,18 @@ export async function getMatchedShows(
 /** Ask AniList, or use its recent answer. */
 async function getShows(
   { anilist, kv }: { anilist: AniList; kv: KeyValueStore },
+  list: "season" | "continuing",
   year: number,
   season: Season,
-  format: Format,
   signal: AbortSignal
 ): Promise<AnichartMedia[]> {
-  const key = `anilist:${year}:${season}:${format}`;
+  // Change the number when anichartMediaSchema needs more than before.
+  const key = `anilist:2:${list}:${year}:${season}`;
   const known = tolerate(() => kv.get(key, z.array(anichartMediaSchema)));
   if (known) return known;
-  const shows = await anilist.getSeasonMedia(year, season, format, signal);
+  const shows = await (list === "season"
+    ? anilist.getSeasonMedia(year, season, signal)
+    : anilist.getContinuingMedia(year, season, signal));
   tolerate(() => kv.set(key, shows, SEASON_LIFETIME_MS));
   return shows;
 }
