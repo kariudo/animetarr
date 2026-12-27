@@ -1,5 +1,6 @@
 // Backs up and restores the database file. Run by data.ts, not by the server.
 import {
+  chmodSync,
   chownSync,
   closeSync,
   copyFileSync,
@@ -13,13 +14,13 @@ import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 
 import { errorCode } from "../errors";
-import { checkDatabase, explain, isBusy, StorageError } from "./db";
+import { checkDatabase, explain, isBusy, NewerDatabaseError, StorageError } from "./db";
 import { createPrivateFile, FILE_NAME } from "./storage";
 
 const BACKUP_NAME = "backup.db";
-const REPLACED_NAME = "before-restore.db";
-/** What SQLite may keep next to a database. */
-const SIDE_FILES = ["-wal", "-shm", "-journal"];
+/** Changes that SQLite may keep next to a database until it merges them. */
+const LOGS = ["-wal", "-journal"];
+const SIDE_FILES = [...LOGS, "-shm"];
 
 /**
  * Write a complete copy of the database, also while the server is using it.
@@ -48,7 +49,7 @@ export async function backUp(dir: string): Promise<string> {
 
 /**
  * Replace the database with the backup, while the server is stopped. The backup
- * is copied and checked first, and the replaced database is kept.
+ * is copied and checked first, and every replaced database is kept.
  *
  * @returns The path of the replaced database, if there was one.
  */
@@ -61,14 +62,14 @@ export async function restore(dir: string): Promise<string | undefined> {
 
   let replaced: string | undefined;
   await viaTemporary(file, `The database ${file}`, (temporary) => {
-    copyFileSync(source, temporary);
+    copyPrivately(source, temporary);
     finish(temporary, `The backup ${source}`);
 
     // This may run as root, but the server has to be able to use the result.
     const { uid, gid } = statSync(exists(file) ? file : dir);
     chownSync(temporary, uid, gid);
     if (exists(file)) {
-      replaced = join(dir, REPLACED_NAME);
+      replaced = unusedName(dir);
       setAside(file, replaced, uid, gid);
     }
     // A log left by a killed server belongs to the old database only.
@@ -89,31 +90,69 @@ function exists(path: string): boolean {
   }
 }
 
-/** Copy the current database, with its log if that can't be merged into it. */
+/** A name that no earlier restore has used, not even one that was killed. */
+function unusedName(dir: string): string {
+  const time = new Date().toISOString().replace(/\.\d+|[-:]/g, "");
+  for (let count = 1; ; count++) {
+    const path = join(dir, `before-restore-${time}${count === 1 ? "" : `-${count}`}.db`);
+    if (!["", ".tmp", ...SIDE_FILES].some((suffix) => exists(path + suffix))) return path;
+  }
+}
+
+/** Copy a file for its owner alone, whatever the mode of the original is. */
+function copyPrivately(from: string, to: string): void {
+  createPrivateFile(to);
+  copyFileSync(from, to);
+  // Copying a file also copies its mode.
+  chmodSync(to, 0o600);
+}
+
+/**
+ * Copy the current database to `target`: as a single file if it is sound, and
+ * otherwise exactly as it is, with its log next to it.
+ */
 function setAside(file: string, target: string, uid: number, gid: number): void {
+  const temporary = `${target}.tmp`;
+  const copy = (suffix: string) => {
+    if (!exists(file + suffix)) return;
+    copyPrivately(file + suffix, temporary + suffix);
+    chownSync(temporary + suffix, uid, gid);
+    sync(temporary + suffix);
+  };
+  try {
+    // Before SQLite opens the file, since it deletes a log that it can't read.
+    for (const suffix of ["", ...LOGS]) copy(suffix);
+    if (mergeLog(file)) {
+      for (const suffix of LOGS) rmSync(temporary + suffix, { force: true });
+      copy("");
+    }
+    // The database last, so that it only has its name when all is complete.
+    for (const suffix of [...LOGS, ""]) {
+      if (exists(temporary + suffix)) renameSync(temporary + suffix, target + suffix);
+    }
+  } catch (error) {
+    for (const suffix of ["", ...LOGS]) rmSync(temporary + suffix, { force: true });
+    throw error;
+  }
+}
+
+/** @returns Whether the database is sound and is now a single file. */
+function mergeLog(file: string): boolean {
   try {
     const db = new DatabaseSync(file, { timeout: 1000 });
     try {
-      // Merges the log. It fails while another process has the database open.
+      // It fails while another process has the database open.
       db.exec("PRAGMA journal_mode = DELETE");
+      checkDatabase(db, file);
+      return true;
     } finally {
       db.close();
     }
   } catch (error) {
-    if (isBusy(error)) {
-      throw new StorageError(
-        `The database ${file} is in use. Stop Animetarr first. Nothing has been changed.`
-      );
-    }
-    // It is damaged, which may be why a backup is being restored.
-  }
-  for (const suffix of ["", ...SIDE_FILES]) {
-    rmSync(target + suffix, { force: true });
-    if (suffix === "-shm" || !exists(file + suffix)) continue;
-    createPrivateFile(target + suffix);
-    copyFileSync(file + suffix, target + suffix);
-    chownSync(target + suffix, uid, gid);
-    sync(target + suffix);
+    if (!isBusy(error)) return false;
+    throw new StorageError(
+      `The database ${file} is in use. Stop Animetarr first. Nothing has been changed.`
+    );
   }
 }
 
@@ -149,6 +188,12 @@ function finish(path: string, subject: string): void {
       db.close();
     }
   } catch (error) {
+    if (error instanceof NewerDatabaseError) {
+      throw new StorageError(
+        `${subject} was written by a newer version of Animetarr. Use that version for it. Nothing has been changed.`,
+        { cause: error }
+      );
+    }
     const reason = explain(error, subject);
     if (!(reason instanceof StorageError)) throw reason;
     // The copy is only a temporary file, so name the original.

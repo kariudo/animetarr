@@ -20,6 +20,9 @@ export class StorageError extends HttpError {
   }
 }
 
+/** A newer version of Animetarr wrote it, so this one can't know its form. */
+export class NewerDatabaseError extends StorageError {}
+
 /** Wait this long for another process, such as a backup, to release its lock. */
 const BUSY_TIMEOUT_MS = 5_000;
 
@@ -118,7 +121,7 @@ function identify(db: Database, path: string, supported: number): number {
     );
   }
   if (version > supported) {
-    throw new StorageError(
+    throw new NewerDatabaseError(
       `The database ${path} was written by a newer version of Animetarr (database version ${version}; ` +
         `this version supports up to ${supported}). It has not been changed. ` +
         "Run the newer version again, or restore a backup made before the upgrade."

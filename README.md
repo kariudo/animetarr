@@ -79,7 +79,7 @@ With rootless Podman, uid 1000 in the container is another user on the host, so 
 
 #### Backing up
 
-Don't copy `animetarr.db` by itself while Animetarr is running: recent changes may still be in `animetarr.db-wal`. This saves a complete copy as `/data/backup.db` at any time, then copies it out of the container. Keep that copy somewhere else, in case the volume is lost:
+Don't copy `animetarr.db` by itself while Animetarr is running: recent changes may still be in `animetarr.db-wal`. This saves a complete copy as `/data/backup.db` at any time, then copies it out of the container. Keep that copy somewhere else, in case the volume is lost. These commands need something mounted at `/data`, as described above:
 
 ```shell
 $ docker exec animetarr node dist/data.js backup
@@ -95,7 +95,7 @@ $ docker run --rm --user 0 --volumes-from animetarr kariudo/animetarr:latest nod
 $ docker start animetarr
 ```
 
-The backup is checked before anything is replaced, and the replaced database is kept as `/data/before-restore.db`. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
+The backup is checked before anything is replaced, and every replaced database is kept next to it as `before-restore-<time>.db`. Delete those by hand once you no longer need them. If the replaced database was damaged, its log (`….db-wal`) is kept too and belongs with it. A restore needs free space for about two more copies of the database. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
 
 If the volume or the container was lost, first create them again and let Animetarr start once, so that there is a database that belongs to the right user. Then restore as above.
 

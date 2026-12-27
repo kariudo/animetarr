@@ -152,12 +152,17 @@ export function presentable(
   // Far too long to show, so not worth searching.
   if (message.length > 1000) return undefined;
   // The configured address too: it may be a plain name, such as sonarr:8989.
-  const { host, port } = new URL(baseUrl);
+  const { hostname, port, protocol } = new URL(baseUrl);
+  const host = `${hostname}:${port || (protocol === "https:" ? 443 : 80)}`;
+  const ownAddress = new RegExp(
+    `(?<![\\w.-])${host.replace(/[^\w:-]/g, "\\$&")}(?!\\d)`,
+    "gi"
+  );
   const text = hideAddresses(
     message
       .trim()
       .replaceAll(apiKey, "[API key]")
-      .replaceAll(port ? host : baseUrl, "[address]")
+      .replace(ownAddress, "[address]")
   );
   return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
 }

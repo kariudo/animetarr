@@ -26,6 +26,15 @@ it.each([
   expect(show(message)).toBe(message);
 });
 
+it.each([
+  ["http://sonarr:8989", "Sonarr:8989 but sonarr:89890, my-sonarr:8989", "[address] but sonarr:89890, my-sonarr:8989"],
+  ["http://a:8", "Extra:8 at a:8", "Extra:8 at [address]"],
+  ["http://nas/sonarr", "nas:80/x or nas", "[address]/x or nas"],
+  ["https://nas", "nas:443, nas:80", "[address], nas:80"],
+])("hides only the address %s in %s", (baseUrl, message, shown) => {
+  expect(presentable(message, { ...config, baseUrl })).toBe(shown);
+});
+
 it("drops messages that are too long, or have markup", () => {
   expect(show("x".repeat(201))).toBeUndefined();
   expect(show("<b>no</b>")).toBeUndefined();
