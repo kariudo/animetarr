@@ -34,12 +34,12 @@ app.listen(port, () => {
     line +
     `Animetarr server is listening at http://localhost:${port}
   with:
-    Password: ${process.env.PASSWORD}
+    Password: ${process.env.PASSWORD ? "set" : "not set"}
     Sonarr API Base URL : ${process.env.SONARR_API_BASE_URL}
     Sonarr Quality Profile: ${process.env.SONARR_QUALITY_PROFILE_ID}
     Sonarr Base Path: ${process.env.SONARR_BASE_PATH}
-    Sonarr API Key: ${process.env.SONARR_API_KEY}
-    TVDB API Key: ${process.env.TVDB_API_KEY}` +
+    Sonarr API Key: ${process.env.SONARR_API_KEY ? "set" : "not set"}
+    TVDB API Key: ${process.env.TVDB_API_KEY ? "set" : "not set"}` +
     line
   );
 });

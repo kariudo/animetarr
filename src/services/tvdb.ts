@@ -29,8 +29,8 @@ class TVDB {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        apikey: "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb",
-        // TODO: If "pin" is included here it can support subscription users.
+        apikey: this.apiKey,
+        ...(process.env.TVDB_PIN ? { pin: process.env.TVDB_PIN } : {}),
       }),
     });
     if (res.status === 401) {
