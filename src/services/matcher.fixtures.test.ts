@@ -85,6 +85,8 @@ it.each<
   // Shows that TheTVDB does not have
   [177636, "all", "NINJA SKOOLER Pilot Film", "unmatched", 0, "search", null, null],
   [214872, "all", "Wonder Drug", "unmatched", 0, "search", null, null],
+  // Titles that are only found in another form
+  [100654, "search", "Tomica Hyper Rescue Drive Head Kidou Kyuukyuu Keisatsu (ONA)", "matched", 90, "search", 327169, 2],
   // Chinese shows
   [168085, "all", "White Cat Legend 3", "matched", 90, "search", 380350, 3],
   [216620, "all", "Spiritual Realm Walker", "matched", 90, "search", 482135, 1],
@@ -99,6 +101,9 @@ it.each<
   [171630, "all", "THE ONE PIECE", "matched", 90, "search", 464521, 1],
   // Another year on TheTVDB
   [168564, "all", "ROLY POLY PEOPLES", "needs-review", 43, "search", 451895, 1],
+  // Mapping entries that other dates on TheTVDB speak against
+  [213020, "all", "Juuheisou-gata Joshikousei", "needs-review", 80, "mapping", 478865, 1],
+  [209895, "all", "Jujutsu Kaisen: Shimetsu Kaiyuu - Kouhen", "needs-review", 80, "mapping", 377543, 3],
   // Mapping entries that are wrong by now
   [179876, "all", "DARK MACHINE THE ANIMATION", "matched", 90, "search", 480909, 1],
   [130777, "all", "Mewkledreamy Mix!", "matched", 90, "mapping", 376043, 2],

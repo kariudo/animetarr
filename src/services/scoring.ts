@@ -28,6 +28,8 @@ const MAX_SHORTENED = 60;
 const MAX_LIVE_ACTION = 40;
 /** The title and the date are right, so TheTVDB may just lack the genre. */
 const MAX_WITHOUT_GENRE = 80;
+/** TheTVDB was not asked about the series itself. */
+export const MAX_UNCHECKED = 80;
 
 /** Points for each kind of evidence. The sum is the confidence. */
 const POINTS = {
@@ -56,6 +58,9 @@ const POINTS = {
   animation: 3,
   liveAction: -35,
 };
+
+/** Said of every match without a season, also of certain ones. */
+export const UNKNOWN_SEASON = "Which season it is could not be determined.";
 
 /** Titles that have fewer pairs of letters in common are different titles. */
 const MIN_SIMILARITY = 0.6;
@@ -333,6 +338,10 @@ export function scoreSeries(
     } else if (days > 180) {
       points += POINTS.otherYear;
       reasons.push(`It first aired on ${formatDay(series.firstAired)}, unlike this show.`);
+    } else {
+      reasons.push(
+        `It first aired on ${formatDay(series.firstAired)}, ${Math.round(days)} days from the start of this show.`
+      );
     }
   } else if (series.year !== undefined) {
     if (show.year === undefined) {
@@ -379,6 +388,9 @@ export function scoreSeries(
       }
       reasons.push("TheTVDB does not list it as animation.");
     }
+  } else if (series.genres && !evidence) {
+    limit(MAX_WITHOUT_GENRE);
+    reasons.push("TheTVDB does not say whether it is animated.");
   }
 
   if (title.isPartial && !hasDate) limit(MAX_SHORTENED);
@@ -388,7 +400,9 @@ export function scoreSeries(
   }
   if ((show.isSequel || title.isSpinOff) && season === null) {
     limit(MAX_UNKNOWN_SEASON);
-    reasons.push("Which season it is could not be determined.");
+    reasons.push(UNKNOWN_SEASON);
+  } else if (season === null && series.seasons) {
+    reasons.push(UNKNOWN_SEASON);
   }
   return {
     target: { kind: "series", tvdbId: series.tvdbId, season },

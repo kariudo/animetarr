@@ -169,12 +169,26 @@ export interface Similarity {
   prefix?: "ours" | "theirs";
 }
 
-/** A year is added to tell apart series with the same title. Dates do that better. */
-const withoutYear = (title: string) => title.replace(/ \((?:19|20)\d\d\)$/, "");
+/**
+ * What is added to tell apart shows with the same title: the year or the kind
+ * of show. Dates do that better.
+ */
+const withoutSuffix = (title: string) =>
+  title.normalize("NFKC").replace(/ ?\((?:(?:19|20)\d\d|TV|ONA|OVA)\)$/i, "");
+
+/**
+ * What TheTVDB's search trips over: full-width letters and digits, brackets,
+ * symbols such as ♪ and ★, and other rare punctuation.
+ */
+const HARD_TO_FIND = /[０-９Ａ-Ｚａ-ｚ]|[^\p{L}\p{M}\p{N}\s:!?,.'"’&~\-–：！？、。・＆～〜「」]/u;
+
+/** Another way to search for a title, if it may not be found as it is. */
+export const plainTitle = (title: string) =>
+  HARD_TO_FIND.test(title) ? normalizeTitle(withoutSuffix(title)) : undefined;
 
 /** How much a title of ours looks like one of another service. */
 export function compareTitles(ourTitle: string, theirTitle: string): Similarity {
-  const [ours, theirs] = [withoutYear(ourTitle), withoutYear(theirTitle)];
+  const [ours, theirs] = [withoutSuffix(ourTitle), withoutSuffix(theirTitle)];
   const [a, b] = [fold(ours), fold(theirs)];
   if (a === "" || b === "") return { score: 0 };
   if (a === b) return { score: 1 };

@@ -30,6 +30,11 @@ export function startOf(show: Pick<AnichartMedia, "startDate">): StartDate | und
   return { from: first, to: last, isExact: Boolean(day) };
 }
 
+/** For a show of which only the year is known. */
+export function wholeYear(year: number): StartDate {
+  return { from: Date.UTC(year, 0, 1), to: Date.UTC(year, 11, 31), isExact: false };
+}
+
 export function parseDay(value: string | null | undefined): number | undefined {
   const time = Date.parse(value ?? "");
   return Number.isNaN(time) ? undefined : time;

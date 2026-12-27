@@ -181,7 +181,7 @@ The bottom left corner of each card also provides a button to mark(hide) shows t
 
 Every show of the season is listed. Animetarr works out what it is on TheTVDB, how sure that is from 0 to 100, and why. It tries these in turn:
 
-1. **The community mapping** of AniList to TheTVDB ids, [Fribb/anime-lists](https://github.com/Fribb/anime-lists). Each id is checked against TheTVDB, and its season against the dates there.
+1. **The community mapping** of AniList to TheTVDB ids, [Fribb/anime-lists](https://github.com/Fribb/anime-lists). Each id is checked against TheTVDB, and its season against the dates there. If they disagree, or TheTVDB can't be reached, the match is uncertain.
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 

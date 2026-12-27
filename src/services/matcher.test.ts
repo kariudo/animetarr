@@ -110,10 +110,44 @@ describe("the mapping", () => {
       target: { season: null },
     });
     // One entry for a series with many seasons, which has no prequel.
-    expect(await match(undefined, details(9, "X", ["2020-01-01"], ["2021-01-01"]))).toMatchObject({
+    const weekly = ["2026-09-20", "2026-09-27", "2026-10-04", "2026-10-11"];
+    expect(await match(undefined, details(9, "X", ["2020-01-01"], weekly))).toMatchObject({
       ...expected,
       target: { season: null },
+      reasons: expect.arrayContaining(["Which season it is could not be determined."]) as unknown,
     });
+  });
+
+  it.each([
+    ["starts next year", { year: 2027, month: 4, day: null }],
+    ["has only a year", { year: 2027, month: null, day: null }],
+    ["has just started", { year: 2026, month: 12, day: 20 }],
+    ["started long ago", { year: 2024, month: 4, day: 1 }],
+  ])("needs a review if the season aired at another time and the show %s", async (_case, startDate) => {
+    const old = details(9, "X", ["2022-01-01", "2022-01-08"]);
+    for (const season of [1, undefined]) {
+      expect(await match(season, old, show(1, "A Show", { startDate }))).toMatchObject({
+        status: "needs-review",
+        confidence: 80,
+        target: { tvdbId: 9 },
+      });
+    }
+  });
+
+  it("offers what a search finds, if it is doubtful", async () => {
+    const { matcher } = stubMatcher({
+      mapping: { 1: { tvdbId: 9, season: 1 } },
+      search: () => [found(10, "A Show"), found(9, "A Show", "2022-01-01")],
+      series: (id) =>
+        id === 9 ? details(9, "A Show", ["2022-01-01"]) : details(10, "A Show", ["2026-10-04"]),
+    });
+    expect(await matcher.matchAll([show(1, "A Show")])).toMatchObject([
+      {
+        status: "needs-review",
+        target: { tvdbId: 9 },
+        candidates: [{ target: { tvdbId: 9 } }, { target: { tvdbId: 10 }, confidence: 80 }],
+      },
+    ]);
   });
 
   it("is corrected if another season starts on the same date", async () => {
@@ -251,6 +285,54 @@ describe("a search", () => {
     ).toMatchObject({ status: "needs-review", target: { season: null } });
   });
 
+  it("is not sure about a series without any genres", async () => {
+    const bare = { ...details(9, "A Show", ["2026-10-04"]), genres: [] };
+    expect(await search(show(1, "A Show"), [found(9, "A Show")], bare)).toMatchObject({
+      status: "needs-review",
+      confidence: 80,
+      reasons: expect.arrayContaining(["TheTVDB does not say whether it is animated."]) as unknown,
+    });
+  });
+
+  it("says how far apart the dates are", async () => {
+    const later = details(9, "A Show", ["2026-12-23"]);
+    expect(await search(show(1, "A Show"), [found(9, "A Show", "2026-12-23")], later)).toMatchObject({
+      reasons: expect.arrayContaining([
+        "It first aired on 2026-12-23, 80 days from the start of this show.",
+      ]) as unknown,
+    });
+  });
+
+  it("looks at the next result if the best ones turn out to be wrong", async () => {
+    const results = [7, 8, 9].map((id) => found(id, "A Show"));
+    // Only the search says that they started with the show.
+    const old = [7, 8, 9].map((id) => details(id, "A Show", ["1999-04-01"]));
+    expect(await search(show(1, "A Show"), results, ...old)).toMatchObject({ status: "needs-review" });
+    expect(
+      await search(show(1, "A Show"), results, old[0], old[1], details(9, "A Show", ["2026-10-04"]))
+    ).toMatchObject({ status: "matched", target: { tvdbId: 9 } });
+  });
+
+  it("is not sure about a series that it has not looked at", async () => {
+    const results = Array.from({ length: 10 }, (_, index) => found(index + 1, "A Show"));
+    const series = results.map(({ tvdb_id }) => details(tvdb_id, "A Show", ["1999-04-01"]));
+    expect(await search(show(1, "A Show"), results, ...series)).toMatchObject({
+      status: "needs-review",
+      confidence: 80,
+    });
+  });
+
+  it("tries a plainer title", async () => {
+    const { matcher, requests } = stubMatcher({
+      search: (query) => (query === "a diva a live" ? [found(9, "A DIVA(A)LIVE")] : []),
+      series: () => details(9, "A DIVA(A)LIVE", ["2026-10-04"]),
+    });
+    expect(await matcher.matchAll([show(1, "A DIVA(A)LIVE")])).toMatchObject([
+      { status: "matched", target: { tvdbId: 9 } },
+    ]);
+    expect(requests).toEqual(["A DIVA(A)LIVE", "a diva a live", "#9"]);
+  });
+
   it("finds nothing in unrelated results", async () => {
     expect(await search(show(1, "Fool Night"), [found(9, "Flavortown Food Fight")])).toMatchObject({
       status: "unmatched",
@@ -303,14 +385,24 @@ describe("when TheTVDB does not answer", () => {
     expect(await matcher.matchAll([show(1, "A Show")])).toMatchObject([{ status: "matched" }]);
   });
 
-  it("still uses the mapping, without storing what was not checked", async () => {
-    const { matcher, requests } = stubMatcher({ mapping: { 1: { tvdbId: 9, season: 1 } }, series: down });
-    for (let i = 0; i < 2; i++) {
-      expect(await matcher.matchAll([show(1, "A Show")])).toMatchObject([
-        { status: "matched", confidence: 90, reasons: [expect.anything(), expect.stringContaining("did not answer")] },
-      ]);
-    }
-    expect(requests).toEqual(["#9", "#9"]);
+  it("asks to confirm the mapping, until it can be checked", async () => {
+    let isDown = true;
+    const { matcher } = stubMatcher({
+      mapping: { 1: { tvdbId: 9, season: 1 } },
+      series: () => (isDown ? down() : details(9, "A Show", ["2026-10-04"])),
+    });
+    expect(await matcher.matchAll([show(1, "A Show")])).toMatchObject([
+      {
+        status: "needs-review",
+        confidence: 80,
+        target: { tvdbId: 9, season: 1 },
+        reasons: [expect.anything(), "It could not be checked: TheTVDB did not answer."],
+      },
+    ]);
+    isDown = false;
+    expect(await matcher.matchAll([show(1, "A Show")])).toMatchObject([
+      { status: "matched", confidence: 95 },
+    ]);
   });
 
   it("reports every show, also when the login is refused", async () => {

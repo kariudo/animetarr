@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { commonBeginning, compareTitles, isTooShort, mainTitle, normalizeTitle, parseTitle } from "./titles";
+import { commonBeginning, compareTitles, isTooShort, mainTitle, normalizeTitle, parseTitle, plainTitle } from "./titles";
 
 describe("normalizeTitle", () => {
   it.each([
@@ -56,6 +56,8 @@ describe("compareTitles", () => {
     ["Ramen Aka Neko", "Ramen Akaneko"],
     ["Koukou Seikatsu", "Kōkō Seikatsu"],
     ["Magic Knight Rayearth (2026)", "Magic Knight Rayearth"],
+    ["厨病激発ボーイ (TV)", "厨病激発ボーイ"],
+    ["怪獣８号", "怪獣8号"],
   ])("sees that %s is %s", (a, b) => {
     expect(compareTitles(a, b).score).toBe(1);
   });
@@ -70,6 +72,17 @@ describe("compareTitles", () => {
   it("finds nothing in common with a title that is only punctuation", () => {
     expect(compareTitles("!!!", "???")).toEqual({ score: 0 });
   });
+});
+
+it.each([
+  ["WIXOSS DIVA(A)LIVE", "wixoss diva a live"],
+  ["厨病激発ボーイ (TV)", "厨病激発ボーイ"],
+  ["怪獣８号", "怪獣8号"],
+  ["Youkai Watch ♪", "youkai watch"],
+  ["Occultic;Nine", "occultic nine"],
+  ["Frieren: Beyond Journey's End", undefined],
+])("searches for %s as %s too", (title, expected) => {
+  expect(plainTitle(title)).toBe(expected);
 });
 
 it("finds the main title and the common beginning", () => {

@@ -12,22 +12,24 @@ import type {
   ShowMatch,
   TVDBSeriesDetails,
 } from "../models";
-import { DAY_MS, daysApart, findSeason, seasonsOf } from "./airDates";
+import { DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
 import type { IdMap, MappedIds } from "./idMap";
 import type { MatchCache, MatchOverrides } from "./repositories";
 import {
   describeShow,
   fromDetails,
   fromSearch,
+  MAX_UNCHECKED,
   MAX_UNKNOWN_SEASON,
   rankCandidates,
   relatedAnime,
   scoreSeries,
   type SeriesFacts,
   type ShowFacts,
+  UNKNOWN_SEASON,
 } from "./scoring";
 import { SharedWork } from "./sharedWork";
-import { normalizeTitle } from "./titles";
+import { normalizeTitle, plainTitle } from "./titles";
 import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
 
 /**
@@ -41,8 +43,6 @@ const CONFIDENCE = {
   mapping: 95,
   /** The mapping gives another season than the dates on TheTVDB. */
   corrected: 90,
-  /** TheTVDB could not be asked whether the series still exists. */
-  unchecked: 90,
 };
 
 /**
@@ -62,13 +62,19 @@ const MAX_DAYS_OFF = 31;
 const MAX_FAILURES = 3;
 /** Searches for one show, which only the hardest ones need. */
 const MAX_QUERIES = 5;
-/** Only to see whether it has a series of its own. */
-const MAX_QUERIES_WITH_RELATED = 2;
+/** Only to see whether it has a series of its own, or what else it may be. */
+const MAX_QUERIES_WITH_KNOWN = 2;
+/** The same titles in a plainer form, for those that TheTVDB may not find. */
+const MAX_PLAIN_QUERIES = 2;
 /** The candidates of a search whose episodes are looked at. */
 const MAX_DETAILS = 2;
+/** More of them, one by one, while the best one has not been looked at. */
+const MAX_MORE_DETAILS = 3;
 const MAX_CANDIDATES = 5;
 /** The same title, so other titles won't find anything better. */
 const GOOD_ENOUGH = 70;
+/** A candidate below this can't become a match, whatever its episodes say. */
+const MIN_FOR_DETAILS = 35;
 /** An unmatched search result this far below the best one can't win. */
 const WITHIN_REACH = 15;
 
@@ -187,9 +193,9 @@ export class Matcher {
         series = await lookUp.series(ids.tvdbId);
       } catch (error) {
         if (!(error instanceof UpstreamError)) throw error;
-        return { match: uncheckedMapping(facts, ids.tvdbId, ids.season, error), isChecked: false };
+        return { match: uncheckedMapping(ids.tvdbId, ids.season, error), isChecked: false };
       }
-      if (series) return { match: fromMapping(facts, ids, series), isChecked: true };
+      if (series) return this.withOthers(fromMapping(facts, ids, series), facts, lookUp);
       notes.push("The community mapping has a series that no longer exists on TheTVDB.");
     }
 
@@ -198,7 +204,7 @@ export class Matcher {
     const isConfirmed = related !== undefined && related.confidence > MAX_UNKNOWN_SEASON;
     const found = isConfirmed
       ? []
-      : await search(facts, lookUp, related ? MAX_QUERIES_WITH_RELATED : MAX_QUERIES);
+      : await search(facts, lookUp, related ? MAX_QUERIES_WITH_KNOWN : MAX_QUERIES);
     const ranked = rankCandidates([
       ...(related ? [related] : []),
       ...found.filter(({ target }) => !isSameSeries(target, related?.target)),
@@ -216,6 +222,26 @@ export class Matcher {
       },
       isChecked: true,
     };
+  }
+
+  /** If the mapping is doubtful, also search for what else the show may be. */
+  private async withOthers(
+    match: CachedMatch,
+    facts: ShowFacts,
+    lookUp: LookUp
+  ): Promise<{ match: CachedMatch; isChecked: boolean }> {
+    if (match.confidence > MAX_UNKNOWN_SEASON) return { match, isChecked: true };
+    try {
+      const others = rankCandidates(await search(facts, lookUp, MAX_QUERIES_WITH_KNOWN))
+        .filter(({ target }) => !isSameSeries(target, match.result ?? undefined))
+        // Two sources that disagree are no reason to be certain.
+        .map((other) => ({ ...other, confidence: Math.min(other.confidence, match.confidence) }));
+      const candidates = [...match.candidates, ...others].slice(0, MAX_CANDIDATES);
+      return { match: { ...match, candidates }, isChecked: true };
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      return { match, isChecked: false };
+    }
   }
 
   /** See whether it is part of the series of a show that it belongs to. */
@@ -323,17 +349,12 @@ function fromOverride(override: MatchOverride): ShowMatch {
 
 const MAPPED = "The community mapping links this show to the series.";
 
-function uncheckedMapping(
-  show: ShowFacts,
-  tvdbId: number,
-  season: number | undefined,
-  error: UpstreamError
-): CachedMatch {
-  const isUncertain = season === 0 || (season === undefined && show.isSequel);
+/** The mapping has ids that TheTVDB has deleted, so this has to be confirmed. */
+function uncheckedMapping(tvdbId: number, season: number | undefined, error: UpstreamError): CachedMatch {
   return {
     result: { kind: "series", tvdbId, season: season ?? null },
     method: "mapping",
-    confidence: isUncertain ? MAX_UNKNOWN_SEASON : CONFIDENCE.unchecked,
+    confidence: MAX_UNCHECKED,
     reasons: [MAPPED, `It could not be checked: ${error.message}`],
     candidates: [],
   };
@@ -348,6 +369,7 @@ export function fromMapping(
   const series = fromDetails(details);
   const seasons = seasonsOf(details);
   const start = show.start;
+  const period = start ?? (show.year === undefined ? undefined : wholeYear(show.year));
   const byDate = start && seasons ? findSeason(seasons, start) : undefined;
   const listed = seasons?.find(({ number }) => number === ids.season);
 
@@ -370,21 +392,25 @@ export function fromMapping(
     // A new series may not have any seasons yet.
     if (seasons.length > 0 || ids.season === 0) confidence = MAX_UNKNOWN_SEASON;
     reasons.push(`It says season ${ids.season}, which TheTVDB does not have.`);
-  } else if (start && start.to < Date.now() - MAX_DAYS_OFF * DAY_MS && listed) {
-    // Infinite if none of its episodes has a date.
-    const nearest = Math.min(...listed.aired.map((time) => daysApart(start, time)));
-    if (nearest > MAX_DAYS_OFF) {
+  } else if (period && seasons) {
+    // Without a season, it can be any of them.
+    const aired = listed ? listed.aired : seasons.flatMap((one) => one.aired);
+    const isNear = aired.some((time) => daysApart(period, time) <= MAX_DAYS_OFF);
+    // A lack of dates only says something once the show has aired.
+    const hasDates = aired.length > 0 || period.to < Date.now() - MAX_DAYS_OFF * DAY_MS;
+    if (hasDates && !isNear) {
       confidence = MAX_UNKNOWN_SEASON;
-      reasons.push(`But no episode of season ${listed.number} aired around the start of this show.`);
+      const what = listed ? `season ${listed.number}` : "the series";
+      reasons.push(`But ${what} has no episode around the start of this show.`);
     }
   }
 
   if (season === 0) {
     confidence = MAX_UNKNOWN_SEASON;
     reasons.push("It is one of the specials of this series.");
-  } else if (season === null && show.isSequel) {
-    confidence = MAX_UNKNOWN_SEASON;
-    reasons.push("Which season it is could not be determined.");
+  } else if (season === null) {
+    if (show.isSequel) confidence = MAX_UNKNOWN_SEASON;
+    reasons.push(UNKNOWN_SEASON);
   }
   const target = { kind: "series" as const, tvdbId: details.id, season };
   return {
@@ -411,7 +437,8 @@ async function search(
   const ranked = () => [...found.values()].sort((a, b) => b.candidate.confidence - a.candidate.confidence);
   const best = () => ranked().at(0)?.candidate.confidence ?? 0;
 
-  for (const query of queriesFor(show).slice(0, maxQueries)) {
+  const queries = queriesFor(show).slice(0, maxQueries);
+  for (const query of [...queries, ...plainQueriesFor(show, queries)]) {
     const results = await lookUp.search(query);
     add(results);
     if (best() >= GOOD_ENOUGH) break;
@@ -422,19 +449,45 @@ async function search(
     }
   }
 
-  const top = ranked();
-  const candidates = await Promise.all(
-    top.map(async ({ series, candidate }, index) => {
-      const isWorthIt =
-        index < MAX_DETAILS &&
-        candidate.confidence >= 35 &&
-        candidate.confidence >= top[0].candidate.confidence - WITHIN_REACH;
-      if (!isWorthIt) return candidate;
-      const details = await lookUp.series(series.tvdbId);
-      return details && scoreSeries(show, fromDetails(details, series));
-    })
+  const checked = new Set<number>();
+  const check = async ({ series }: { series: SeriesFacts }) => {
+    checked.add(series.tvdbId);
+    const details = await lookUp.series(series.tvdbId);
+    if (!details) found.delete(series.tvdbId);
+    else add([fromDetails(details, series)]);
+  };
+  const lowest = Math.max(MIN_FOR_DETAILS, best() - WITHIN_REACH);
+  await Promise.all(
+    ranked()
+      .slice(0, MAX_DETAILS)
+      .filter(({ candidate }) => candidate.confidence >= lowest)
+      .map(check)
   );
-  return candidates.filter((candidate) => candidate !== undefined);
+  // Those may have been ruled out, which makes another one the best.
+  for (let count = 0; count < MAX_MORE_DETAILS; count++) {
+    const top = ranked().at(0);
+    if (!top || checked.has(top.series.tvdbId) || top.candidate.confidence < MIN_FOR_DETAILS) break;
+    await check(top);
+  }
+  return ranked().map(({ series, candidate }) =>
+    checked.has(series.tvdbId) || candidate.confidence <= MAX_UNCHECKED
+      ? candidate
+      : {
+          ...candidate,
+          confidence: MAX_UNCHECKED,
+          reasons: [...candidate.reasons, "Its episodes were not looked at."],
+        }
+  );
+}
+
+/** The first titles as they are searched for if they were not found as they are. */
+function plainQueriesFor(show: ShowFacts, tried: string[]): string[] {
+  const isTried = new Set(tried.map((query) => query.toLowerCase()));
+  const plain = show.titles
+    .filter(({ kind, isShortened }) => !isShortened && ["english", "romaji", "native"].includes(kind))
+    .flatMap(({ text }) => plainTitle(text) ?? [])
+    .filter((query) => query !== "" && !isTried.has(query));
+  return [...new Set(plain)].slice(0, MAX_PLAIN_QUERIES);
 }
 
 /** The titles to search for, the most promising ones first. */
