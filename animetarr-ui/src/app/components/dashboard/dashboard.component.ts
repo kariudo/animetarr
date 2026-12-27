@@ -12,6 +12,7 @@ export class DashboardComponent implements OnInit {
   isLoading = false;
   shows: SeriesData[] = []; // mockData;
   existingSonarrSeriesIds: number[] = [];
+  libraryError = '';
   mismatches: string[] = JSON.parse(localStorage.getItem('mismatches') ?? '[]');
 
   constructor(
@@ -36,18 +37,27 @@ export class DashboardComponent implements OnInit {
     // Set loading in UI
     this.isLoading = true;
     this.cd.detectChanges();
-    const loadingSnackbarRef = this.snackBar.open('Loading data...', '');
+    this.snackBar.open('Loading data...', '');
 
     // Retreive season
-    this.animetarr.GetSchedule(season).subscribe((seriesData) => {
-      console.debug(seriesData);
-      this.shows = seriesData;
-
-      // Complete loading
-      loadingSnackbarRef.dismiss();
-      this.snackBar.open('Season loaded.', 'Dismiss', { duration: 3000 });
-      this.isLoading = false;
-    });
+    this.animetarr.GetSchedule(season).subscribe(
+      (seriesData) => {
+        console.debug(seriesData);
+        this.shows = seriesData;
+        this.isLoading = false;
+        if (this.libraryError) {
+          this.showLibraryError();
+        } else {
+          this.snackBar.open('Season loaded.', 'Dismiss', { duration: 3000 });
+        }
+      },
+      (error: string) => {
+        // Don't leave another season's shows under the selected one.
+        this.shows = [];
+        this.isLoading = false;
+        this.snackBar.open(`Unable to load the season: ${error}`, 'Dismiss');
+      }
+    );
   }
 
   isMismatched(show: SeriesData): boolean {
@@ -55,8 +65,24 @@ export class DashboardComponent implements OnInit {
   }
 
   getSonarrSeriesIds(): void {
-    this.animetarr.GetSonarrSeriesIds().subscribe((seriesIds) => {
-      this.existingSonarrSeriesIds = seriesIds;
-    });
+    this.animetarr.GetSonarrSeriesIds().subscribe(
+      (seriesIds) => {
+        this.existingSonarrSeriesIds = seriesIds;
+      },
+      (error: string) => {
+        this.libraryError = error;
+        // While a season is loading, this is shown once it has loaded.
+        if (!this.isLoading) {
+          this.showLibraryError();
+        }
+      }
+    );
+  }
+
+  private showLibraryError(): void {
+    this.snackBar.open(
+      `Unable to check which shows are already in Sonarr: ${this.libraryError}`,
+      'Dismiss'
+    );
   }
 }

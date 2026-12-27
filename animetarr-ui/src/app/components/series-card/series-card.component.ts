@@ -56,14 +56,23 @@ export class SeriesCardComponent {
     this.snackBar.open(`Adding "${show.title}" to Sonarr...`, '', {
       duration: 2000,
     });
-    this.animetarr.AddByTvDbId(show.tvdbId).subscribe((sonarrSeries) => {
-      console.debug('Added', sonarrSeries);
-      this.snackBar.open(`Added "${show.title}" to Sonarr.`, '', {
-        duration: 3000,
-      });
-      this.existingSonarrSeriesIds.push(show.tvdbId);
-      show._isLoading = false;
-    });
+    this.animetarr.AddByTvDbId(show.tvdbId).subscribe(
+      (sonarrSeries) => {
+        console.debug('Added', sonarrSeries);
+        this.snackBar.open(`Added "${show.title}" to Sonarr.`, '', {
+          duration: 3000,
+        });
+        this.existingSonarrSeriesIds.push(show.tvdbId);
+        show._isLoading = false;
+      },
+      (error: string) => {
+        show._isLoading = false;
+        this.snackBar.open(
+          `Unable to add "${show.title}": ${error}`,
+          'Dismiss'
+        );
+      }
+    );
   }
 
   markMismatch(show: SeriesData): void {
