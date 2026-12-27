@@ -39,7 +39,7 @@ app.listen(port, () => {
     Sonarr Quality Profile: ${process.env.SONARR_QUALITY_PROFILE_ID}
     Sonarr Base Path: ${process.env.SONARR_BASE_PATH}
     Sonarr API Key: ${process.env.SONARR_API_KEY ? "set" : "not set"}
-    TVDB API Key: ${process.env.TVDB_API_KEY ? "set" : "not set"}` +
+    TVDB API Key: ${process.env.TVDB_API_KEY?.trim() ? "custom" : "built-in"}` +
     line
   );
 });

@@ -3,12 +3,26 @@ import type { TVDBSeries } from "../models/TVDBSeries";
 import { Season } from "../models/Season.enum";
 import fetch from "node-fetch";
 
+/**
+ * Animetarr's public application key, issued by TheTVDB for this project.
+ * Other projects should request their own key from TheTVDB. Setting the
+ * TVDB_API_KEY environment variable overrides this key.
+ */
+const DEFAULT_TVDB_API_KEY = "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb";
+
+class KeyRejectedError extends Error {}
+
 class TVDB {
   private apiKey: string;
   private token = "";
 
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
+  constructor(apiKey?: string) {
+    this.apiKey = apiKey?.trim() ?? "";
+  }
+
+  /** True when a custom TVDB_API_KEY is in use (otherwise the built-in key). */
+  get usesCustomKey(): boolean {
+    return this.apiKey.length > 0;
   }
 
   private get isLoggedIn(): boolean {
@@ -21,20 +35,43 @@ class TVDB {
    * Token is good for one month.
    */
   async login() {
-    // call login (token good for a month)
+    if (this.usesCustomKey) {
+      try {
+        await this.requestToken(this.apiKey, process.env.TVDB_PIN);
+        return;
+      } catch (e) {
+        if (!(e instanceof KeyRejectedError)) throw e;
+        console.warn(
+          "TVDB rejected the configured TVDB_API_KEY; falling back to the built-in key. Set a valid TVDB_API_KEY or remove it."
+        );
+      }
+    }
+    try {
+      await this.requestToken(DEFAULT_TVDB_API_KEY);
+    } catch (e) {
+      if (e instanceof KeyRejectedError) {
+        throw new Error(
+          "TVDB rejected the API key. Set TVDB_API_KEY to a valid key."
+        );
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Log in with the given key (and optional PIN). Throws KeyRejectedError on a 401.
+   */
+  private async requestToken(apikey: string, pin?: string) {
     const res = await fetch("https://api4.thetvdb.com/v4/login", {
       method: "POST",
       headers: {
         accept: "application/json",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        apikey: this.apiKey,
-        ...(process.env.TVDB_PIN ? { pin: process.env.TVDB_PIN } : {}),
-      }),
+      body: JSON.stringify({ apikey, ...(pin ? { pin } : {}) }),
     });
     if (res.status === 401) {
-      throw new Error("Invalid API Key");
+      throw new KeyRejectedError("Invalid API Key");
     }
     const json: any = await res.json();
     if (json.status !== "success") {
@@ -111,11 +148,7 @@ class TVDB {
   }
 }
 
-const tvdbkey = process.env.TVDB_API_KEY;
-if (!tvdbkey) {
-  throw new Error("TVDB_API_KEY is a required environment variable.");
-}
-export const tvdb = new TVDB(tvdbkey);
+export const tvdb = new TVDB(process.env.TVDB_API_KEY);
 
 /**
  * Look up an TVDB entry based on series title.
