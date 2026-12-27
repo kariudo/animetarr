@@ -113,9 +113,9 @@ describe("the note on a match", () => {
 
   it("tells a series without this season from one with it", () => {
     const target = { kind: "series", tvdbId: 1, season: 2 } as const;
-    expect(missingSeason(target, "not-listed")).toBe("season 2 not listed there yet");
-    expect(missingSeason(target, "not-monitored")).toBe("season 2 not monitored");
-    expect(missingSeason({ ...target, season: 0 }, "not-monitored")).toBe("specials not monitored");
+    expect(missingSeason(target, "not-listed")).toBe("In Sonarr without season 2");
+    expect(missingSeason(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
+    expect(missingSeason({ ...target, season: 0 }, "not-monitored")).toBe("In Sonarr, but specials not monitored");
     expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
   });
 });

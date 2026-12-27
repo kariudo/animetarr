@@ -54,12 +54,14 @@ import { seasonName } from "./show-view";
         @if (one.kind === "series") {
           <label class="season">
             It is
-            <select [disabled]="disabled()" (change)="setSeason(select.value)" #select>
-              @for (number of seasons(); track number) {
-                <option [value]="number" [selected]="season() === number">{{ nameOf(number) }}</option>
-              }
-              <option value="" [selected]="season() === null">Season not known</option>
-            </select>
+            <span class="select-box">
+              <select [disabled]="disabled()" (change)="setSeason(select.value)" #select>
+                @for (number of seasons(); track number) {
+                  <option [value]="number" [selected]="season() === number">{{ nameOf(number) }}</option>
+                }
+                <option value="" [selected]="season() === null">Season not known</option>
+              </select>
+            </span>
           </label>
         }
         @if (one.reasons.length > 0) {

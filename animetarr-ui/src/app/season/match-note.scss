@@ -8,6 +8,12 @@
 p {
   margin: 0;
   overflow-wrap: anywhere;
+
+  // The buttons follow on the same line, if there is room.
+  &:first-child {
+    display: inline;
+    margin-right: 10px;
+  }
 }
 
 mat-icon {
@@ -48,9 +54,8 @@ a {
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
+  display: inline-flex;
+  gap: 14px;
 }
 
 button {

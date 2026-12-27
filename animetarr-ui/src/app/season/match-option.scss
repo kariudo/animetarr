@@ -3,7 +3,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   padding: 0 4px 0 12px;
-  border: 1px solid var(--app-line);
+  border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 14px;
 }
 
@@ -91,20 +91,9 @@ a {
   color: var(--mat-sys-on-surface);
 }
 
-select {
-  max-width: 100%;
-  height: 40px;
+.select-box {
   margin-left: 6px;
-  padding: 0 12px;
-  border: 1px solid var(--mat-sys-outline);
-  border-radius: 10px;
-  font: inherit;
-  color: var(--mat-sys-on-surface);
-  background: var(--app-card);
-}
-
-option {
-  background: var(--mat-sys-surface);
+  vertical-align: middle;
 }
 
 ul {

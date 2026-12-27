@@ -174,11 +174,10 @@ export function noteOn({ media, match, isReported }: Pick<ListedShow, "media" | 
   }
 }
 
-/** What to say of a series that is in Sonarr without this season of it. */
+/** What to say of a series that is in Sonarr without this season of it. Otherwise empty. */
 export function missingSeason(target: SeriesTarget | undefined, librarySeason: LibrarySeason | null): string {
   if (!target || target.season === null || librarySeason === null || librarySeason === "monitored") return "";
   const { season } = target;
   const name = seasonName(season).toLowerCase();
-  if (librarySeason === "not-listed") return `${name} not listed there yet`;
-  return `${name} not monitored`;
+  return librarySeason === "not-listed" ? `In Sonarr without ${name}` : `In Sonarr, but ${name} not monitored`;
 }

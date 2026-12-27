@@ -56,7 +56,7 @@
           <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
         }
         @case ("other-seasons") {
-          <p class="unsupported">In Sonarr, but {{ missing() }}</p>
+          <p class="unsupported">{{ missing() }}</p>
         }
         @case ("impossible") {
           @if (unsupported(); as reason) {

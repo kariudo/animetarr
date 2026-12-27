@@ -135,7 +135,7 @@ describe("a card", () => {
     expect(states[0]).toContain("In Sonarr");
     expect(states[0]).not.toContain("but");
     expect(states[1]).toContain("In Sonarr, but season 2 not monitored");
-    expect(states[2]).toContain("In Sonarr, but season 3 not listed there yet");
+    expect(states[2]).toContain("In Sonarr without season 3");
     expect(states[3]).not.toContain("but");
     expect(app.text()).not.toContain("Adding");
   });

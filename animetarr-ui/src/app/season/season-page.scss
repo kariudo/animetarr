@@ -113,6 +113,19 @@ h1 {
     flex: 1;
   }
 
+  @media (max-width: 599px) {
+    flex-wrap: wrap;
+
+    p {
+      // Leaves room for the icon, but not for the button.
+      flex-basis: calc(100% - 36px);
+    }
+
+    button {
+      margin: -8px 0 -4px 24px;
+    }
+  }
+
   &.warn {
     color: var(--mat-sys-on-surface);
     background: var(--app-warn-surface);

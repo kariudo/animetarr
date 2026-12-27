@@ -53,7 +53,8 @@ function currentCandidate({ current, currentSeries, candidates }: CandidatesResu
     const { tmdbId } = target;
     return { ...unknown, ...rated, kind: "movie", tmdbId, link: tmdbLink(tmdbId), target };
   }
-  if (currentSeries) return { ...currentSeries, ...rated, target };
+  // Called what it is called on the card.
+  if (currentSeries) return { ...currentSeries, title: current.title ?? currentSeries.title, ...rated, target };
   const { tvdbId } = target;
   return { ...unknown, ...rated, kind: "series", tvdbId, link: tvdbLink(tvdbId), seasons: null, target };
 }
