@@ -13,7 +13,7 @@ const MAX_REDIRECTS = 20;
 const MAX_BYTES = 64 * 1024 * 1024;
 
 export interface HttpRequest {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   headers: Record<string, string>;
   body?: string;
   /** Ends the request, wherever it has got to, including reading the reply. */
