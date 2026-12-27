@@ -1,4 +1,4 @@
-import type { CandidatesResult, LibrarySeason, Media, PickerSeries, SeasonResult, ShowMatch, ShowResult, Status } from "@api";
+import type { CandidatesResult, LibrarySeason, Media, PickerMovie, PickerSeries, SeasonResult, ShowMatch, ShowResult, Status } from "@api";
 
 export function media(id: number, english: string, overrides: Partial<Media> = {}): Media {
   return {
@@ -126,6 +126,7 @@ export function season(shows: ShowResult[], overrides: Partial<SeasonResult> = {
     season: "FALL",
     matchThreshold: 85,
     library: { status: "ok" },
+    movieLibrary: { status: "not-configured" },
     music: { status: "ok" },
     continuing: { status: "not-requested" },
     shows,
@@ -148,6 +149,11 @@ export function pickerSeries(tvdbId: number, title: string, overrides: Partial<P
   };
 }
 
+export function pickerMovie(tmdbId: number, title: string): PickerMovie {
+  const link = `https://www.themoviedb.org/movie/${tmdbId}`;
+  return { kind: "movie", tmdbId, title, year: 2023, image: null, status: "Released", link, inLibrary: false };
+}
+
 /** A series that a show may be, with a season that is suggested. */
 export function candidate(tvdbId: number, title: string, season: number | null, overrides: Partial<PickerSeries> = {}) {
   const target = { kind: "series", tvdbId, season } as const;
@@ -160,6 +166,7 @@ export function candidates(current: ShowMatch, overrides: Partial<CandidatesResu
     kind: "series",
     current,
     currentSeries: null,
+    currentMovie: null,
     restores: null,
     candidates: [],
     search: null,
@@ -170,6 +177,6 @@ export function candidates(current: ShowMatch, overrides: Partial<CandidatesResu
 const fine = { state: "connected", reason: null, lastChecked: "2026-12-27T12:00:00.000Z" } as const;
 
 export function connections(overrides: Partial<Status> = {}): Status {
-  const radarr = { state: "not-configured", reason: "Not supported yet.", lastChecked: null } as const;
+  const radarr = { state: "not-configured", reason: "Radarr is not set up.", lastChecked: null } as const;
   return { sonarr: { ...fine, version: "4.0.1" }, radarr, tvdb: fine, anilist: fine, ...overrides };
 }

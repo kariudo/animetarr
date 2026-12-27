@@ -1,3 +1,4 @@
+import type { HttpRequest } from "@angular/common/http";
 import type { CandidatesResult, CorrectedShow, ShowResult } from "@api";
 import { describe, expect, it } from "vitest";
 
@@ -6,12 +7,14 @@ import {
   candidate,
   candidates,
   chosen,
+  connections,
   doubtful,
   hidden,
   matched,
   matchedMovie,
   movie,
   notListed,
+  pickerMovie,
   pickerSeries,
   season,
   show,
@@ -24,6 +27,8 @@ async function openSeason(shows: ShowResult[], path = "/dashboard/2026/fall") {
   await settle();
   return app;
 }
+
+const isStatus = ({ url }: HttpRequest<unknown>) => url === "/status";
 
 type App = Awaited<ReturnType<typeof openSeason>>;
 
@@ -181,16 +186,32 @@ describe("fixing a match", () => {
     await app.shows("“Frieren”: maybe “Perhaps This”.");
   });
 
-  it("works for a movie, which can't be searched for by title", async () => {
+  it("says that searching for a movie needs Radarr", async () => {
     const match = matchedMovie("needs-review");
     const app = await openSeason([movie(1, "Frieren", match)]);
+    app.http.match(isStatus).at(-1)?.flush(connections());
     await openDialog(app, candidates(match, { kind: "movie" }));
-    expect(app.text()).toContain("Movies can't be searched for by title yet.");
+    expect(app.text()).toContain("Searching for movies by their title needs Radarr, which is not set up.");
     expect(document.querySelector("app-match-option select")).toBeNull();
     await app.click("Yes, that's right");
     const { request } = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(request.body).toEqual({ state: "matched", kind: "movie", tmdbId: 5 });
   });
+});
+
+it("shows and finds movies with Radarr", async () => {
+  const match = matchedMovie("needs-review");
+  const app = await openSeason([movie(1, "Frieren", match)]);
+  await openDialog(app, candidates(match, { kind: "movie", currentMovie: pickerMovie(5, "On TMDB") }));
+  expect(app.text()).toContain("2023 · Released · fits 95%");
+  const right = { ...pickerMovie(6, "Right"), target: { kind: "movie", tmdbId: 6 } as const, confidence: 90, reasons: [] };
+  const found = { query: "right", type: "text", results: [right], message: null } as const;
+  (await search(app, "right")).flush(candidates(match, { kind: "movie", search: { ...found, results: [right] } }));
+  await app.shows("1 result");
+  await choose(1);
+  await app.click("Use this");
+  const { request } = await app.requestOf({ url: "/matches/1", method: "PUT" });
+  expect(request.body).toEqual({ state: "matched", kind: "movie", tmdbId: 6 });
 });
 
 describe("adding a show with a doubtful match", () => {

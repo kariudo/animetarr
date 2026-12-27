@@ -8,7 +8,7 @@
 
 ---
 
-Pronoucned [ˈanimādər] like "Animator", you can query scheduled or historical anime releases and add them to your Sonarr instance. This project was created for my own needs to assure correct matched and mapping of media flowing into my Plex instance from Sonarr by prematching new series against TheTVDB database.
+Pronoucned [ˈanimādər] like "Animator", you can query scheduled or historical anime releases and add them to your Sonarr instance, and movies to Radarr. This project was created for my own needs to assure correct matched and mapping of media flowing into my Plex instance from Sonarr by prematching new series against TheTVDB database.
 
 </div>
 
@@ -34,6 +34,20 @@ $ docker run --name animetarr\
 ```
 
 `TVDB_API_KEY` is optional; add `-e TVDB_API_KEY="YOURTVDBKEY"` only if you want to use your own key (see [TVDB API key](#tvdb-api-key)).
+
+### Movies and Radarr
+
+Radarr is optional. Without it, movies are only listed. To match more of them and to add them, set these:
+
+| Setting | |
+|---|---|
+| `RADARR_API_BASE_URL` | The address of Radarr with `/api/v3` at the end, such as `https://radarr.home.host.local/api/v3` |
+| `RADARR_API_KEY` | From Settings > General in Radarr |
+| `RADARR_QUALITY_PROFILE_ID` | The number of the quality profile for new movies |
+| `RADARR_BASE_PATH` | The root folder for new movies, exactly as Radarr has it |
+| `RADARR_MINIMUM_AVAILABILITY` | Optional: when Radarr starts to look for a movie. `announced`, `inCinemas` or `released`, which is the default |
+
+If only some of the first four are set, the server names the others and stops.
 
 ### With Docker Compose
 
@@ -265,7 +279,9 @@ Matches are kept in the database: for a day while a show is unmatched or uncerta
 
 OVAs, specials and shorts that belong to another show are usually among its specials on TheTVDB, or not there at all. They are always uncertain, unless they have a series or a season of their own that starts on the same day.
 
-Movies are not on Sonarr, so they get a TMDB id from the mapping. It only counts as certain if TheTVDB has a movie with the same title, year and TMDB id. Movies that the mapping doesn't have, and music videos, are not looked up.
+Movies are not on Sonarr, so they get a TMDB id from the mapping. It counts as certain if TheTVDB has a movie with the same title, year and TMDB id. If [Radarr is set up](#movies-and-radarr), it is asked about ids that TheTVDB doesn't confirm, and movies that the mapping doesn't have are searched for on TMDB by way of Radarr. A result is only certain with the same title and also the same date, or the same year and more that fits. One with the same title from another year, such as a remake, is not. If Radarr can't be reached, these movies are shown as an error and are tried again the next time. Without Radarr, movies that the mapping doesn't have are not looked up.
+
+Music videos are not looked up.
 
 ### Correcting a match
 
@@ -278,21 +294,21 @@ Press "Fix match" on a card. You can choose:
 - "Hide this show", for one that you don't want to see. It is then only listed under "Hidden", where you can show it again,
 - "Back to automatic", which forgets what you chose.
 
-This also works for movies, except that they can't be searched for by title yet.
+This also works for movies. Searching for one by its title, or by its address on TMDB, needs [Radarr](#adding-to-radarr).
 
 The correction is kept in the database (so keep the `/data` volume), and takes precedence over everything above.
 
 The API does the same, for signed-in users and [scripts](#scripts):
 
 - `GET /matches/<anilist id>/candidates?q=<search>` returns:
-  - `current`, the current match with its reasons, and `currentSeries`, the series it points to (title, year, poster, status, link, seasons, whether it is in your library);
+  - `current`, the current match with its reasons, and `currentSeries`, the series it points to (title, year, poster, status, link, seasons, whether it is in your library). For a movie, `currentMovie` has the same (without seasons) and `currentSeries` is null;
   - `candidates`, the series or movies that the matcher itself found, best first. They are given also when you chose the match, or hid the show or marked it as not listed, so that the dialog is useful when it is opened again;
-  - `restores`, for a hidden show, what showing it again brings back;
-  - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, or the address of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
-  - Every candidate has a `kind`, `series` or `movie`. A movie has a `tmdbId` instead of a `tvdbId`, and no status or seasons. At most 8 results are returned and `q` can have 200 characters. For a movie, only an id or an address can be used for now, as PUT does: a title can't be searched for until Radarr is supported.
+  - `restores`, for a hidden show, what showing it again brings back, with its `series` or `movie`;
+  - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, the address of a movie on themoviedb.org, or that of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
+  - Every candidate has a `kind`, `series` or `movie`. A movie has a `tmdbId` instead of a `tvdbId`, and no seasons. Its `image` and `status` are null if Radarr is not set up. At most 8 results are returned and `q` can have 200 characters. For a movie, `q` searches TMDB by way of Radarr, and a number can also be a TMDB id. Without Radarr, a title or a themoviedb.org address is answered with status 501 and the code `radarr-not-configured`; an id or an address of TheTVDB still works.
 - `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. The body is one of:
   - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
-  - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. The id is stored as it is, since TMDB is not asked yet.
+  - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. If Radarr is set up, it is asked whether TMDB has the movie; if it can't say so, nothing is saved. Without Radarr, the id is stored as it is.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
   - `{"state": "unhide"}` shows a hidden show again.
 - `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
@@ -315,8 +331,8 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
-- `inLibrary` tells whether the series is in Sonarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
-- `library`, `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`.
+- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
+- `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
 ### Adding to Sonarr
 
@@ -349,9 +365,19 @@ Animetarr waits for Sonarr to finish what it is doing with the series, and often
 
 `GET /series/library` lists the seasons of every series in Sonarr, which of them are monitored, and whether new ones will be (`monitorNewItems`).
 
+### Adding to Radarr
+
+`POST /movies` with `{"tmdbId": 916224}` adds a movie to Radarr, monitored, and has Radarr search for it. The UI does not use it yet. The answer has a `message` and an `outcome`:
+
+- `added`: Radarr is searching for it.
+- `waiting`: it was added but is not available yet, as `RADARR_MINIMUM_AVAILABILITY` defines it. Radarr looks for it once it is.
+- `unchanged`: it was in Radarr already. Nothing about it is changed and no search is started.
+
+If it can't be added, the answer has a `code`: `radarr-not-configured` (501), `movie-not-found` (404), `movie-refused` (422, with Radarr's reason), or `movie-unmonitored` (409) for one that is in Radarr without being monitored or downloaded, which you can only change in Radarr. If Radarr's answer is lost, Animetarr looks whether the movie was added, and says so if it can't tell.
+
 ### Connection status
 
-`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. If TheTVDB rejected your own key, the reason says so, although the built-in key still works. The UI shows it at the top.
+`GET /status` tells whether Sonarr, Radarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there, and the same for Radarr, which is `not-configured` without its settings. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. If TheTVDB rejected your own key, the reason says so, although the built-in key still works. The UI shows it at the top.
 
 ### Wrong and missing matches
 
@@ -368,5 +394,7 @@ The shows of each season, with their titles, descriptions and images, come from 
 The mapping between the two contains information from [anime-lists](https://github.com/Fribb/anime-lists) by Fribb, which is made available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The license covers the copy in Animetarr's database and the few entries in `src/testing/fixtures` too.
 
 <img src="https://www.thetvdb.com/images/attribution/logo2.png" height="100px" alt="TheTVDB">
+
+If Radarr is set up, the titles, dates and posters of movies come from [TMDB](https://www.themoviedb.org) by way of Radarr. This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
 
 If you have the time or find any issues, please help contribute to their database by correcting issues and [filling in any missing information](https://www.thetvdb.com/points) you find.

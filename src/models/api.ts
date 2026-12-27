@@ -2,8 +2,17 @@
 // from here (as "@api"), so there is only one copy of them. Add new ones here.
 //
 // Only types: what the UI imports is erased when it is built.
-export type { CandidatesResult, MatchChange, PickerCandidate, PickerSeries, RestoredChoice } from "./Corrections";
+export type {
+  CandidatesResult,
+  MatchChange,
+  MovieCandidate,
+  PickerCandidate,
+  PickerMovie,
+  PickerSeries,
+  RestoredChoice,
+} from "./Corrections";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
+export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
 export type { Availability, CorrectedShow, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
@@ -71,6 +80,23 @@ export type AddSeriesErrorCode =
   | "update-failed"
   /** The change may have been made all the same, so look before trying again. */
   | "outcome-unknown";
+
+/** POST /movies. It answers with MovieAdded. */
+export interface AddMovieRequest {
+  tmdbId: number;
+}
+
+/** The codes with which POST /movies can fail. */
+export type AddMovieErrorCode =
+  /** Its settings are missing. */
+  | "radarr-not-configured"
+  | "movie-not-found"
+  /** Radarr said no. The message has its reason. */
+  | "movie-refused"
+  /** The movie is in Radarr, but neither monitored nor downloaded. */
+  | "movie-unmonitored"
+  /** Radarr says that it has the movie, but doesn't list it. */
+  | "movie-exists";
 
 /** POST /support/visits, sent once a season is shown. */
 export interface SupportVisitRequest {

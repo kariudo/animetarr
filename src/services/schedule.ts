@@ -18,6 +18,7 @@ import { StorageError } from "./db";
 import type { Matcher } from "./matcher";
 import { toMedia } from "./media";
 import type { KeyValueStore } from "./repositories";
+import type { Radarr } from "./radarr";
 import type { Sonarr } from "./sonarr";
 
 /** Long enough for switching between seasons, short enough for new shows. */
@@ -27,6 +28,8 @@ export interface ScheduleServices {
   anilist: AniList;
   matcher: Matcher;
   sonarr: Sonarr;
+  /** Undefined if it is not set up. */
+  radarr?: Radarr;
   kv: KeyValueStore;
 }
 
@@ -48,7 +51,7 @@ export async function getSeason(
   { withContinuing = false }: SeasonOptions,
   signal: AbortSignal
 ): Promise<SeasonResult> {
-  const { matcher, sonarr } = services;
+  const { matcher, sonarr, radarr } = services;
   const load = async () => {
     const listed = await getShows(services, "season", year, season, signal);
     const music = await tryShows(services, "music", year, season, signal);
@@ -68,39 +71,52 @@ export async function getSeason(
       })),
     };
   };
-  const [{ shows, music, continuing }, { library, series }] = await Promise.all([
+  const [{ shows, music, continuing }, series, movies] = await Promise.all([
     load(),
-    readLibrary(sonarr),
+    readLibrary(() => readSeries(sonarr)),
+    radarr && readLibrary(async () => new Set(await radarr.getAllMovieIds())),
   ]);
+  const library = { series: series.content, movies: movies?.content };
   return {
     year,
     season,
     matchThreshold: matcher.threshold,
-    library,
+    library: series.status,
+    movieLibrary: movies?.status ?? { status: "not-configured" },
     music,
     continuing,
     shows: shows.map((show) => ({
-      ...toShowResult(show, series),
+      ...toShowResult(show, library),
       isContinuing: show.isContinuing,
     })),
   };
 }
 
+/** What Sonarr and Radarr have. Undefined if that is not known. */
+export interface LibraryIds {
+  series?: SeriesLibrary;
+  movies?: Set<number>;
+}
+
 /**
- * @param library What Sonarr has, or undefined if that is not known.
  * @returns All but `isContinuing`, which depends on the season that lists it.
  */
 export function toShowResult(
   { media, match }: { media: AnichartMedia; match: ShowMatch },
-  library?: SeriesLibrary
+  library: LibraryIds
 ): CorrectedShow {
   return {
     media: toMedia(media),
     match,
-    // Movies are in another library, which is not supported yet.
-    inLibrary: library && match.target?.kind === "series" ? library.has(match.target.tvdbId) : null,
-    librarySeason: library ? findLibrarySeason(match.target, library) : null,
+    inLibrary: isInLibrary(match.target, library),
+    librarySeason: library.series ? findLibrarySeason(match.target, library.series) : null,
   };
+}
+
+function isInLibrary(target: MatchTarget | null, { series, movies }: LibraryIds): boolean | null {
+  if (!target) return null;
+  const isThere = target.kind === "series" ? series?.has(target.tvdbId) : movies?.has(target.tmdbId);
+  return isThere ?? null;
 }
 
 function findLibrarySeason(target: MatchTarget | null, library: SeriesLibrary): LibrarySeason | null {
@@ -157,15 +173,16 @@ async function getShows(
 /** The series in Sonarr, by TheTVDB id. */
 export type SeriesLibrary = ReadonlyMap<number, LibrarySeries>;
 
-export async function readLibrary(
-  sonarr: Sonarr
-): Promise<{ library: Availability; series?: SeriesLibrary }> {
+export async function readSeries(sonarr: Sonarr): Promise<SeriesLibrary> {
+  return new Map((await sonarr.getLibrary()).map((one) => [one.tvdbId, one]));
+}
+
+async function readLibrary<T>(read: () => Promise<T>): Promise<{ status: Availability; content?: T }> {
   try {
-    const all = await sonarr.getLibrary();
-    return { library: { status: "ok" }, series: new Map(all.map((one) => [one.tvdbId, one])) };
+    return { content: await read(), status: { status: "ok" } };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    return { library: { status: "error", message: error.message } };
+    return { status: { status: "error", message: error.message } };
   }
 }
 

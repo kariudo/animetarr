@@ -1,6 +1,7 @@
 export * from "./auth";
 export * from "./errors";
 export * from "./matches";
+export * from "./movies";
 export * from "./root";
 export * from "./seasons";
 export * from "./series";

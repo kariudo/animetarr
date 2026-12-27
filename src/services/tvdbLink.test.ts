@@ -11,7 +11,7 @@ describe("parseQuery", () => {
   );
 
   it("takes a number as an id or as a title", () => {
-    expect(parseQuery(" 86 ")).toEqual({ type: "number", tvdbId: 86, text: "86" });
+    expect(parseQuery(" 86 ")).toEqual({ type: "number", id: 86, text: "86" });
   });
 
   it.each(["0", "00", "2147483648", "9999999999"])("takes %s as a title, not as an id", (text) => {
@@ -64,4 +64,15 @@ describe("parseQuery", () => {
   ])("refuses %s", (address) => {
     expect(parseQuery(address)).toBeUndefined();
   });
+});
+
+it.each([
+  ["https://www.themoviedb.org/movie/916224-suzume", 916224],
+  ["themoviedb.org/movie/916224?language=de", 916224],
+  ["https://www.themoviedb.org/tv/916224", undefined],
+  ["https://www.themoviedb.org/movie/12a", undefined],
+])("reads the movie in %s", (address, tmdbId) => {
+  expect(parseQuery(address)).toEqual(
+    tmdbId ? { type: "reference", kind: "url", reference: { type: "movie", tmdbId } } : undefined
+  );
 });

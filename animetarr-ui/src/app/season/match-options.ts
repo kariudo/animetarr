@@ -34,7 +34,7 @@ function keyOf(candidate: PickerCandidate): string {
 
 const isSame = (a: PickerCandidate, b: PickerCandidate) => keyOf(a) === keyOf(b);
 
-function currentCandidate({ current, currentSeries, candidates }: CandidatesResult): PickerCandidate | undefined {
+function currentCandidate({ current, currentSeries, currentMovie, candidates }: CandidatesResult): PickerCandidate | undefined {
   if (!current.target) return undefined;
   const { target } = current;
   // That the user chose it says nothing about how well it fits.
@@ -48,8 +48,9 @@ function currentCandidate({ current, currentSeries, candidates }: CandidatesResu
     inLibrary: null,
   };
   if (target.kind === "movie") {
-    const known = candidates.find((one) => one.kind === "movie" && one.tmdbId === target.tmdbId);
-    if (known) return { ...known, ...rated };
+    const known =
+      currentMovie ?? candidates.find((one) => one.kind === "movie" && one.tmdbId === target.tmdbId);
+    if (known?.kind === "movie") return { ...known, title: current.title ?? known.title, ...rated, target };
     const { tmdbId } = target;
     return { ...unknown, ...rated, kind: "movie", tmdbId, link: tmdbLink(tmdbId), target };
   }
@@ -85,8 +86,8 @@ export function changeTo(candidate: PickerCandidate, season: number | null): Mat
 export function describeRestored(restored: RestoredChoice | null): string {
   if (!restored) return "what Animetarr finds by itself";
   if (restored.state === "not-listed") return "that it is not listed yet";
-  const { target, series } = restored;
-  if (target.kind === "movie") return `your match, TMDB ${target.tmdbId}`;
+  const { target, series, movie } = restored;
+  if (target.kind === "movie") return `your match, “${movie?.title ?? `TMDB ${target.tmdbId}`}”`;
   const season = target.season === null ? "" : `, ${seasonName(target.season).toLowerCase()}`;
   return `your match, “${series?.title ?? `TheTVDB ${target.tvdbId}`}”${season}`;
 }

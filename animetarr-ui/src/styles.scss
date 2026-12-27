@@ -152,3 +152,15 @@ a:not([mat-icon-button], .mdc-button, .home) {
     pointer-events: none;
   }
 }
+
+// Material lets the content have 65% of the height, whatever is above and below
+// it. In a low window, such as a card of a dashboard, the buttons were cut off.
+.mat-mdc-dialog-panel {
+  max-height: calc(100dvh - 16px);
+
+  .mat-mdc-dialog-content.mat-mdc-dialog-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+}

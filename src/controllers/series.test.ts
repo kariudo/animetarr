@@ -406,6 +406,23 @@ describe("later seasons", () => {
     ]);
   });
 
+  it("does not say that it searches if the search for a restored season fails", async () => {
+    let isFirst = true;
+    const fake = await start({
+      onTvdb: [1, 2],
+      override: ({ method, url }) => {
+        if (method === "GET" && url === "/command" && isFirst && fake.library.length > 0) {
+          isFirst = false;
+          fake.library[0].seasons[0].monitored = false;
+        }
+        return method === "POST" && url === "/command" ? { status: 500, json: {} } : undefined;
+      },
+    });
+    expect(await fake.add({ tvdbId: 5, season: 1 })).toMatchObject({
+      body: { outcome: "added", seasons: [1], searching: false },
+    });
+  });
+
   it("reports a series as added even if it can't be looked at afterwards", async () => {
     const { add } = await start({
       onTvdb: [1, 2],

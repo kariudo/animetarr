@@ -163,6 +163,7 @@ describe("requests", () => {
   it.each([
     "GET /series",
     "POST /series",
+    "POST /movies",
     "GET /series/ids",
     "GET /series/library",
     "GET /seasons/2023/fall",
@@ -194,8 +195,10 @@ describe("requests", () => {
     const { headers } = await fetch(`${baseUrl}/login`);
     const policy = headers.get("content-security-policy")?.split("; ");
     expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain(
+      "img-src 'self' data: https://*.anilist.co https://artworks.thetvdb.com https://image.tmdb.org"
+    );
     expect(policy).toContain("frame-ancestors 'self'");
-    expect(policy).toContain("img-src 'self' data: https://*.anilist.co https://artworks.thetvdb.com");
     expect(headers.get("referrer-policy")).toBe("same-origin");
     expect(headers.get("cache-control")).toBe("no-cache");
   });

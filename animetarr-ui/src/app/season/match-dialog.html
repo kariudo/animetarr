@@ -57,7 +57,13 @@
 
     <form role="search" (submit)="$event.preventDefault(); searchFor(query.value)">
       <label for="match-query">
-        {{ isMovie ? "Find it by an id or address of TheTVDB" : "Find another series on TheTVDB" }}
+        @if (!isMovie) {
+          Find another series on TheTVDB
+        } @else if (canSearchTitles()) {
+          Find another movie on TMDB
+        } @else {
+          Find it by an id or address of TheTVDB
+        }
       </label>
       <div class="search">
         <input
@@ -67,12 +73,12 @@
           autocomplete="off"
           enterkeyhint="search"
           [attr.maxlength]="maxLength"
-          [placeholder]="isMovie ? 'Id or address' : 'Title, id or address'"
+          [placeholder]="canSearchTitles() ? 'Title, id or address' : 'Id or address'"
         />
         <button mat-stroked-button type="submit" [disabled]="found.isLoading()">Search</button>
       </div>
-      @if (isMovie) {
-        <p class="hint">Movies can't be searched for by title yet.</p>
+      @if (!canSearchTitles()) {
+        <p class="hint">Searching for movies by their title needs Radarr, which is not set up.</p>
       }
     </form>
     @if (searchError(); as message) {

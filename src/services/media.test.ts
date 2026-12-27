@@ -45,6 +45,8 @@ it("tells new shows from sequels and spin-offs", () => {
   expect(continuity("A Show Season 1 Part 2")).toBe("sequel");
   expect(continuity("A Show Season 1")).toBe("new");
   expect(continuity("A Show Part 1")).toBe("new");
+  expect(continuity("A Show Final Season Part 1")).toBe("sequel");
+  expect(continuity("A Show The Final Season Part 2")).toBe("sequel");
   // The manga that it is based on doesn't make it a sequel, nor does a remake.
   expect(continuity("A Show", related("PREQUEL", "MANGA"), related("ALTERNATIVE"))).toBe("new");
 });
@@ -89,4 +91,16 @@ it.each([
   if (trailer && site === "youtube") {
     expect(trailer.thumbnail).toBe(`https://i.ytimg.com/vi/${expected}/hqdefault.jpg`);
   }
+});
+
+it.each([
+  ["https://s2.dmcdn.net/a.jpg", "https://s2.dmcdn.net/a.jpg"],
+  ["javascript:alert(1)", null],
+  [null, null],
+])("has the thumbnail %s of another site as %s", (thumbnail, expected) => {
+  expect(media({ trailer: { id: "x8abc", site: "dailymotion", thumbnail } }).trailer).toEqual({
+    id: "x8abc",
+    site: "dailymotion",
+    thumbnail: expected,
+  });
 });

@@ -1,7 +1,8 @@
 // Sorts shows into categories, and turns them into what the API returns.
 import { type AnichartMedia, type Category, type Continuity, Format, type Media } from "../models";
 import { toPlainText } from "./plainText";
-import { describeShow, relatedAnime } from "./scoring";
+import { relatedAnime } from "./scoring";
+import { parseTitle } from "./titles";
 
 /** Shows with shorter episodes, in minutes, are shorts. */
 const FULL_LENGTH = 15;
@@ -27,10 +28,10 @@ export function categoryOf({ format, duration }: Pick<AnichartMedia, "format" | 
 export function continuityOf(show: AnichartMedia): Continuity {
   if (relatedAnime(show, "PREQUEL").length > 0) return "sequel";
   if (relatedAnime(show, "PARENT").length > 0) return "spin-off";
-  const { isSequel, season, part } = describeShow(show);
+  const { english, romaji, native } = show.title;
   // A title can also say that it is the first season or part.
-  const isFirst = (season ?? part) !== undefined && (season ?? 1) <= 1 && (part ?? 1) <= 1;
-  return isSequel && !isFirst ? "sequel" : "new";
+  const isLater = [english, romaji, native].some((title) => title && parseTitle(title).isLater);
+  return isLater ? "sequel" : "new";
 }
 
 /** An id of YouTube on its own, or in the address of a video. */
@@ -41,7 +42,10 @@ function trailerOf({ trailer }: AnichartMedia): Media["trailer"] {
   const id = trailer?.id?.trim();
   const site = trailer?.site;
   if (!id || !site) return null;
-  if (site !== "youtube") return /^[\w-]+$/.test(id) ? { ...trailer, id } : null;
+  if (site !== "youtube") {
+    const thumbnail = isWebAddress(trailer.thumbnail) ? trailer.thumbnail : null;
+    return /^[\w-]+$/.test(id) ? { id, site, thumbnail } : null;
+  }
   const video = YOUTUBE_ID.exec(id)?.[1];
   // The thumbnail of AniList has the same mistake in its address.
   return video ? { id: video, site, thumbnail: `https://i.ytimg.com/vi/${video}/hqdefault.jpg` } : null;

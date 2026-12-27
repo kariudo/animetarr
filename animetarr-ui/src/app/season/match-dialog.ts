@@ -9,6 +9,7 @@ import { firstValueFrom } from "rxjs";
 
 import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
+import { Connections } from "../core/connections";
 import type { FixedMatch, FixMatchData } from "./fix-match";
 import { MatchOptionView } from "./match-option";
 import { changeTo, describeRestored, resultsOf, suggestedSeason, suggestionsOf } from "./match-options";
@@ -26,6 +27,7 @@ export const MAX_QUERY_LENGTH = 200;
 })
 export class MatchDialog {
   private readonly api = inject(Api);
+  private readonly connections = inject(Connections);
   private readonly dialog = inject<MatDialogRef<MatchDialog, FixedMatch>>(MatDialogRef);
   protected readonly data = inject<FixMatchData>(MAT_DIALOG_DATA);
 
@@ -35,6 +37,10 @@ export class MatchDialog {
   protected readonly cover = this.media.coverImage?.extraLarge;
   protected readonly isMovie = this.media.category === "movie";
   protected readonly site = this.isMovie ? "TMDB" : "TheTVDB";
+  /** Only Radarr can search TMDB. */
+  protected readonly canSearchTitles = computed(
+    () => !this.isMovie || this.connections.status()?.radarr.state !== "not-configured"
+  );
   protected readonly maxLength = MAX_QUERY_LENGTH;
 
   /** Apart from the search, which can fail or take longer. */
