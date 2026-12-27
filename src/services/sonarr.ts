@@ -1,4 +1,4 @@
-import { isIPv6 } from "node:net";
+import { isIPv4, isIPv6 } from "node:net";
 
 import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
@@ -121,7 +121,7 @@ export class Sonarr {
         throw alreadyAdded();
       }
       const reasons = failures
-        .map((failure) => this.presentable(failure.errorMessage))
+        .map((failure) => presentable(failure.errorMessage, this.config))
         .filter((reason) => reason !== undefined);
       throw new HttpError(
         422,
@@ -142,28 +142,54 @@ export class Sonarr {
     }
     return explain(error);
   }
+}
 
-  /** Sonarr's own words, if they are short and plain, without addresses or the key. */
-  private presentable(message: string): string | undefined {
-    // Far too long to show, so not worth searching.
-    if (message.length > 1000) return undefined;
-    const text = message
+/** Sonarr's own words, if they are short and plain, without addresses or the key. */
+export function presentable(
+  message: string,
+  { apiKey, baseUrl }: Pick<Config["sonarr"], "apiKey" | "baseUrl">
+): string | undefined {
+  // Far too long to show, so not worth searching.
+  if (message.length > 1000) return undefined;
+  // The configured address too: it may be a plain name, such as sonarr:8989.
+  const { host, port } = new URL(baseUrl);
+  const text = hideAddresses(
+    message
       .trim()
-      .replaceAll(this.config.apiKey, "[API key]")
-      .replace(/\w+:\/\/\S+/g, "[address]")
-      .replace(BARE_ADDRESS, "[address]")
-      .replace(/[\da-f:.]*:[\da-f:.]*[\da-f]/gi, (word) => (isIPv6(word) ? "[address]" : word));
-    return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
-  }
+      .replaceAll(apiKey, "[API key]")
+      .replaceAll(port ? host : baseUrl, "[address]")
+  );
+  return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
 }
 
 /**
- * An address without a scheme: an IPv6 address in brackets, or an IPv4 address,
- * each with or without a port, or a host name with a port. A time such as 12:30
- * is not one, so a host name must contain a letter.
+ * Hide web addresses, IP addresses, and host names with a port if they have a
+ * dot. Other text stays, such as "tvdbId:12345", "12:30:45" or "a::b".
+ *
+ * Every expression can only start at the beginning of a word and is bounded
+ * after that, so that the time it takes grows with the length of the text.
  */
-const BARE_ADDRESS =
-  /(?:\[[\da-f:.]*:[\da-f:.]*\](?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}\b(?::\d+)?|\b(?=[\d.-]*[a-z])[\w.-]+:\d{2,5}\b)(?:\/\S*)?/gi;
+function hideAddresses(text: string): string {
+  const hideIf = (isAddress: (host: string) => boolean) => (match: string, host: string) =>
+    isAddress(host) ? "[address]" : match;
+  return text
+    .replace(/(?<!\w)\w+:\/\/\S+/g, "[address]")
+    .replace(
+      /(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?!\w|\.\d)(?::\d+)?(?:\/\S*)?/g,
+      hideIf((host) => isIPv4(host))
+    )
+    .replace(/\[([\da-f:]{2,39})\](?::\d+)?(?:\/\S*)?/gi, hideIf((host) => isIPv6(host)))
+    .replace(/(?<![\w:.])[\da-f:]{2,40}(?!\w)/gi, (word) => {
+      // Perhaps with the colon that ends a clause.
+      const host = /[^:]:$/.test(word) ? word.slice(0, -1) : word;
+      const isAddress = isIPv6(host) && /\d/.test(host);
+      return isAddress ? `[address]${word.slice(host.length)}` : word;
+    })
+    .replace(
+      /(?<![\w.-])(?:localhost|(?:[\w-]{1,63}\.){1,10}[a-z][\w-]{0,62}):\d{1,5}(?!\d)(?:\/\S*)?/gi,
+      "[address]"
+    );
+}
 
 function alreadyAdded(): HttpError {
   return new HttpError(409, "This series is already in Sonarr.");

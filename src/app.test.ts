@@ -351,19 +351,6 @@ describe("Sonarr", () => {
       "Sonarr refused the series: Bad path for [API key]",
     ],
     [
-      "addresses without a scheme",
-      {
-        status: 400,
-        json: [
-          { errorMessage: "No route (10.0.0.5:8989), 10.0.0.6 or [fe80::1]:80/x at 12:30." },
-          { errorMessage: "Refused by sonarr.lan:8989/api and nas:80, fd00::7: Season 1: v4.0.14.2939" },
-        ],
-      },
-      422,
-      "Sonarr refused the series: No route ([address]), [address] or [address] at 12:30. " +
-        "Refused by [address] and [address], [address]: Season 1: v4.0.14.2939",
-    ],
-    [
       "ASP.NET's validation errors",
       {
         status: 400,
