@@ -7,12 +7,15 @@ import { findUiPath } from "./controllers";
 import { loadEnvFile } from "./envFile";
 import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
+import { Auth } from "./services/auth";
+import { ClientAddresses } from "./services/clientAddress";
 import { StorageError } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Radarr } from "./services/radarr";
+import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
 import { openStorage, type Storage } from "./services/storage";
@@ -89,8 +92,13 @@ const matcher = new Matcher(
 );
 const server = createServer(
   createApp({
-    password: config.password,
+    auth: new Auth(
+      config.password,
+      new Sessions(storage.db, config.password),
+      new ClientAddresses(config.trustedProxies)
+    ),
     uiPath: findUiPath(),
+    frameAncestors: config.frameAncestors,
     anilist,
     matcher,
     sonarr,

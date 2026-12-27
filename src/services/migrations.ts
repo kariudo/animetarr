@@ -52,4 +52,14 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE match_override ADD COLUMN previous_state TEXT;
   `,
+  // Who is signed in. The hash is of the token in the browser's cookie.
+  `
+  CREATE TABLE session (
+    token_hash  TEXT PRIMARY KEY NOT NULL,
+    created_at  INTEGER NOT NULL,
+    used_at     INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    remembered  INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];

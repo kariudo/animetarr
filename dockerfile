@@ -8,11 +8,12 @@ COPY scripts ./scripts
 COPY src ./src
 RUN npm run build
 
-# UI. Angular 12 needs an older Node; only its static output is kept.
-FROM node:16-alpine AS ui
+# UI. It uses the types of the API, which are part of the server's source.
+FROM node:26-alpine AS ui
 WORKDIR /build/animetarr-ui
 COPY animetarr-ui/package.json animetarr-ui/package-lock.json ./
 RUN npm ci
+COPY src/models ../src/models
 COPY animetarr-ui ./
 RUN npm run build
 
@@ -21,7 +22,8 @@ WORKDIR /app
 
 # Don't set defaults for app settings here: they would override the values in a
 # mounted /app/.env. Startup names any required setting that is missing;
-# API_PORT, TVDB_API_KEY, TVDB_PIN, DATA_DIR and MATCH_THRESHOLD are optional.
+# API_PORT, TVDB_API_KEY, TVDB_PIN, DATA_DIR, MATCH_THRESHOLD and
+# TRUSTED_PROXIES are optional.
 ENV NODE_ENV=production
 # Not a setting: the data directory that is used unless DATA_DIR is set.
 ENV IMAGE_DATA_DIR=/data

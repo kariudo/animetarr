@@ -25,6 +25,7 @@ import {
   stubService,
   unusedAddress,
 } from "../testing/stubServer";
+import { testAuth } from "../testing/testAuth";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -206,7 +207,7 @@ async function start(
   );
   const baseUrl = await listen(
     createApp({
-      password: PASSWORD,
+      auth: testAuth(PASSWORD, db),
       uiPath,
       kv,
       anilist: aniList,
@@ -278,7 +279,7 @@ describe("access and ids", () => {
       ["DELETE", "/matches/1"],
     ]) {
       const none = await request(path, { method, headers: { authorization: "" } });
-      expect(none).toEqual({ status: 401, body: { message: "Unauthorized" } });
+      expect(none).toEqual({ status: 401, body: { message: "Sign in first." } });
       const wrong = await request(path, { method, headers: { authorization: "Basic wrong" } });
       expect(wrong.status).toBe(401);
     }

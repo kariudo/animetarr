@@ -26,6 +26,8 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...valid, TVDB_API_KEY: " custom ", TVDB_PIN: "1234" })).toEqual({
       port: 4123,
       password: "abc#123",
+      trustedProxies: [],
+      frameAncestors: [],
       sonarr: {
         baseUrl: "http://sonarr.test:8989/api/v3",
         apiKey: "key",
@@ -84,6 +86,15 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...valid, MATCH_THRESHOLD: value }).matchThreshold).toBe(expected);
   });
 
+  it("reads the origins that may show the UI", () => {
+    const value = '"https://Dash.example.com/, http://192.168.1.5:8123 http://nas:80"';
+    expect(parseConfig({ ...valid, FRAME_ANCESTORS: value }).frameAncestors).toEqual([
+      "https://dash.example.com",
+      "http://192.168.1.5:8123",
+      "http://nas",
+    ]);
+  });
+
   it("names every missing setting", () => {
     expect(problemsOf({ PASSWORD: "" })).toEqual([
       "PASSWORD is missing",
@@ -104,6 +115,13 @@ describe("parseConfig", () => {
     ["SONARR_API_BASE_URL", "http://user:s3cret@sonarr.test"],
     ["SONARR_API_BASE_URL", "s3cret:8989"],
     ["SONARR_API_KEY", "s3cret\nkey"],
+    ["FRAME_ANCESTORS", "s3cret.example"],
+    ["FRAME_ANCESTORS", "*"],
+    ["FRAME_ANCESTORS", "https://*.s3cret.example"],
+    ["FRAME_ANCESTORS", "https://s3cret.example/path"],
+    ["FRAME_ANCESTORS", "https://s3cret.example;script-src"],
+    ["FRAME_ANCESTORS", "https://user@s3cret.example"],
+    ["FRAME_ANCESTORS", "javascript:s3cret"],
   ])("names an invalid %s without its value", (name, value) => {
     const problems = problemsOf({ ...valid, [name]: value });
     expect(problems).toHaveLength(1);

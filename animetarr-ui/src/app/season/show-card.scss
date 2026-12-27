@@ -1,0 +1,162 @@
+:host {
+  display: block;
+  container-type: inline-size;
+}
+
+article {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 284px;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  background: var(--app-card);
+  transition: border-color 150ms;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--cover-color, var(--mat-sys-primary)) 60%, var(--app-line));
+  }
+}
+
+.cover {
+  position: relative;
+  // Until the picture is there, or if there is none.
+  background: linear-gradient(
+    160deg,
+    var(--cover-color, var(--mat-sys-surface-container-highest)),
+    var(--mat-sys-surface-container-high)
+  );
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    // In a very tall card, the color continues below the picture.
+    height: min(100%, 420px);
+    object-fit: cover;
+  }
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 16px 8px 18px;
+}
+
+p {
+  margin: 0;
+}
+
+.start {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--mat-sys-primary);
+}
+
+h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  margin: 2px 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.original {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.facts {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  span + span::before {
+    content: " · ";
+  }
+
+  .category {
+    font-weight: 600;
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.description {
+  flex: 1;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+}
+
+.genres {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.unsupported {
+  // In two lines, to leave room for the genres.
+  max-width: 9em;
+  padding-right: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: right;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.in-library {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--mat-sys-primary);
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+// By the width of the card, which depends on the number of columns.
+@container (max-width: 419px) {
+  article {
+    grid-template-columns: 38cqw minmax(0, 1fr);
+    min-height: 60cqw;
+  }
+
+  .details {
+    padding: 14px 12px 6px 14px;
+  }
+
+  .genres {
+    display: none;
+  }
+
+  footer {
+    justify-content: flex-end;
+  }
+}

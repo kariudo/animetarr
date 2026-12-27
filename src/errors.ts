@@ -52,9 +52,9 @@ export class UpstreamError extends HttpError {
     readonly service: string,
     readonly kind: UpstreamErrorKind,
     message: string,
-    details: { upstreamStatus?: number; body?: unknown } = {}
+    details: { upstreamStatus?: number; body?: unknown; code?: string } = {}
   ) {
-    super(STATUS_BY_KIND[kind], message);
+    super(STATUS_BY_KIND[kind], message, { code: details.code });
     this.name = "UpstreamError";
     this.upstreamStatus = details.upstreamStatus;
     this.body = details.body;

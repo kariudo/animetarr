@@ -1,0 +1,38 @@
+p {
+  margin: 0 0 12px;
+}
+
+.version {
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 24px;
+  margin: 16px 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+h3 {
+  margin: 28px 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+dl {
+  margin: 0;
+}
+
+dt {
+  margin-top: 12px;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+dd {
+  margin: 2px 0 0;
+}
