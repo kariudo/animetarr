@@ -90,6 +90,7 @@ const server = createServer(
       new ClientAddresses(config.trustedProxies)
     ),
     uiPath: findUiPath(),
+    frameAncestors: config.frameAncestors,
     anilist,
     matcher,
     sonarr,

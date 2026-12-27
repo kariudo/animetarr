@@ -13,7 +13,7 @@ export function findUiPath(): string {
 }
 
 /** Everything comes from this server, except the covers of the shows. */
-const CONTENT_SECURITY_POLICY = [
+const POLICY = [
   "default-src 'self'",
   "img-src 'self' data: https://*.anilist.co",
   // Angular adds the styles of a component when it is first shown.
@@ -21,21 +21,26 @@ const CONTENT_SECURITY_POLICY = [
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
-].join("; ");
+];
 
 /**
- * Being shown in a frame is allowed, because dashboards do that. A frame on
- * another site has no session, since the cookie is SameSite=Strict.
+ * @param frameAncestors Origins that may show the UI in a frame, such as a
+ * dashboard. Others may not, because they could trick someone into clicking on
+ * something. The cookie is SameSite=Strict, so signing in only works in a frame
+ * of the same site: another port or subdomain, but not another domain.
  */
-export const securityHeaders: RequestHandler = (_req, res, next) => {
-  res.set({
-    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
-    "X-Content-Type-Options": "nosniff",
-    // The address of a private server is nobody else's business.
-    "Referrer-Policy": "same-origin",
-  });
-  next();
-};
+export function securityHeaders(frameAncestors: readonly string[] = []): RequestHandler {
+  const policy = [...POLICY, ["frame-ancestors 'self'", ...frameAncestors].join(" ")].join("; ");
+  return (_req, res, next) => {
+    res.set({
+      "Content-Security-Policy": policy,
+      "X-Content-Type-Options": "nosniff",
+      // The address of a private server is nobody else's business.
+      "Referrer-Policy": "same-origin",
+    });
+    next();
+  };
+}
 
 export function root(uiPath: string): Router {
   const router = express.Router();

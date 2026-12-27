@@ -26,12 +26,15 @@ export interface AppOptions extends ScheduleServices {
   corrections: Corrections;
   /** Directory of the built UI. */
   uiPath: string;
+  /** Origins that may show the UI in a frame. */
+  frameAncestors?: readonly string[];
   status: StatusService;
 }
 
 export function createApp({
   auth: access,
   uiPath,
+  frameAncestors,
   corrections,
   status: statusService,
   ...services
@@ -41,7 +44,7 @@ export function createApp({
   const prompt = new SupportPrompt(services.kv);
 
   app.disable("x-powered-by");
-  app.use(securityHeaders);
+  app.use(securityHeaders(frameAncestors));
   app.use(refuseOtherSites);
   app.use(express.json());
   app.set("json spaces", 2);

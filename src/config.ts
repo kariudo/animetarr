@@ -72,6 +72,14 @@ const settings = z.object({
       error: "must be a list of IP addresses, networks such as 172.18.0.0/16, or host names",
     })
     .transform((proxies) => proxies.filter((proxy) => proxy !== undefined)),
+  FRAME_ANCESTORS: z
+    .string()
+    .default("")
+    .transform((value) => unquote(value).split(/[\s,]+/).filter(Boolean).map(parseOrigin))
+    .refine((origins) => !origins.includes(undefined), {
+      error: "must be a list of addresses such as https://dashboard.example.com, without a path",
+    })
+    .transform((origins) => origins.filter((origin) => origin !== undefined)),
 });
 
 const dataSettings = z.object({
@@ -85,6 +93,8 @@ export interface Config {
   password: string;
   /** Reverse proxies whose word is taken for who sent a request. */
   trustedProxies: ProxySetting[];
+  /** Origins that may show the UI in a frame. */
+  frameAncestors: string[];
   sonarr: {
     baseUrl: string;
     apiKey: string;
@@ -135,6 +145,7 @@ export function parseConfig(env: Env): Config {
     port: values.API_PORT,
     password: values.PASSWORD,
     trustedProxies: values.TRUSTED_PROXIES,
+    frameAncestors: values.FRAME_ANCESTORS,
     sonarr: {
       baseUrl: values.SONARR_API_BASE_URL,
       apiKey: values.SONARR_API_KEY,
@@ -155,6 +166,18 @@ export function readDataConfig(env: Env): Config["data"] {
     isDefault: values.DATA_DIR === undefined,
     inImage: values.IMAGE_DATA_DIR !== undefined,
   };
+}
+
+/**
+ * The origin of an http:// or https:// address that has nothing else. It ends
+ * up in a header, where a semicolon would start another rule. Policies can't
+ * hold IPv6 addresses.
+ */
+function parseOrigin(value: string): string | undefined {
+  const url = URL.parse(value);
+  // Whatever else it has is part of this too.
+  if (url?.href !== `${url?.origin}/`) return undefined;
+  return /^https?:\/\/[a-z\d._-]+(:\d+)?$/.test(url.origin) ? url.origin : undefined;
 }
 
 function isHttpUrl(value: string): boolean {
