@@ -207,13 +207,15 @@ export class Corrections {
       case "matched": {
         if (change.kind === "movie") {
           // TMDB can't be asked yet, so the id is stored as it is.
-          return { state: "matched", target: { kind: "movie", tmdbId: change.tmdbId } };
+          const target = { kind: "movie" as const, tmdbId: change.tmdbId };
+          const title = await this.movieTitle(media, change.tmdbId, signal);
+          if (title !== undefined) overrides.setTitle(target, title);
+          return { state: "matched", target };
         }
-        await this.check(change.tvdbId, change.season, signal);
-        return {
-          state: "matched",
-          target: { kind: "series", tvdbId: change.tvdbId, season: change.season },
-        };
+        const details = await this.check(change.tvdbId, change.season, signal);
+        const target = { kind: "series" as const, tvdbId: change.tvdbId, season: change.season };
+        overrides.setTitle(target, toSeries(details).facts.title);
+        return { state: "matched", target };
       }
       case "not-listed":
         return { state: "not-listed", kind };
@@ -231,11 +233,26 @@ export class Corrections {
     }
   }
 
+  /** What the matcher calls the movie, if it is one that it found. */
+  private async movieTitle(
+    media: AnichartMedia,
+    tmdbId: number,
+    signal: AbortSignal
+  ): Promise<string | undefined> {
+    const match = await this.services.matcher.automatic(media, signal);
+    if (match.status === "error") return undefined;
+    return match.candidates.find(({ target }) => target.kind === "movie" && target.tmdbId === tmdbId)?.title;
+  }
+
   /** Make sure that TheTVDB has the series and the season. */
-  private async check(tvdbId: number, season: number | null, signal: AbortSignal): Promise<void> {
+  private async check(
+    tvdbId: number,
+    season: number | null,
+    signal: AbortSignal
+  ): Promise<TVDBSeriesDetails> {
     const details = await this.services.tvdb.getSeries(tvdbId, signal);
     if (!details) throw new HttpError(404, `TheTVDB has no series with the id ${tvdbId}.`);
-    if (season === null) return;
+    if (season === null) return details;
     const seasons = airedSeasons(details);
     if (!seasons.includes(season)) {
       const has = seasons.length > 0 ? `It has ${describeSeasons(seasons)}.` : "It has no seasons yet.";
@@ -244,6 +261,7 @@ export class Corrections {
         `The series ${tvdbId} has no season ${season} on TheTVDB. ${has} If the season is not known, send null as the season.`
       );
     }
+    return details;
   }
 
   private async show(

@@ -567,6 +567,8 @@ describe("PUT /matches/:anilistId", () => {
       },
       inLibrary: true,
     });
+    // So that a card can say what was chosen.
+    expect(body).toMatchObject({ match: { title: "Frieren" } });
     // The same show and match that the season has, but only a season knows this.
     expect(body).not.toHaveProperty("isContinuing");
     const season = read(
