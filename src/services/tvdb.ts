@@ -15,6 +15,8 @@ class KeyRejectedError extends Error {}
 class TVDB {
   private apiKey: string;
   private token = "";
+  private loginPromise?: Promise<void>;
+  private customKeyRejected = false;
 
   constructor(apiKey?: string) {
     this.apiKey = apiKey?.trim() ?? "";
@@ -34,15 +36,32 @@ class TVDB {
    *
    * Token is good for one month.
    */
-  async login() {
-    if (this.usesCustomKey) {
+  login(): Promise<void> {
+    // Share one in-flight login between concurrent callers; cleared when it
+    // settles so a failed login can be retried by a later request.
+    if (!this.loginPromise) {
+      this.loginPromise = this.doLogin().finally(() => {
+        this.loginPromise = undefined;
+      });
+    }
+    return this.loginPromise;
+  }
+
+  private async doLogin(): Promise<void> {
+    if (this.usesCustomKey && !this.customKeyRejected) {
+      const pin = process.env.TVDB_PIN?.trim() || undefined;
       try {
-        await this.requestToken(this.apiKey, process.env.TVDB_PIN);
+        await this.requestToken(this.apiKey, pin);
         return;
       } catch (e) {
         if (!(e instanceof KeyRejectedError)) throw e;
+        this.customKeyRejected = true;
         console.warn(
-          "TVDB rejected the configured TVDB_API_KEY; falling back to the built-in key. Set a valid TVDB_API_KEY or remove it."
+          `TVDB rejected the configured TVDB_API_KEY${
+            pin ? " (or TVDB_PIN)" : ""
+          }; falling back to the built-in key. Set a valid TVDB_API_KEY${
+            pin ? " and TVDB_PIN" : ""
+          } or remove them.`
         );
       }
     }
@@ -50,9 +69,11 @@ class TVDB {
       await this.requestToken(DEFAULT_TVDB_API_KEY);
     } catch (e) {
       if (e instanceof KeyRejectedError) {
-        throw new Error(
+        const err = new Error(
           "TVDB rejected the API key. Set TVDB_API_KEY to a valid key."
         );
+        console.error(err.message);
+        throw err;
       }
       throw e;
     }

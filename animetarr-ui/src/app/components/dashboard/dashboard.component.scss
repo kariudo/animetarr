@@ -21,5 +21,11 @@
   padding: 16px;
   text-align: center;
   font-size: 12px;
-  opacity: 0.7;
+  color: #fff;
+  background-color: #0006;
+
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
 }
