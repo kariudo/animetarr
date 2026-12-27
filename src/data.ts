@@ -26,6 +26,10 @@ try {
   if (error instanceof StorageError) console.error(error.message);
   else if (code === "EACCES" || code === "EPERM")
     console.error(`Not permitted (${code}). Run it as the server's user, or as root (--user 0).`);
+  else if (code === "ENOSPC" || code === "EDQUOT")
+    console.error(
+      `The disk is full (${code}). Free some space and try again; a restore needs room for about two more copies of the database.`
+    );
   else console.error(describeUnexpected(error));
   process.exitCode = 1;
 }

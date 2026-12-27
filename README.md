@@ -95,7 +95,7 @@ $ docker run --rm --user 0 --volumes-from animetarr kariudo/animetarr:latest nod
 $ docker start animetarr
 ```
 
-The backup is checked before anything is replaced, and every replaced database is kept next to it as `before-restore-<time>.db`. Delete those by hand once you no longer need them. If the replaced database was damaged, its log (`….db-wal`) is kept too and belongs with it. A restore needs free space for about two more copies of the database. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
+The backup is checked before anything is replaced, and every replaced database is kept next to it as `before-restore-<time>.db`. Delete those by hand once you no longer need them. If the replaced database was damaged, its log (`….db-wal`) is kept too and belongs with it. A restore needs free space for about two more copies of the database. If a restore is interrupted, or can't put a damaged database aside, it leaves a `before-restore-<time>.db.tmp`, perhaps with a `….db.tmp-wal`. That is a copy of the database from before: once Animetarr works again and you miss nothing, delete it. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
 
 If the volume or the container was lost, first create them again and let Animetarr start once, so that there is a database that belongs to the right user. Then restore as above.
 

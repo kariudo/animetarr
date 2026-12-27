@@ -28,6 +28,7 @@ const BUSY_TIMEOUT_MS = 5_000;
 
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
+const SQLITE_FULL = 13;
 const SQLITE_NOTADB = 26;
 
 /** @throws StorageError if the file can't be opened or brought up to date. */
@@ -166,6 +167,10 @@ export function explain(error: unknown, subject = "The database"): unknown {
         `${subject} is in use by another process. Run only one Animetarr on it.`,
         { cause: error }
       );
+    case SQLITE_FULL:
+      return new StorageError(`${subject} can't be written: the disk is full. Free some space.`, {
+        cause: error,
+      });
     case SQLITE_CORRUPT:
     case SQLITE_NOTADB:
       return damaged(subject, error);

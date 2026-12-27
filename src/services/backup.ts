@@ -1,26 +1,30 @@
 // Backs up and restores the database file. Run by data.ts, not by the server.
 import {
-  chmodSync,
-  chownSync,
   closeSync,
-  copyFileSync,
+  fchownSync,
   fsyncSync,
+  lchownSync,
+  lstatSync,
   openSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 
 import { errorCode } from "../errors";
 import { checkDatabase, explain, isBusy, NewerDatabaseError, StorageError } from "./db";
-import { createPrivateFile, FILE_NAME } from "./storage";
+import { FILE_NAME } from "./storage";
 
 const BACKUP_NAME = "backup.db";
 /** Changes that SQLite may keep next to a database until it merges them. */
 const LOGS = ["-wal", "-journal"];
 const SIDE_FILES = [...LOGS, "-shm"];
+/** What an earlier restore may have left next to a replaced database. */
+const NAMES_IN_USE = ["", ".tmp", ...LOGS.map((log) => `.tmp${log}`), ...SIDE_FILES];
 
 /**
  * Write a complete copy of the database, also while the server is using it.
@@ -36,6 +40,7 @@ export async function backUp(dir: string): Promise<string> {
   await viaTemporary(target, `The database ${file}`, async (temporary) => {
     const source = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
     try {
+      writeNew(temporary, Buffer.alloc(0));
       // In one step, or writes by the server would make it start again.
       await backup(source, temporary, { rate: 1_000_000 });
     } finally {
@@ -62,12 +67,12 @@ export async function restore(dir: string): Promise<string | undefined> {
 
   let replaced: string | undefined;
   await viaTemporary(file, `The database ${file}`, (temporary) => {
-    copyPrivately(source, temporary);
+    writeNew(temporary, readFileSync(source));
     finish(temporary, `The backup ${source}`);
 
     // This may run as root, but the server has to be able to use the result.
     const { uid, gid } = statSync(exists(file) ? file : dir);
-    chownSync(temporary, uid, gid);
+    lchownSync(temporary, uid, gid);
     if (exists(file)) {
       replaced = unusedName(dir);
       setAside(file, replaced, uid, gid);
@@ -95,16 +100,34 @@ function unusedName(dir: string): string {
   const time = new Date().toISOString().replace(/\.\d+|[-:]/g, "");
   for (let count = 1; ; count++) {
     const path = join(dir, `before-restore-${time}${count === 1 ? "" : `-${count}`}.db`);
-    if (!["", ".tmp", ...SIDE_FILES].some((suffix) => exists(path + suffix))) return path;
+    if (!NAMES_IN_USE.some((suffix) => isTaken(path + suffix))) return path;
   }
 }
 
-/** Copy a file for its owner alone, whatever the mode of the original is. */
-function copyPrivately(from: string, to: string): void {
-  createPrivateFile(to);
-  copyFileSync(from, to);
-  // Copying a file also copies its mode.
-  chmodSync(to, 0o600);
+/** Unlike `exists`, this also finds a symbolic link that leads nowhere. */
+function isTaken(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/**
+ * Write a file that only its owner can read, and write it to the disk. It fails
+ * if there is anything at that path, such as a link to another file.
+ */
+function writeNew(path: string, data: Buffer, owner?: { uid: number; gid: number }): void {
+  const descriptor = openSync(path, "wx", 0o600);
+  try {
+    writeFileSync(descriptor, data);
+    if (owner) fchownSync(descriptor, owner.uid, owner.gid);
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 /**
@@ -115,22 +138,34 @@ function setAside(file: string, target: string, uid: number, gid: number): void 
   const temporary = `${target}.tmp`;
   const copy = (suffix: string) => {
     if (!exists(file + suffix)) return;
-    copyPrivately(file + suffix, temporary + suffix);
-    chownSync(temporary + suffix, uid, gid);
-    sync(temporary + suffix);
+    rmSync(temporary + suffix, { force: true });
+    writeNew(temporary + suffix, readFileSync(file + suffix), { uid, gid });
   };
+  let isOnlyCopy = false;
   try {
     // Before SQLite opens the file, since it deletes a log that it can't read.
     for (const suffix of ["", ...LOGS]) copy(suffix);
     if (mergeLog(file)) {
       for (const suffix of LOGS) rmSync(temporary + suffix, { force: true });
       copy("");
+    } else {
+      isOnlyCopy = true;
     }
     // The database last, so that it only has its name when all is complete.
     for (const suffix of [...LOGS, ""]) {
       if (exists(temporary + suffix)) renameSync(temporary + suffix, target + suffix);
     }
   } catch (error) {
+    if (isOnlyCopy) {
+      const kept = [temporary, target]
+        .flatMap((path) => ["", ...LOGS].map((suffix) => path + suffix))
+        .filter(isTaken);
+      throw new StorageError(
+        `The damaged database could not be set aside (${errorCode(error) ?? "unknown error"}). ` +
+          `Its log may be gone, so a complete copy was kept: ${kept.join(" and ")}.`,
+        { cause: error }
+      );
+    }
     for (const suffix of ["", ...LOGS]) rmSync(temporary + suffix, { force: true });
     throw error;
   }
@@ -156,7 +191,7 @@ function mergeLog(file: string): boolean {
   }
 }
 
-/** Give a private temporary file to `work`, and remove it if it is still there. */
+/** Give the name of a temporary file to `work`, and remove it if it is still there. */
 async function viaTemporary(
   target: string,
   subject: string,
@@ -168,7 +203,6 @@ async function viaTemporary(
   };
   remove();
   try {
-    createPrivateFile(temporary);
     await work(temporary);
   } catch (error) {
     throw explain(error, subject);
