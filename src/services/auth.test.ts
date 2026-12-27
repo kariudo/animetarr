@@ -262,9 +262,9 @@ describe("limits", () => {
     const guess = async (address: string) =>
       (await signIn({ password: "guess" }, { "x-forwarded-for": address })).status;
     for (let i = 0; i < 10; i++) expect(await guess(`2001:db8:0:1::${i}`)).toBe(401);
-    expect(await guess("2001:db8::1:a:b:c:d")).toBe(429);
-    expect(await guess("2001:db8:0:2::1")).toBe(401);
-    for (let i = 0; i < 89; i++) expect(await guess(`2001:db8:1:${i}::1`)).toBe(401);
+    expect(await guess("2001:db8::ff:a:b:c:d")).toBe(429);
+    expect(await guess("2001:db8:0:100::1")).toBe(401);
+    for (let i = 0; i < 89; i++) expect(await guess(`2001:db8:${i + 1}::1`)).toBe(401);
     expect(await guess("198.51.100.1")).toBe(429);
   });
 });

@@ -48,7 +48,10 @@ function plusOne(failures: Failures | undefined, now: number): Failures {
     : { count: 1, until: now + WINDOW_MS };
 }
 
-/** A home network has at least a whole /64 of IPv6 addresses to try from. */
+/**
+ * One IPv6 customer has many addresses to try from: a /64 at least, and often a
+ * whole /56.
+ */
 function keyOf(address: string): string {
   if (!isIPv6(address)) return address;
   const [start, end] = address.split("%")[0].toLowerCase().split("::");
@@ -56,5 +59,6 @@ function keyOf(address: string): string {
   const tail = end ? end.split(":") : [];
   const missing = end === undefined ? 0 : Math.max(0, 8 - head.length - tail.length);
   const groups = [...head, ...Array.from({ length: missing }, () => "0"), ...tail];
-  return `${groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":")}::/64`;
+  const [a, b, c, d] = groups.map((group) => parseInt(group, 16));
+  return `${[a, b, c, d & 0xff00].map((group) => group.toString(16)).join(":")}::/56`;
 }
