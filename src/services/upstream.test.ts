@@ -30,6 +30,16 @@ describe("UpstreamClient", () => {
     await expect(client(stub.baseUrl).request("/x")).resolves.toEqual({ ok: true });
   });
 
+  it("gets something only if it has changed", async () => {
+    const stub = await inTurn({ headers: { etag: '"a"' }, json: [1] }, { status: 304, text: "" });
+    const upstream = client(stub.baseUrl);
+    await expect(upstream.requestIfChanged("/x", undefined)).resolves.toEqual({ body: [1], etag: '"a"' });
+    await expect(upstream.requestIfChanged("/x", '"a"')).resolves.toBeUndefined();
+    expect(stub.requests.map((r) => r.headers["if-none-match"])).toEqual([undefined, '"a"']);
+    // Nobody asked for this one.
+    await expect(upstream.request("/x")).rejects.toThrow("HTTP 304");
+  });
+
   it("times out when there is no answer, without repeating the request", async () => {
     const stub = await inTurn("stall");
     await expect(client(stub.baseUrl, { timeoutMs: 40 }).request("/x")).rejects.toMatchObject({
