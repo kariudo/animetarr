@@ -95,14 +95,14 @@ export const anichartMediaSchema = z.object({
 
 export type AnichartMedia = z.infer<typeof anichartMediaSchema>;
 
-const page = z.object({
-  pageInfo: z.object({ hasNextPage: z.boolean().nullable() }),
-  media: z.array(z.unknown()),
-});
-
-/** A page of one list, or of two. The media are checked one by one. */
+/** The media are checked one by one. */
 export const anichartPageSchema = z.object({
-  data: z.object({ Page: page, more: page.optional() }),
+  data: z.object({
+    Page: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean().nullable() }),
+      media: z.array(z.unknown()),
+    }),
+  }),
 });
 
 /**

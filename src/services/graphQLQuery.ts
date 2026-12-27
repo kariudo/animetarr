@@ -101,38 +101,45 @@ export const mediaFields = `{
   }
 }`;
 
-const page = (filter: string) => `Page(page: $page, perPage: ${PER_PAGE}) {
+/**
+ * Ask for one list of shows, a page at a time. AniList counts every `Page` of a
+ * query as a request of its own towards its limit, so never put two of them in
+ * one query: UpstreamClient counts what it sends.
+ */
+const listOf = (variables: string, filter: string) => `query (${variables}, $page: Int) {
+  Page(page: $page, perPage: ${PER_PAGE}) {
     pageInfo {
       hasNextPage
     }
     media(${filter}, isAdult: false, type: ANIME, sort: [TITLE_ROMAJI, ID]) ${mediaFields}
-  }`;
-
-/**
- * Every format of a season at once. AniList puts almost no music in a season,
- * so that is found by its date: from `after` to `before`, without those days.
- */
-export const anichartQuery = `query (
-  $season: MediaSeason,
-  $year: Int,
-  $after: FuzzyDateInt,
-  $before: FuzzyDateInt,
-  $page: Int,
-) {
-  ${page("season: $season, seasonYear: $year")}
-  more: ${page("format: MUSIC, startDate_greater: $after, startDate_lesser: $before")}
+  }
 }`;
 
+/** Every format of a season at once. */
+export const seasonQuery = listOf(
+  "$season: MediaSeason, $year: Int",
+  "season: $season, seasonYear: $year"
+);
+
+const STARTED = "startDate_greater: $after, startDate_lesser: $before";
+
 /**
- * What started between `after` and `before` and went on until `until`, or
- * still goes on.
+ * AniList puts almost no music in a season, so that is found by its date: from
+ * `after` to `before`, without those days.
  */
-export const continuingQuery = `query (
-  $after: FuzzyDateInt,
-  $before: FuzzyDateInt,
-  $until: FuzzyDateInt,
-  $page: Int,
-) {
-  ${page("status: RELEASING, startDate_greater: $after, startDate_lesser: $before")}
-  more: ${page("endDate_greater: $until, startDate_greater: $after, startDate_lesser: $before")}
-}`;
+export const musicQuery = listOf(
+  "$after: FuzzyDateInt, $before: FuzzyDateInt",
+  `format: MUSIC, ${STARTED}`
+);
+
+/** What started between `after` and `before`, and still goes on. */
+export const runningQuery = listOf(
+  "$after: FuzzyDateInt, $before: FuzzyDateInt",
+  `status: RELEASING, ${STARTED}`
+);
+
+/** What started between `after` and `before`, and went on until `until`. */
+export const endedLaterQuery = listOf(
+  "$after: FuzzyDateInt, $before: FuzzyDateInt, $until: FuzzyDateInt",
+  `endDate_greater: $until, ${STARTED}`
+);

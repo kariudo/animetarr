@@ -4,8 +4,8 @@ import { HttpError } from "../errors";
 import {
   type AnichartMedia,
   anichartMediaSchema,
+  type Availability,
   Format,
-  type LibraryStatus,
   type Season,
   type SeasonResult,
   type ShowMatch,
@@ -36,8 +36,8 @@ export interface SeasonOptions {
 /**
  * Get everything of a season with its match and whether it is in the library.
  *
- * @throws UpstreamError if AniList is unavailable. TheTVDB or Sonarr being
- * unavailable is part of the result.
+ * @throws UpstreamError if AniList does not give the season itself. Anything
+ * else that is unavailable is part of the result.
  */
 export async function getSeason(
   services: ScheduleServices,
@@ -48,25 +48,35 @@ export async function getSeason(
 ): Promise<SeasonResult> {
   const { matcher, sonarr } = services;
   const load = async () => {
-    const own = await getShows(services, "season", year, season, signal);
-    const known = new Set(own.map(({ id }) => id));
+    const listed = await getShows(services, "season", year, season, signal);
+    const music = await tryShows(services, "music", year, season, signal);
     const others = withContinuing
-      ? await getShows(services, "continuing", year, season, signal)
-      : [];
-    const shows = [...own, ...others.filter(({ id }) => !known.has(id))];
+      ? await tryShows(services, "continuing", year, season, signal)
+      : { shows: [], availability: { status: "not-requested" as const } };
+    const own = new Map([...listed, ...music.shows].map((show) => [show.id, show]));
+    const shows = [...own.values(), ...others.shows.filter(({ id }) => !own.has(id))];
     const matches = await matcher.matchAll(shows, signal);
-    return shows.map((media, index) => ({
-      media,
-      match: matches[index],
-      isContinuing: index >= own.length,
-    }));
+    return {
+      music: music.availability,
+      continuing: others.availability,
+      shows: shows.map((media, index) => ({
+        media,
+        match: matches[index],
+        isContinuing: index >= own.size,
+      })),
+    };
   };
-  const [shows, { library, ids }] = await Promise.all([load(), readLibrary(sonarr)]);
+  const [{ shows, music, continuing }, { library, ids }] = await Promise.all([
+    load(),
+    readLibrary(sonarr),
+  ]);
   return {
     year,
     season,
     matchThreshold: matcher.threshold,
     library,
+    music,
+    continuing,
     shows: shows.map((show) => toShowResult(show, ids)),
   };
 }
@@ -100,10 +110,29 @@ export async function getLegacyShows(
   return shows.map((media, index) => ({ media, match: matches[index] }));
 }
 
+type List = "season" | "music" | "continuing";
+
+/** Like getShows, but the season is still useful if this list is unavailable. */
+async function tryShows(
+  services: ScheduleServices,
+  list: List,
+  year: number,
+  season: Season,
+  signal: AbortSignal
+): Promise<{ shows: AnichartMedia[]; availability: Availability }> {
+  try {
+    const shows = await getShows(services, list, year, season, signal);
+    return { shows, availability: { status: "ok" } };
+  } catch (error) {
+    if (!(error instanceof HttpError) || signal.aborted) throw error;
+    return { shows: [], availability: { status: "error", message: error.message } };
+  }
+}
+
 /** Ask AniList, or use its recent answer. */
 async function getShows(
   { anilist, kv }: { anilist: AniList; kv: KeyValueStore },
-  list: "season" | "continuing",
+  list: List,
   year: number,
   season: Season,
   signal: AbortSignal
@@ -112,16 +141,19 @@ async function getShows(
   const key = `anilist:2:${list}:${year}:${season}`;
   const known = tolerate(() => kv.get(key, z.array(anichartMediaSchema)));
   if (known) return known;
-  const shows = await (list === "season"
-    ? anilist.getSeasonMedia(year, season, signal)
-    : anilist.getContinuingMedia(year, season, signal));
+  const load = {
+    season: () => anilist.getSeasonMedia(year, season, signal),
+    music: () => anilist.getMusic(year, season, signal),
+    continuing: () => anilist.getContinuingMedia(year, season, signal),
+  };
+  const shows = await load[list]();
   tolerate(() => kv.set(key, shows, SEASON_LIFETIME_MS));
   return shows;
 }
 
 async function readLibrary(
   sonarr: Sonarr
-): Promise<{ library: LibraryStatus; ids?: Set<number> }> {
+): Promise<{ library: Availability; ids?: Set<number> }> {
   try {
     return { library: { status: "ok" }, ids: new Set(await sonarr.getAllSeriesIds()) };
   } catch (error) {

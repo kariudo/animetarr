@@ -38,12 +38,6 @@ export function anilistShow(id: number, english: string | null, overrides: objec
   };
 }
 
-/** @param more The other list that the queries for seasons ask for. */
-export function anilistPage(media: unknown[], hasNextPage = false, more: unknown[] = []) {
-  return {
-    data: {
-      Page: { pageInfo: { hasNextPage }, media },
-      more: { pageInfo: { hasNextPage: false }, media: more },
-    },
-  };
+export function anilistPage(media: unknown[], hasNextPage = false) {
+  return { data: { Page: { pageInfo: { hasNextPage }, media } } };
 }

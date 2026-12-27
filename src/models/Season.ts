@@ -45,15 +45,23 @@ export interface ShowResult {
   isContinuing: boolean;
 }
 
-/** Whether the library could be read. If not, every `inLibrary` is null. */
-export type LibraryStatus = { status: "ok" } | { status: "error"; message: string };
+/** Whether something could be read, and if not why, as a sentence for the user. */
+export type Availability = { status: "ok" } | { status: "error"; message: string };
 
 export interface SeasonResult {
   year: number;
   season: Season;
   /** Matches with a lower confidence need to be reviewed. */
   matchThreshold: number;
-  library: LibraryStatus;
+  /** If it could not be read, every `inLibrary` is null. */
+  library: Availability;
+  /** If it could not be read, `shows` lacks the music videos. */
+  music: Availability;
+  /**
+   * If it could not be read, `shows` lacks the shows that still go on from the
+   * seasons before. The same goes for `not-requested`: see `isContinuing`.
+   */
+  continuing: Availability | { status: "not-requested" };
   /**
    * Everything of the season, also without a match, and also music. If asked
    * for, followed by the shows that still go on from the seasons before.

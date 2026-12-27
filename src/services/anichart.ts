@@ -5,7 +5,7 @@ import {
   Format,
   Season,
 } from "../models";
-import { anichartQuery, continuingQuery } from "./graphQLQuery";
+import { endedLaterQuery, musicQuery, runningQuery, seasonQuery } from "./graphQLQuery";
 import { SharedWork } from "./sharedWork";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -29,8 +29,9 @@ export class AniList {
       service: "AniList",
       baseUrl: "https://graphql.anilist.co",
       timeoutMs: 15_000,
-      // AniList allows 30 requests a minute. Stay a little below it, since
-      // other apps on the same network count towards the same limit.
+      // AniList allows 30 requests a minute, and counts each list in a query as
+      // one. Stay a little below it, since other apps on the same network count
+      // towards the same limit.
       maxPerWindow: 25,
       windowMs: 60_000,
       maxConcurrent: 1,
@@ -40,14 +41,26 @@ export class AniList {
     });
   }
 
-  /** Get everything in a season, whatever its format, except what is for adults. */
+  /**
+   * Get everything in a season, whatever its format, except what is for adults
+   * and nearly all music.
+   */
   getSeasonMedia(year: number, season: Season, signal?: AbortSignal): Promise<AnichartMedia[]> {
-    const first = startOf(year, season);
-    // A fuzzy date without a day has 00 for it, and is to be included.
-    const variables = { season, year, after: first - 1, before: first + 300 };
     return this.loading.run(
       `${year} ${season}`,
-      (shared) => this.load(anichartQuery, variables, shared),
+      (shared) => this.load(seasonQuery, { season, year }, shared),
+      signal
+    );
+  }
+
+  /** Get the music videos that came out in a season. */
+  getMusic(year: number, season: Season, signal?: AbortSignal): Promise<AnichartMedia[]> {
+    const first = startOf(year, season);
+    // A fuzzy date without a day has 00 for it, and is to be included.
+    const variables = { after: first - 1, before: first + 300 };
+    return this.loading.run(
+      `music of ${year} ${season}`,
+      (shared) => this.load(musicQuery, variables, shared),
       signal
     );
   }
@@ -61,17 +74,20 @@ export class AniList {
     const first = startOf(year, season);
     // From a month earlier, because some start before their season does.
     const oldest = season === Season.winter ? first - 20_000 + 1100 : first - 10_000 - 100;
-    const variables = { after: oldest - 1, before: first, until: first + DAYS_OF_LAST_SEASON };
+    const started = { after: oldest - 1, before: first };
+    const until = first + DAYS_OF_LAST_SEASON;
     return this.loading.run(
       `continuing in ${year} ${season}`,
-      async (shared) =>
-        (await this.load(continuingQuery, variables, shared)).filter((show) =>
-          isContinuing(show, year, season)
-        ),
+      async (shared) => {
+        const running = await this.load(runningQuery, started, shared);
+        const ended = await this.load(endedLaterQuery, { ...started, until }, shared);
+        return unique([...running, ...ended]).filter((show) => isContinuing(show, year, season));
+      },
       signal
     );
   }
 
+  /** @param query One of a single list, all pages of which are loaded. */
   private async load(
     query: string,
     variables: Record<string, unknown>,
@@ -86,19 +102,22 @@ export class AniList {
         repeatable: true, // It only reads.
         signal,
       });
-      const { Page, more } = this.client.parse(anichartPageSchema, reply).data;
-      items.push(...Page.media, ...(more?.media ?? []));
-      hasNextPage = [Page, more].some((list) => list?.pageInfo.hasNextPage);
+      const { Page } = this.client.parse(anichartPageSchema, reply).data;
+      items.push(...Page.media);
+      hasNextPage = Page.pageInfo.hasNextPage ?? false;
       console.debug(
         `Fetch: ${JSON.stringify(variables)}, page ${page}, hasNextPage: ${hasNextPage}, rolling total: ${items.length}`
       );
     }
     const shows = this.client.parseItems(anichartMediaSchema, items, "show");
     // AniList was asked for none that are for adults, so this is only to be sure.
-    return [...new Map(shows.map((show) => [show.id, show])).values()].filter(
-      ({ isAdult }) => !isAdult
-    );
+    return unique(shows).filter(({ isAdult }) => !isAdult);
   }
+}
+
+/** A show can move to the next page while the pages are loaded. */
+function unique(shows: AnichartMedia[]): AnichartMedia[] {
+  return [...new Map(shows.map((show) => [show.id, show])).values()];
 }
 
 /** The first month of a season, as AniList writes dates: 20261000. */

@@ -11,27 +11,50 @@ beforeEach(() => {
   return () => void vi.useRealTimers();
 });
 
-const start = async (...pages: { media: unknown[]; more?: unknown[]; hasNextPage?: boolean }[]) => {
+const start = async (...pages: { media: unknown[]; hasNextPage?: boolean }[]) => {
   const { baseUrl, requests } = await stubService((_request, count) => {
-    const { media, more = [], hasNextPage } = pages[count - 1];
-    return { json: anilistPage(media, hasNextPage, more) };
+    const { media, hasNextPage } = pages[count - 1];
+    return { json: anilistPage(media, hasNextPage) };
   });
   return { anilist: new AniList({ baseUrl }), requests };
 };
 
-it("gets all formats and the music of a season with the same requests", async () => {
+it("gets all formats of a season with the same requests", async () => {
   const { anilist, requests } = await start(
-    { media: [anilistShow(1, "A"), anilistShow(2, "B")], more: [anilistShow(3, "Song")], hasNextPage: true },
+    { media: [anilistShow(1, "A"), anilistShow(2, "B")], hasNextPage: true },
     { media: [anilistShow(2, "B"), anilistShow(4, "C", { isAdult: true }), anilistShow(5, "D")] }
   );
   const shows = await anilist.getSeasonMedia(2026, Season.fall);
-  expect(shows.map(({ id }) => id)).toEqual([1, 2, 3, 5]);
-  const variables = { season: "FALL", year: 2026, after: 20260999, before: 20261300 };
+  expect(shows.map(({ id }) => id)).toEqual([1, 2, 5]);
+  const variables = { season: "FALL", year: 2026 };
   expect(requests.map(({ body }) => body)).toMatchObject([
     { variables: { ...variables, page: 1 } },
     { variables: { ...variables, page: 2 } },
   ]);
   expect(JSON.stringify(requests[0].body)).toContain("perPage: 50");
+});
+
+it("gets music by its date", async () => {
+  const { anilist, requests } = await start({ media: [anilistShow(3, "Song", { format: "MUSIC" })] });
+  expect(await anilist.getMusic(2026, Season.fall)).toMatchObject([{ id: 3 }]);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].body).toMatchObject({ variables: { after: 20260999, before: 20261300 } });
+});
+
+it("never asks for more than its limit counts", async () => {
+  // AniList counts every list in a query as a request, and the limiter counts
+  // what is sent, so they only agree if every query has one list.
+  const { baseUrl, requests } = await stubService((_request, count) => ({
+    json: anilistPage([], count % 2 === 1),
+  }));
+  const anilist = new AniList({ baseUrl, maxPerWindow: 8, maxWaitMs: 20 });
+  await anilist.getSeasonMedia(2026, Season.fall);
+  await anilist.getMusic(2026, Season.fall);
+  await anilist.getContinuingMedia(2026, Season.fall);
+  const charged = requests.map(({ body }) => JSON.stringify(body).match(/\bPage\s*\(/g)?.length);
+  expect(charged).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+  await expect(anilist.getMusic(2025, Season.fall)).rejects.toMatchObject({ kind: "rate-limited" });
+  expect(requests).toHaveLength(8);
 });
 
 it("gets the shows that still go on", async () => {
@@ -40,7 +63,7 @@ it("gets the shows that still go on", async () => {
   const until = (year: number, month: number | null, day: number | null) => ({
     endDate: { year, month, day },
   });
-  const { anilist, requests } = await start({
+  const running = {
     media: [
       show(1, "SUMMER", 2026),
       show(2, "FALL", 2025),
@@ -49,16 +72,22 @@ it("gets the shows that still go on", async () => {
       show(5, "SUMMER", 2026, { season: null }),
       show(6, "SUMMER", 2026, { format: "MOVIE" }),
     ],
-    more: [
+  };
+  const ended = {
+    media: [
+      show(1, "SUMMER", 2026),
       show(7, "SUMMER", 2026, until(2026, 12, 20)),
       show(8, "SUMMER", 2026, until(2026, 10, 3)), // Only its last episode.
     ],
-  });
+  };
+  const { anilist, requests } = await start(running, ended);
   const shows = await anilist.getContinuingMedia(2026, Season.fall);
   expect(shows.map(({ id }) => id)).toEqual([1, 2, 7]);
-  expect(requests[0].body).toMatchObject({
-    variables: { after: 20250899, before: 20261000, until: 20261014 },
-  });
+  const started = { after: 20250899, before: 20261000 };
+  expect(requests.map(({ body }) => body)).toMatchObject([
+    { variables: started },
+    { variables: { ...started, until: 20261014 } },
+  ]);
 });
 
 it("only says that a show goes on in a later season if there is reason to", async () => {
@@ -75,7 +104,7 @@ it("only says that a show goes on in a later season if there is reason to", asyn
       show(6, { endDate: { year: 2027, month: 3, day: null } }),
       show(7, { endDate: { year: 2026, month: 12, day: 28 } }),
     ],
-  });
+  }, { media: [] });
   const shows = await anilist.getContinuingMedia(2027, Season.winter);
   expect(shows.map(({ id }) => id)).toEqual([3, 5, 6]);
   expect(requests[0].body).toMatchObject({ variables: { after: 20251199, before: 20270100 } });
