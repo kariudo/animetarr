@@ -14,11 +14,17 @@ const command = /^\/command\/\d+$/;
 export async function fakeSonarr({
   library = [],
   onTvdb = [],
+  episodes = [],
+  refresh = "completed",
   override = () => undefined,
 }: {
   library?: FakeSeries[];
   /** The seasons that TheTVDB lists for any series. */
   onTvdb?: number[];
+  /** The episodes of any series. A date is all that is needed. */
+  episodes?: { seasonNumber: number; airDateUtc?: string; hasFile?: boolean }[];
+  /** How an update from TheTVDB ends. */
+  refresh?: string;
   /** Replies to use instead. */
   override?: (request: ReceivedRequest) => StubReply | undefined;
 } = {}) {
@@ -39,7 +45,8 @@ export async function fakeSonarr({
     }
     if (route === "POST /series") {
       const added = toSeries(body, 100);
-      library.push(added);
+      // It is done with adding by the time that somebody asks.
+      library.push({ ...added, addOptions: undefined });
       return { status: 201, json: added };
     }
     if (method === "PUT") {
@@ -47,8 +54,10 @@ export async function fakeSonarr({
       library.splice(library.findIndex((s) => s.id === changed.id), 1, changed);
       return { status: 202, json: changed };
     }
+    if (route === "GET /episode") return { json: episodes };
+    if (route === "GET /command") return { json: [] };
     if (route === "POST /command") {
-      if (JSON.stringify(body).includes("RefreshSeries")) {
+      if (JSON.stringify(body).includes("RefreshSeries") && refresh === "completed") {
         for (const series of library) {
           const missing = listed().filter(
             ({ seasonNumber }) => !series.seasons.some((s) => s.seasonNumber === seasonNumber)
@@ -59,7 +68,7 @@ export async function fakeSonarr({
       }
       return { status: 201, json: { id: 7, status: "queued" } };
     }
-    if (method === "GET" && command.test(url)) return { json: { id: 7, status: "completed" } };
+    if (method === "GET" && command.test(url)) return { json: { id: 7, status: refresh } };
     return { status: 404, json: { message: "NotFound" } };
   };
   const stub = await stubService((request) => override(request) ?? reply(request));

@@ -305,23 +305,34 @@ The "Add" button of the UI adds a series with all of its seasons except the spec
 
 | Request | A series that is new in Sonarr | A series that is there already |
 |---|---|---|
-| `"season": 2` | Added with only season 2 monitored and searched. Its new episodes are monitored as they appear, later seasons are not. | Season 2 is monitored and searched too. |
+| `"season": 2` | Added with season 2 monitored and searched, and the later seasons monitored. | Season 2 is monitored and searched too. |
 | `"allSeasons": true` | Added with every season monitored and searched, and later ones monitored as they appear. | Every season that isn't monitored yet is monitored and searched. |
 | neither | As `allSeasons`. | Refused. |
 
-In a series that is there already, nothing else changes: not its other seasons, tags, quality profile, folder or whether it monitors new seasons. All episodes of the season that is added become monitored. Some cases need more:
+**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
+
+- `"laterSeasons": false` adds only the season itself. That is also the default for the specials.
+- A series that is there already keeps its own setting, Monitor New Seasons, unless you send `"laterSeasons": true`. If it follows later seasons already, but one that has not aired is unmonitored, that stays so, since it may be on purpose. The reply says so, and has `"offerLaterSeasons": true`.
+- If Sonarr is too busy to look at a new series after adding it, the reply also has `"offerLaterSeasons": true`. Send the request again with `"laterSeasons": true` to finish.
+- When Sonarr finds new episodes that aired within the last 14 days in a monitored season, it searches for them by itself. So for a series that is followed, a season that TheTVDB lists late may be downloaded right away.
+- Sonarr's setting has no lower limit: if TheTVDB lists an earlier season for the first time, that is monitored too. Specials never are. Sonarr 3 doesn't have the setting, and always monitors new seasons.
+
+In a series that is there already, nothing else changes: not its other seasons, tags, quality profile or folder. All episodes of the seasons that are added become monitored. As with the search button in Sonarr, a search can also replace files that you already have, if the quality profile allows upgrades.
+
+Some cases need more:
 
 - **Specials** (`"season": 0`) also need `"confirmSpecials": true`, since season 0 holds every special of the series. `allSeasons` leaves them out.
-- **A season that Sonarr doesn't have yet** is refused, and nothing is added. Animetarr first lets Sonarr update a series that is there already, because Sonarr rarely looks for new seasons of a series that has ended. With `"waitForSeason": true`, a new series is added with nothing monitored except the seasons that TheTVDB lists later. A series that is there already must be set to monitor new seasons for this, which you can only change in Sonarr.
+- **A season that Sonarr doesn't have yet** is refused, and nothing is added. With `"waitForSeason": true`, Sonarr monitors it once TheTVDB lists it. Sonarr can't wait for just one season, so this monitors every new one. For a series that is there already, also send `"laterSeasons": true`.
 - **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
+- **Searching again:** a season that is monitored already is not searched, unless you send `"searchAgain": true`.
 
-Sonarr 3 always monitors later seasons, whatever was added.
+Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.
 
-`GET /series/library` lists the seasons of every series in Sonarr, and which of them are monitored.
+`GET /series/library` lists the seasons of every series in Sonarr, which of them are monitored, and whether new ones will be (`monitorNewItems`).
 
 ### Connection status
 
-`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. The UI does not show it yet.
+`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. If TheTVDB rejected your own key, the reason says so, although the built-in key still works. The UI does not show it yet.
 
 ### Wrong and missing matches
 
