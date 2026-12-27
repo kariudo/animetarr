@@ -111,3 +111,41 @@ describe("parseConfig", () => {
     expect(problems[0]).not.toContain("s3cret");
   });
 });
+
+describe("the settings of Radarr", () => {
+  const radarr = {
+    RADARR_API_BASE_URL: "http://radarr.test:7878/api/v3/",
+    RADARR_API_KEY: "key",
+    RADARR_QUALITY_PROFILE_ID: "4",
+    RADARR_BASE_PATH: "/movies/anime",
+  };
+
+  it("are optional, also when they are empty", () => {
+    expect(parseConfig(valid).radarr).toBeUndefined();
+    const empty = Object.fromEntries(Object.keys(radarr).map((name) => [name, '""']));
+    expect(parseConfig({ ...valid, ...empty, RADARR_MINIMUM_AVAILABILITY: "released" }).radarr).toBeUndefined();
+  });
+
+  it("are read like those of Sonarr", () => {
+    expect(parseConfig({ ...valid, ...radarr }).radarr).toEqual({
+      baseUrl: "http://radarr.test:7878/api/v3",
+      apiKey: "key",
+      qualityProfileId: "4",
+      rootFolderPath: "/movies/anime",
+      minimumAvailability: "released",
+    });
+    const early = { ...valid, ...radarr, RADARR_MINIMUM_AVAILABILITY: "inCinemas" };
+    expect(parseConfig(early).radarr?.minimumAvailability).toBe("inCinemas");
+    const other = { ...valid, ...radarr, RADARR_QUALITY_PROFILE_ID: "HD" };
+    expect(parseConfig(other).radarr?.qualityProfileId).toBeUndefined();
+  });
+
+  it("have to be complete and valid", () => {
+    const problems = problemsOf({ ...valid, RADARR_API_KEY: "secret", RADARR_MINIMUM_AVAILABILITY: "soon" }).join(" ");
+    for (const name of ["API_BASE_URL", "QUALITY_PROFILE_ID", "BASE_PATH", "MINIMUM_AVAILABILITY"]) {
+      expect(problems).toContain(`RADARR_${name}`);
+    }
+    expect(problems).toContain("without Radarr");
+    expect(problems).not.toContain("secret");
+  });
+});
