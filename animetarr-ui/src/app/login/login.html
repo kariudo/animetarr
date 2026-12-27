@@ -34,6 +34,9 @@
     <p class="hint" id="sign-in-hint">It is the <code>PASSWORD</code> setting of your server.</p>
     <!-- Always there, so that screen readers announce what appears in it. -->
     <p class="error" id="sign-in-error" role="alert">{{ error() }}</p>
+    @if (needsOwnTab()) {
+      <a class="own-tab" target="_blank" rel="noopener" [href]="destination()">Open Animetarr in its own tab</a>
+    }
 
     <mat-checkbox name="remember" [ngModel]="remember()" (ngModelChange)="remember.set($event)">
       Stay signed in on this device

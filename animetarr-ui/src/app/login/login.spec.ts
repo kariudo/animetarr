@@ -1,6 +1,8 @@
+import { TestBed } from "@angular/core/testing";
 import { describe, expect, it } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
+import { IS_FRAMED } from "../core/framed";
 
 const SESSION = "/auth/session";
 
@@ -64,6 +66,21 @@ describe("signing in", () => {
     app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: false });
     await settle();
     expect(app.query("[role=alert]")?.textContent).toContain("cookie");
+  });
+
+  it("offers a tab when the browser refuses the cookie in a frame", async () => {
+    TestBed.overrideProvider(IS_FRAMED, { useValue: true });
+    const app = await openLogin();
+    expect(app.find("Open Animetarr in its own tab")).toBeUndefined();
+    await app.submit("secret");
+    app.http.expectOne({ url: SESSION, method: "POST" }).flush(null);
+    await settle();
+    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: false });
+    await settle();
+    expect(app.query("[role=alert]")?.textContent).toContain("inside a page of another site");
+    const link = app.find("Open Animetarr in its own tab");
+    expect(link?.getAttribute("href")).toBe("/dashboard/2026/fall");
+    expect(link?.getAttribute("target")).toBe("_blank");
   });
 
   it("needs a password", async () => {

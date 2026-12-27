@@ -8,6 +8,7 @@ import { MatInputModule } from "@angular/material/input";
 import { Router } from "@angular/router";
 
 import { describeError } from "../core/api-error";
+import { IS_FRAMED } from "../core/framed";
 import { Session } from "../core/session";
 import { Wordmark } from "../shell/wordmark";
 
@@ -28,6 +29,7 @@ import { Wordmark } from "../shell/wordmark";
 export class Login {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+  private readonly isFramed = inject(IS_FRAMED);
 
   /** From the URL: where to go afterwards. */
   readonly returnUrl = input<string>();
@@ -37,6 +39,8 @@ export class Login {
   protected readonly isVisible = signal(false);
   protected readonly isBusy = signal(false);
   protected readonly error = signal("");
+  /** The browser keeps no cookie in this frame, but would in a tab. */
+  protected readonly needsOwnTab = signal(false);
   protected readonly notice = computed(() =>
     this.session.hasExpired() && !this.error() ? "Your session has ended. Sign in again." : ""
   );
@@ -56,11 +60,17 @@ export class Login {
     }
     this.isBusy.set(true);
     this.error.set("");
+    this.needsOwnTab.set(false);
     try {
       if (await this.session.signIn(this.password(), this.remember())) {
         await this.router.navigateByUrl(this.destination());
       } else {
-        this.fail("The password is right, but your browser did not keep the sign-in cookie. Allow cookies for this address.");
+        this.needsOwnTab.set(this.isFramed);
+        this.fail(
+          this.isFramed
+            ? "The password is right, but your browser doesn't keep you signed in here, because Animetarr is shown inside a page of another site."
+            : "The password is right, but your browser did not keep the sign-in cookie. Allow cookies for this address."
+        );
       }
     } catch (error) {
       this.fail(describeError(error).message);
@@ -77,7 +87,7 @@ export class Login {
   }
 
   /** Only a path in this app. The router can't leave it, but could fail. */
-  private destination(): string {
+  protected destination(): string {
     const url = this.returnUrl();
     return url !== undefined && /^\/dashboard\//.test(url) ? url : "/";
   }
