@@ -4,7 +4,7 @@
 
 [![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-blu.svg)](https://GitHub.com/Naereen/StrapDown.js/graphs/commit-activity)
 [![TypeScript](https://badgen.net/badge/icon/typescript?icon=typescript&label)](https://typescriptlang.org)
-[![Buymeacoffee](https://badgen.net/badge/icon/buymeacoffee?icon=buymeacoffee&label)](<[https://https://www.buymeacoffee.com/](https://www.buymeacoffee.com/kariudo)>)
+[![Buymeacoffee](https://badgen.net/badge/icon/buymeacoffee?icon=buymeacoffee&label)](https://www.buymeacoffee.com/kariudo)
 
 ---
 
@@ -42,6 +42,7 @@ You can also just make a copy of the `docker-compose.template.yml` as `docker-co
 
 - The container now runs as the `node` user (uid 1000) instead of root. If you mount a settings file at `/app/.env`, that user must be able to read it. Otherwise, set `user:` in your compose file (or `--user` with `docker run`) to a user that can.
 - If you override the container's command with `node .`, remove the override. The server is now at `dist/app.js`, and the image starts it by default.
+- Settings are checked at startup. If one is missing or invalid, the server names it and stops. The variable names and the way a `.env` file is read have not changed.
 
 ## Usage (Development/shell)
 

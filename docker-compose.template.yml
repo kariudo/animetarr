@@ -7,9 +7,10 @@ services:
             - '3000:3000/tcp'
         environment:
             - API_PORT=3000
-            - TVDB_API_KEY=YOURTVDBIDKEY
             - SONARR_API_BASE_URL=https://sonarr.home.host.local/api/v3
             - SONARR_API_KEY=YOURSONARRAPIKEY
             - SONARR_QUALITY_PROFILE_ID=3
             - SONARR_BASE_PATH=/downloads/anime/
             - PASSWORD=aLittleS3curity
+            # Optional: your own TheTVDB key. Animetarr has a built-in one.
+            # - TVDB_API_KEY=YOURTVDBKEY

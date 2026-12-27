@@ -44,7 +44,6 @@ jobs:
           cat > "$RUNNER_TEMP/test.env" <<'EOF'
           API_PORT=3000
           PASSWORD=dummy
-          TVDB_API_KEY=dummy
           SONARR_API_KEY=dummy
           SONARR_API_BASE_URL=http://sonarr.invalid/api/v3
           SONARR_QUALITY_PROFILE_ID=3
