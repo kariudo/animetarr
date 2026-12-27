@@ -180,6 +180,48 @@ describe("requests", () => {
   });
 });
 
+describe("the support prompt", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  it("is due only after a title was added, and is given out once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const lookup = { title: "Frieren" };
+    let refuse = true;
+    const { post } = await start({
+      sonarr: ({ method }) =>
+        method === "GET"
+          ? { json: [lookup] }
+          : refuse
+            ? { status: 400, json: { message: "No." } }
+            : { status: 201, json: { tvdbId: 5 } },
+    });
+    const visit = async () => {
+      const { body } = await post("/support/visits", { day: new Date().toISOString().slice(0, 10) });
+      return body;
+    };
+    for (let day = 0; day < 6; day++) {
+      expect(await visit()).toEqual({ show: false });
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    }
+    expect((await post("/series", { tvdbId: 5 })).status).toBe(422);
+    expect(await visit()).toEqual({ show: false });
+    refuse = false;
+    expect((await post("/series", { tvdbId: 5 })).status).toBe(200);
+    await vi.waitFor(async () => expect(await visit()).toEqual({ show: true }));
+    expect((await post("/support/prompt", {})).body).toEqual({ show: true });
+    expect((await post("/support/prompt", {})).body).toEqual({ show: false });
+    expect(await visit()).toEqual({ show: false });
+  });
+
+  it("needs a sign-in and a date", async () => {
+    const { request, post } = await start();
+    const init = { method: "POST", headers: { authorization: "" }, body: `{"day":"${today}"}` };
+    expect((await request("/support/visits", init)).status).toBe(401);
+    expect((await post("/support/visits", { day: "today" })).status).toBe(400);
+  });
+});
+
 describe("GET /schedule", () => {
   it.each(["/abc/fall", "/1900/fall", "/9999/fall", "/2024.5/fall", "/2024/autumn", "/0x7E8/fall"])(
     "answers 400 for %s",

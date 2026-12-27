@@ -28,3 +28,14 @@ export interface SignInRequest {
 export interface AddSeriesRequest {
   tvdbId: number;
 }
+
+/** POST /support/visits, sent once a season is shown. */
+export interface SupportVisitRequest {
+  /** Today's date where the user is, such as "2026-12-27". */
+  day: string;
+}
+
+/** Whether to ask for support. */
+export interface SupportPromptAnswer {
+  show: boolean;
+}

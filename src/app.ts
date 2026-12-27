@@ -4,15 +4,18 @@ import {
   auth,
   errorHandler,
   notFound,
+  recordAdded,
   root,
   schedule,
   seasons,
   securityHeaders,
   series,
+  support,
   version,
 } from "./controllers";
 import { type Auth, refuseOtherSites } from "./services/auth";
 import type { ScheduleServices } from "./services/schedule";
+import { SupportPrompt } from "./services/support";
 
 export interface AppOptions extends ScheduleServices {
   auth: Auth;
@@ -23,6 +26,7 @@ export interface AppOptions extends ScheduleServices {
 export function createApp({ auth: access, uiPath, ...services }: AppOptions): Express {
   const app = express();
   const authorized = access.required;
+  const prompt = new SupportPrompt(services.kv);
 
   app.disable("x-powered-by");
   app.use(securityHeaders);
@@ -35,9 +39,10 @@ export function createApp({ auth: access, uiPath, ...services }: AppOptions): Ex
   app.use("/", root(uiPath));
   app.use("/auth", auth(access));
   app.use("/version", version);
-  app.use("/series", authorized, series(services.sonarr));
+  app.use("/series", authorized, recordAdded(prompt), series(services.sonarr));
   app.use("/seasons", authorized, seasons(services));
   app.use("/schedule", authorized, schedule(services));
+  app.use("/support", authorized, support(prompt));
 
   app.use(notFound);
   app.use(errorHandler);
