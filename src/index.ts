@@ -70,10 +70,10 @@ const storage = readStorage(config);
 const kv = new KeyValueStore(storage.db);
 const idMap = new IdMap(kv);
 const sonarr = new Sonarr(config.sonarr);
-const tvdbCalls = new RecentCalls("TheTVDB", "TVDB_API_KEY");
+const tvdbCalls = new RecentCalls("TheTVDB", "TVDB_API_KEY", () => tvdb.keyWarning);
 const anilistCalls = new RecentCalls("AniList");
 const anilist = new AniList({ onResult: anilistCalls.record });
-const tvdb = new TVDB(config.tvdb, { onResult: tvdbCalls.record });
+const tvdb: TVDB = new TVDB(config.tvdb, { onResult: tvdbCalls.record });
 const overrides = new MatchOverrides(storage.db);
 const matcher = new Matcher(
   { tvdb, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },

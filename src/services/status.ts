@@ -16,10 +16,14 @@ const RECENT_MS = 60 * 60 * 1000;
 export class RecentCalls {
   private last?: { at: number; error?: UpstreamError };
 
-  /** @param keySetting The setting with the key of the service, if it needs one. */
+  /**
+   * @param keySetting The setting with the key of the service, if it needs one.
+   * @param findWarning Returns what is wrong although the service works.
+   */
   constructor(
     private readonly service: string,
-    private readonly keySetting?: string
+    private readonly keySetting?: string,
+    private readonly findWarning?: () => string | undefined
   ) {}
 
   readonly record = (error?: UpstreamError): void => {
@@ -37,7 +41,7 @@ export class RecentCalls {
     }
     // Not having something is an ordinary answer.
     if (!error || error.upstreamStatus === 404) {
-      return { state: "connected", reason: null, lastChecked };
+      return { state: "connected", reason: this.findWarning?.() ?? null, lastChecked };
     }
     if (error.upstreamStatus === 401 && this.keySetting) {
       const reason = `${this.service} rejected the API key. Check ${this.keySetting}.`;
