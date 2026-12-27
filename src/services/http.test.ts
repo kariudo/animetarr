@@ -1,4 +1,4 @@
-import type { RequestListener } from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
@@ -63,6 +63,17 @@ describe("sendRequest", () => {
     const stub = await stubService(() => redirect(301, location));
     await expect(send(stub.baseUrl)).resolves.toMatchObject({ status: 301 });
     expect(other.requests).toHaveLength(0);
+  });
+
+  it("fails at once on a 101 reply that it did not ask for", async () => {
+    const server = createServer().on("connection", (socket) => {
+      socket.once("data", () => {
+        socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n");
+      });
+    });
+    // A timeout would hide that the promise never settles.
+    const { signal } = new AbortController();
+    await expect(send(await listen(server), { signal })).rejects.toThrow("without a reply");
   });
 
   it("gives up on endless redirects", async () => {

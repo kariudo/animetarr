@@ -1,6 +1,9 @@
+import { isIPv6 } from "node:net";
+
 import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
 import {
+  aspNetFailureSchema,
   type SonarrFailure,
   sonarrFailureSchema,
   sonarrLookupSchema,
@@ -142,20 +145,41 @@ export class Sonarr {
 
   /** Sonarr's own words, if they are short and plain, without addresses or the key. */
   private presentable(message: string): string | undefined {
+    // Far too long to show, so not worth searching.
+    if (message.length > 1000) return undefined;
     const text = message
       .trim()
       .replaceAll(this.config.apiKey, "[API key]")
-      .replace(/\w+:\/\/\S+/g, "[address]");
+      .replace(/\w+:\/\/\S+/g, "[address]")
+      .replace(BARE_ADDRESS, "[address]")
+      .replace(/[\da-f:.]*:[\da-f:.]*[\da-f]/gi, (word) => (isIPv6(word) ? "[address]" : word));
     return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
   }
 }
+
+/**
+ * An address without a scheme: an IPv6 address in brackets, or an IPv4 address,
+ * each with or without a port, or a host name with a port. A time such as 12:30
+ * is not one, so a host name must contain a letter.
+ */
+const BARE_ADDRESS =
+  /(?:\[[\da-f:.]*:[\da-f:.]*\](?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}\b(?::\d+)?|\b(?=[\d.-]*[a-z])[\w.-]+:\d{2,5}\b)(?:\/\S*)?/gi;
 
 function alreadyAdded(): HttpError {
   return new HttpError(409, "This series is already in Sonarr.");
 }
 
-/** Sonarr sends a list of validation errors, or an object with one message. */
+/**
+ * Sonarr sends a list of validation errors, or an object with one message.
+ * ASP.NET, which it runs on, has a format of its own.
+ */
 function failuresIn(body: unknown): SonarrFailure[] {
+  const { data: aspNet } = aspNetFailureSchema.safeParse(body);
+  if (aspNet?.errors || aspNet?.title) {
+    const reasons = Object.values(aspNet.errors ?? {}).flat();
+    if (reasons.length === 0 && aspNet.title) reasons.push(aspNet.title);
+    return reasons.map((errorMessage) => ({ errorMessage, errorCode: undefined }));
+  }
   const items: unknown[] = Array.isArray(body) ? body : [body];
   return items.flatMap((item) => {
     const result = sonarrFailureSchema.safeParse(item);
