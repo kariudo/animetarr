@@ -12,6 +12,7 @@ import { registerIcons } from "../app/core/icons";
 import "../app/login/login";
 import "../app/season/match-dialog";
 import "../app/season/season-page";
+import "../app/settings/settings-page";
 import "../app/shell/about";
 import "../app/shell/connections-dialog";
 

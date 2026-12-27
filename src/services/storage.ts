@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import type { Config } from "../config";
 import { errorCode } from "../errors";
+import type { DataLifetime } from "../models/api";
 import { type Database, openDatabase, StorageError } from "./db";
 
 export const FILE_NAME = "animetarr.db";
@@ -22,6 +23,7 @@ export interface Storage {
   db: Database;
   /** The database file, or undefined if the data is only kept in memory. */
   file?: string;
+  lifetime: DataLifetime;
 }
 
 /**
@@ -51,16 +53,17 @@ export function openStorage(config: Config["data"], mounts = readMounts()): Stor
       `WARNING: ${error.message}\n` +
         "Until then, saved data is only kept in memory and is LOST whenever the server stops."
     );
-    return { db: openDatabase(":memory:") };
+    return { db: openDatabase(":memory:"), lifetime: "process" };
   }
 
-  if (mount && (!isMounted || mount.isTemporary)) {
+  const endsWithContainer = mount !== undefined && (!isMounted || mount.isTemporary);
+  if (endsWithContainer) {
     console.warn(
       `WARNING: ${dir} is not on a volume, so saved data is LOST when this container is recreated, for example by an update. ` +
         `To keep it, mount a volume at ${dir}. See "Keeping your data" in the README.`
     );
   }
-  return { db, file };
+  return { db, file, lifetime: endsWithContainer ? "container" : "lasting" };
 }
 
 function prepareDirectory(dir: string, file: string, inImage: boolean): void {

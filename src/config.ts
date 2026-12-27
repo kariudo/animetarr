@@ -84,6 +84,14 @@ const settings = z.object({
       error: "must be a list of addresses such as https://ha.home.example.com, without a path",
     })
     .transform((origins) => origins.filter((origin) => origin !== undefined)),
+  PUBLIC_URL: z
+    .string()
+    .default("")
+    .transform(unquote)
+    .refine((value) => value === "" || parseOrigin(value) !== undefined, {
+      error: "must be an address such as https://animetarr.home.example.com, without a path",
+    })
+    .transform(parseOrigin),
 });
 
 /** From which stage on Radarr looks for a movie, with its own names for them. */
@@ -140,6 +148,8 @@ export interface Config {
   trustedProxies: ProxySetting[];
   /** Origins that may show the UI in a frame. */
   frameAncestors: string[];
+  /** The origin at which browsers open the UI, which passkeys need to know. */
+  publicUrl?: string;
   sonarr: ArrConfig;
   /** Undefined if it isn't set up, which is fine: movies can't be added then. */
   radarr?: RadarrConfig;
@@ -184,6 +194,7 @@ export function parseConfig(env: Env): Config {
     password: values.PASSWORD,
     trustedProxies: values.TRUSTED_PROXIES,
     frameAncestors: values.FRAME_ANCESTORS,
+    publicUrl: values.PUBLIC_URL,
     sonarr: {
       baseUrl: values.SONARR_API_BASE_URL,
       apiKey: values.SONARR_API_KEY,

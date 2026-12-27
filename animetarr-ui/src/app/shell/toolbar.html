@@ -35,6 +35,7 @@
   <button mat-menu-item type="button" [matMenuTriggerFor]="themeMenu">
     <mat-icon [svgIcon]="'theme-' + theme.choice()" />Theme
   </button>
+  <a mat-menu-item routerLink="/settings"><mat-icon svgIcon="settings" />Settings</a>
   <button mat-menu-item type="button" (click)="openAbout()">
     <mat-icon svgIcon="info" />About Animetarr
   </button>

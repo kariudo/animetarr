@@ -26,6 +26,12 @@ const routes: Routes = [
     canActivate: [needsValidSeason, needsSignIn],
     loadComponent: () => part(() => import("./season/season-page")).then((m) => m.SeasonPage),
   },
+  {
+    path: "settings",
+    title: "Settings · Animetarr",
+    canActivate: [needsSignIn],
+    loadComponent: () => part(() => import("./settings/settings-page")).then((m) => m.SettingsPage),
+  },
   { path: "**", redirectTo: () => seasonPath(currentSeason()).join("/") },
 ];
 

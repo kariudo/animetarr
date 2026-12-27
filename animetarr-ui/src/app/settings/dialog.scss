@@ -1,0 +1,24 @@
+// Shared by the dialogs of the settings page.
+// Names can be long.
+[mat-dialog-title],
+form,
+mat-dialog-content {
+  overflow-wrap: anywhere;
+}
+
+mat-dialog-content > * {
+  margin: 0 0 16px;
+}
+
+mat-form-field {
+  display: block;
+}
+
+.error {
+  color: var(--mat-sys-error);
+  font-weight: 500;
+
+  &:empty {
+    display: none;
+  }
+}

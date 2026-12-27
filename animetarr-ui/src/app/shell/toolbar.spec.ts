@@ -31,6 +31,13 @@ describe("the toolbar", () => {
     expect(localStorage.getItem("theme")).toBe("dark");
   });
 
+  it("leads to the settings", async () => {
+    const app = await openMenu();
+    await app.click("Settings");
+    app.http.expectOne("/passkeys");
+    expect(app.query("h1")?.textContent).toBe("Settings");
+  });
+
   it("shows the version and the sources of the data", async () => {
     const app = await openMenu();
     await app.click("About Animetarr");

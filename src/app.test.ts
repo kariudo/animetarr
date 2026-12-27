@@ -153,7 +153,7 @@ async function start(
 describe("requests", () => {
   it("serves the UI, the version and JSON for unknown paths", async () => {
     const { request } = await start();
-    for (const path of ["/dashboard", "/dashboard/2026/fall", "/login"]) {
+    for (const path of ["/dashboard", "/dashboard/2026/fall", "/login", "/settings"]) {
       expect(await request(path)).toEqual({ status: 200, body: "<app-root>" });
     }
     expect((await request("/version")).status).toBe(200);
@@ -171,6 +171,8 @@ describe("requests", () => {
     "PUT /matches/1",
     "DELETE /matches/1",
     "GET /status",
+    "GET /passkeys",
+    "POST /passkeys/options",
     "POST /support/visits",
     "POST /support/prompt",
   ])("needs a session or the password for %s", async (route) => {

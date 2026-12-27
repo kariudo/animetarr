@@ -2,10 +2,12 @@ import express from "express";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { auth as authRoutes, errorHandler } from "../controllers";
+import { openBrowser } from "../testing/browser";
 import { listen } from "../testing/stubServer";
-import { Auth, refuseOtherSites, UI_HEADER, UI_NAME } from "./auth";
+import { Auth, refuseOtherSites, UI_HEADER } from "./auth";
 import { ClientAddresses, type ProxySetting } from "./clientAddress";
 import { type Database, openDatabase } from "./db";
+import { Passkeys } from "./passkeys";
 import { Sessions } from "./sessions";
 
 const PASSWORD = "correct horse";
@@ -32,7 +34,12 @@ async function start({ db = openDatabase(":memory:"), password = PASSWORD, proxi
   onTestFinished(() => {
     if (db.isOpen) db.close();
   });
-  const auth = new Auth(password, new Sessions(db, password), new ClientAddresses(proxies));
+  const auth = new Auth(
+    password,
+    new Sessions(db, password),
+    new ClientAddresses(proxies),
+    new Passkeys(db, password)
+  );
   const app = express();
   app.use(refuseOtherSites, express.json());
   app.use("/auth", authRoutes(auth));
@@ -40,31 +47,7 @@ async function start({ db = openDatabase(":memory:"), password = PASSWORD, proxi
   app.use(errorHandler);
   const baseUrl = await listen(app);
 
-  const jar = new Map<string, string>();
-  const send = async (
-    method: string,
-    path: string,
-    headers: Record<string, string> = {},
-    body?: unknown
-  ) => {
-    const response = await fetch(baseUrl + path, {
-      method,
-      headers: {
-        [UI_HEADER]: UI_NAME,
-        "content-type": "application/json",
-        cookie: [...jar].map(([name, value]) => `${name}=${value}`).join("; "),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const cookies = response.headers.getSetCookie();
-    for (const cookie of cookies) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? [];
-      if (value) jar.set(name, value);
-      else jar.delete(name);
-    }
-    return { status: response.status, headers: response.headers, cookies, text: await response.text() };
-  };
+  const { jar, send } = openBrowser(baseUrl);
   const signIn = (
     { password: given = PASSWORD, remember = false } = {},
     headers: Record<string, string> = {}

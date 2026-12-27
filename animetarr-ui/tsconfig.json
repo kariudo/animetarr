@@ -15,7 +15,9 @@
       // The types of the API, which belong to the server. Its schemas use Zod,
       // of which only the types are needed here.
       "@api": ["../src/models/api.ts"],
-      "zod": ["./node_modules/zod"]
+      "zod": ["./node_modules/zod"],
+      // Has the same types of what is sent between the two.
+      "@simplewebauthn/server": ["./node_modules/@simplewebauthn/browser"]
     }
   },
   "angularCompilerOptions": {

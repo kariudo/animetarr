@@ -1,9 +1,10 @@
 // Who is signed in. A browser gets a random token in a cookie; only a hash of
 // it is stored, so the database, or a backup of it, can't be used to sign in.
 import { createHmac, randomBytes } from "node:crypto";
-import type { CookieOptions, Request, Response } from "express";
+import type { Request, Response } from "express";
 import { z } from "zod";
 
+import { clearCookie, readCookies, renewCookie, setCookie } from "./cookies";
 import { type Database, explain } from "./db";
 
 const MINUTE_MS = 60_000;
@@ -21,20 +22,21 @@ const LIFETIMES = {
 /** Not every request has to write to the database. */
 const RENEW_AFTER_MS = 10 * MINUTE_MS;
 
-/**
- * Over HTTPS the name has the prefix __Host-, for which browsers insist that
- * the cookie is Secure and was set by this very host.
- */
-const SECURE_COOKIE = "__Host-animetarr";
-/** Over plain HTTP, where browsers refuse Secure cookies. */
-const PLAIN_COOKIE = "animetarr";
+const COOKIE = "animetarr";
 
 const row = z.object({
   created_at: z.int(),
   used_at: z.int(),
   expires_at: z.int(),
   remembered: z.literal([0, 1]),
+  passkey_id: z.string().nullable(),
 });
+
+interface NewSession {
+  remember: boolean;
+  /** The passkey that was used. Removing it ends the session. */
+  passkeyId?: string;
+}
 
 export class Sessions {
   /**
@@ -50,7 +52,7 @@ export class Sessions {
    * Sign this browser in. Every way of signing in ends here, once it has checked
    * who it is.
    */
-  start(req: Request, res: Response, { remember }: { remember: boolean }): void {
+  start(req: Request, res: Response, { remember, passkeyId }: NewSession): void {
     this.end(req, res);
     const token = randomBytes(32).toString("base64url");
     const now = Date.now();
@@ -59,24 +61,21 @@ export class Sessions {
       this.db.prepare("DELETE FROM session WHERE expires_at <= ?").run(now);
       this.db
         .prepare(
-          `INSERT INTO session (token_hash, created_at, used_at, expires_at, remembered)
-           VALUES (?, ?, ?, ?, ?)`
+          `INSERT INTO session (token_hash, created_at, used_at, expires_at, remembered, passkey_id)
+           VALUES (?, ?, ?, ?, ?, ?)`
         )
-        .run(this.hash(token), now, now, now + idleMs, remember ? 1 : 0);
+        .run(this.hash(token), now, now, now + idleMs, remember ? 1 : 0, passkeyId ?? null);
     });
-    setCookie(res, isHttps(req) ? SECURE_COOKIE : PLAIN_COOKIE, token, remember ? idleMs : undefined);
+    setCookie(req, res, COOKIE, token, remember ? idleMs : undefined);
   }
 
   /** Whether the request belongs to a session, which then lasts longer. */
   resume(req: Request, res: Response): boolean {
-    return tokensIn(req).some(({ name, token }) => {
+    return readCookies(req, COOKIE).some(({ fullName, value: token }) => {
       const hash = this.hash(token);
-      const found = access(() =>
-        this.db.prepare("SELECT * FROM session WHERE token_hash = ?").get(hash)
-      );
-      const { data: session } = row.safeParse(found);
+      const session = this.find(hash);
+      if (!session) return false;
       const now = Date.now();
-      if (!session || session.expires_at <= now) return false;
       if (now - session.used_at >= RENEW_AFTER_MS) {
         const { idleMs, totalMs } = session.remembered ? LIFETIMES.remembered : LIFETIMES.brief;
         const expiresAt = Math.min(now + idleMs, session.created_at + totalMs);
@@ -86,7 +85,7 @@ export class Sessions {
               .prepare("UPDATE session SET used_at = ?, expires_at = ? WHERE token_hash = ?")
               .run(now, expiresAt, hash)
           );
-          if (session.remembered) setCookie(res, name, token, expiresAt - now);
+          if (session.remembered) renewCookie(res, fullName, token, expiresAt - now);
         } catch (error) {
           // E.g. a full disk. The session is still valid for a while.
           console.warn("Unable to extend a session.", error instanceof Error ? error.message : "");
@@ -96,52 +95,38 @@ export class Sessions {
     });
   }
 
+  /** The session that a request belongs to, by the hash of its token. */
+  current(req: Request): { id: string; passkeyId: string | null } | undefined {
+    for (const { value } of readCookies(req, COOKIE)) {
+      const id = this.hash(value);
+      const session = this.find(id);
+      if (session) return { id, passkeyId: session.passkey_id };
+    }
+    return undefined;
+  }
+
   /** Sign this browser out. */
   end(req: Request, res: Response): void {
-    for (const { name, token } of tokensIn(req)) {
+    for (const { fullName, value } of readCookies(req, COOKIE)) {
       access(() =>
-        this.db.prepare("DELETE FROM session WHERE token_hash = ?").run(this.hash(token))
+        this.db.prepare("DELETE FROM session WHERE token_hash = ?").run(this.hash(value))
       );
-      res.clearCookie(name, cookieOptions(name));
+      clearCookie(res, fullName);
     }
+  }
+
+  private find(hash: string): z.infer<typeof row> | undefined {
+    const found = access(() =>
+      this.db.prepare("SELECT * FROM session WHERE token_hash = ?").get(hash)
+    );
+    const { data: session } = row.safeParse(found);
+    return session && session.expires_at > Date.now() ? session : undefined;
   }
 
   /** A fast hash is enough, because nobody can guess 32 random bytes. */
   private hash(token: string): string {
     return createHmac("sha256", this.password).update(token).digest("base64url");
   }
-}
-
-/**
- * Whether the browser uses HTTPS, perhaps to a proxy that forwards plain HTTP.
- *
- * This needs no trusted proxy: whoever lies only gets a cookie that their own
- * browser refuses, or one without Secure.
- */
-function isHttps(req: Request): boolean {
-  // What the browser itself says, which it does for every POST.
-  const { origin } = req.headers;
-  if (origin !== undefined && /^https?:/.test(origin)) return origin.startsWith("https:");
-  return req.get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase() === "https";
-}
-
-function cookieOptions(name: string): CookieOptions {
-  // Strict also withholds it when a link on another site is followed, which is
-  // no problem: that only loads the UI, whose own requests do send it.
-  return { httpOnly: true, sameSite: "strict", path: "/", secure: name === SECURE_COOKIE };
-}
-
-function setCookie(res: Response, name: string, token: string, maxAge?: number): void {
-  res.cookie(name, token, { ...cookieOptions(name), maxAge });
-}
-
-/** The tokens that a request brings, which may be out of date or made up. */
-function tokensIn(req: Request): { name: string; token: string }[] {
-  const cookies = (req.headers.cookie ?? "").split(";").map((cookie) => cookie.trim());
-  return [SECURE_COOKIE, PLAIN_COOKIE].flatMap((name) => {
-    const cookie = cookies.find((text) => text.startsWith(`${name}=`));
-    return cookie ? [{ name, token: cookie.slice(name.length + 1) }] : [];
-  });
 }
 
 /** @throws StorageError with a clear message if the database fails. */
