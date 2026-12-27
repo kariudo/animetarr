@@ -13,6 +13,7 @@ import { IdMap } from "../services/idMap";
 import { Matcher } from "../services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "../services/repositories";
 import { Sonarr } from "../services/sonarr";
+import { RecentCalls, StatusService } from "../services/status";
 import { TVDB } from "../services/tvdb";
 import { anilistPage, anilistShow } from "../testing/anilistShow";
 import {
@@ -188,6 +189,11 @@ async function start(
       anilist: aniList,
       matcher,
       sonarr: sonarrClient,
+      status: new StatusService({
+        sonarr: sonarrClient,
+        tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"),
+        anilist: new RecentCalls("AniList"),
+      }),
       corrections: new Corrections({
         anilist: aniList,
         tvdb: tvdbClient,

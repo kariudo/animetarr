@@ -1,14 +1,26 @@
 import type { z } from "zod";
 
+export interface HttpErrorOptions extends ErrorOptions {
+  /** Tells apart, for the UI, errors that have the same status. */
+  code?: string;
+  /** Sent along with the message, so only what the user may see. */
+  details?: Record<string, unknown>;
+}
+
 /** An error whose message is safe to show to the user, with its HTTP status. */
 export class HttpError extends Error {
+  readonly code?: string;
+  readonly details?: Record<string, unknown>;
+
   constructor(
     readonly status: number,
     message: string,
-    options?: ErrorOptions
+    { code, details, ...options }: HttpErrorOptions = {}
   ) {
     super(message, options);
     this.name = "HttpError";
+    this.code = code;
+    this.details = details;
   }
 }
 

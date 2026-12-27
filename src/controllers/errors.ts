@@ -8,7 +8,8 @@ export const notFound: RequestHandler = () => {
 };
 
 /**
- * Answers every failed request with `{ "message": … }`.
+ * Answers every failed request with `{ "message": … }`, and for some errors a
+ * `code` and details that the UI can act on.
  *
  * Only messages written for the user are sent or logged. Those of other errors
  * can hold part of the request, e.g. a password in JSON that can't be parsed.
@@ -18,7 +19,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
   // Work that was stopped because the client has gone.
   if (res.destroyed && error instanceof Error && error.name === "AbortError") return;
 
-  const { status, message } = toResponse(error);
+  const { status, ...body } = toResponse(error);
   if (status >= 500) {
     const detail = error instanceof HttpError ? error.message : describeUnexpected(error);
     console.error(`${req.method} ${printable(req.baseUrl + req.path)} failed (${status}): ${detail}`);
@@ -29,11 +30,14 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
     next(error);
     return;
   }
-  res.status(status).json({ message });
+  res.status(status).json(body);
 };
 
-function toResponse(error: unknown): { status: number; message: string } {
-  if (error instanceof HttpError) return { status: error.status, message: error.message };
+function toResponse(error: unknown): { status: number; message: string; code?: string } {
+  if (error instanceof HttpError) {
+    const { status, message, code, details } = error;
+    return { ...details, status, message, code };
+  }
   // Errors from Express itself, such as a malformed or oversized body.
   if (error instanceof Error && "status" in error) {
     const { status } = error;

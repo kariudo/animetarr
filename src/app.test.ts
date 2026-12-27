@@ -11,6 +11,7 @@ import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sonarr } from "./services/sonarr";
+import { RecentCalls, StatusService } from "./services/status";
 import { TVDB } from "./services/tvdb";
 import { anilistPage, anilistShow } from "./testing/anilistShow";
 import {
@@ -95,25 +96,16 @@ async function start(
   const db = openDatabase(":memory:");
   onTestFinished(() => db.close());
   const kv = new KeyValueStore(db);
-  const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl });
-  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl });
+  const calls = { tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"), anilist: new RecentCalls("AniList") };
+  const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record });
+  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record });
   const overrides = new MatchOverrides(db);
   const matcher = new Matcher(
-    {
-      tvdb: tvdbClient,
-      idMap: new IdMap(kv),
-      overrides,
-      cache: new MatchCache(db, "test"),
-    },
+    { tvdb: tvdbClient, idMap: new IdMap(kv), overrides, cache: new MatchCache(db, "test") },
     85
   );
-  const sonarrClient = new Sonarr(
-    {
-      baseUrl: sonarr.baseUrl,
-      apiKey: "sonarr-key",
-      rootFolderPath: "/anime/",
-      ...sonarrSettings,
-    },
+  const sonarrService = new Sonarr(
+    { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick
   );
   const baseUrl = await listen(
@@ -123,16 +115,17 @@ async function start(
       kv,
       anilist: aniList,
       matcher,
-      sonarr: sonarrClient,
+      sonarr: sonarrService,
       corrections: new Corrections({
         anilist: aniList,
         tvdb: tvdbClient,
         matcher,
         overrides,
-        sonarr: sonarrClient,
+        sonarr: sonarrService,
         kv,
         libraryWaitMs: 100,
       }),
+      status: new StatusService({ sonarr: sonarrService, ...calls }),
     })
   );
   const request = async (path: string, init: RequestInit = {}) => {
@@ -527,5 +520,34 @@ describe("Sonarr", () => {
     const { post, sonarr } = await start({ sonarr: adding(reply) });
     expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message } });
     expect(sonarr.requests).toHaveLength(2);
+  });
+});
+
+describe("GET /status", () => {
+  it("needs the password", async () => {
+    const { request, sonarr } = await start();
+    expect((await request("/status", { headers: { authorization: "" } })).status).toBe(401);
+    expect((await request("/status?refresh=maybe")).status).toBe(400);
+    expect(sonarr.requests).toHaveLength(0);
+  });
+
+  it("reports every service, without asking TheTVDB or AniList anything", async () => {
+    const { request, tvdb, anilist } = await start({
+      anilist: airing("Frieren"),
+      tvdb: () => ({ status: 401, json: {} }),
+      sonarr: () => ({ status: 401, text: "" }),
+    });
+    await request("/seasons/2023/fall");
+    const asked = tvdb.requests.length + anilist.requests.length;
+    expect(await request("/status?refresh=true")).toMatchObject({
+      status: 200,
+      body: {
+        sonarr: { state: "wrong-api-key" },
+        radarr: { state: "not-configured", lastChecked: null },
+        tvdb: { state: "wrong-api-key", reason: "TheTVDB rejected the API key. Check TVDB_API_KEY." },
+        anilist: { state: "connected", reason: null },
+      },
+    });
+    expect(tvdb.requests.length + anilist.requests.length).toBe(asked);
   });
 });
