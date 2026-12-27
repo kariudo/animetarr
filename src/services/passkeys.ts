@@ -139,7 +139,14 @@ export class Passkeys {
         "password-changed"
       );
     }
-    const { newCounter } = result.authenticationInfo;
+    const { newCounter, credentialDeviceType } = result.authenticationInfo;
+    // Whether a passkey can be synced never changes, says the specification.
+    if ((credentialDeviceType === "multiDevice") !== passkey.isSynced) {
+      throw new PasskeyError(
+        "it can be synced now and could not before, or the other way round",
+        "This passkey was refused, because it has changed since it was added. Sign in with the password, remove it in the settings and add it again."
+      );
+    }
     if (isCopy(passkey, newCounter)) {
       throw new PasskeyError(
         "its counter went back, so there may be a copy of its key",

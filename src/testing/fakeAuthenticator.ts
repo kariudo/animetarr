@@ -16,6 +16,7 @@ export interface Flaws {
   origin?: string;
   rpId?: string;
   isVerified?: boolean;
+  isSynced?: boolean;
   counter?: number;
   userHandle?: string;
   /** The page around the frame that asked. */
@@ -98,7 +99,7 @@ export class FakeAuthenticator {
 
   private authData(rpId: string, extraFlags: number, flaws: Flaws): Buffer {
     const verified = (flaws.isVerified ?? true) ? 0x04 : 0;
-    const flags = 0x01 | verified | (this.isSynced ? 0x18 : 0) | extraFlags;
+    const flags = 0x01 | verified | ((flaws.isSynced ?? this.isSynced) ? 0x18 : 0) | extraFlags;
     const counter = Buffer.alloc(4);
     counter.writeUInt32BE(flaws.counter ?? (this.isSynced ? 0 : ++this.counter));
     return Buffer.concat([sha256(flaws.rpId ?? rpId), Buffer.from([flags]), counter]);

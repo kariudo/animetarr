@@ -156,6 +156,14 @@ describe("signing in with a passkey", () => {
     expect((await post("/auth/passkey", { response: forged })).status).toBe(401);
   });
 
+  it.each([true, false])("refuses one whose kind has changed since it was added (synced: %s)", async (isSynced) => {
+    const { usePasskey, device } = await startWithPasskey({}, isSynced);
+    const { status, text } = await usePasskey(device, { isSynced: !isSynced });
+    expect(status).toBe(401);
+    expect(text).toContain("has changed since it was added");
+    expect((await usePasskey(device)).status).toBe(204);
+  });
+
   it("refuses an answer that isn't one", async () => {
     const { post } = await startWithPasskey();
     expect((await post("/auth/passkey", { response: { id: "a" } })).status).toBe(400);
