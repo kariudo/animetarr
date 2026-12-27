@@ -6,6 +6,7 @@ import {
   tvdbSearchSchema,
   tvdbSeriesReplySchema,
   tvdbSeriesSchema,
+  tvdbSlugReplySchema,
 } from "../models";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -73,6 +74,21 @@ export class TVDB {
       throw error;
     }
     return this.client.parse(tvdbSeriesReplySchema, reply).data;
+  }
+
+  /**
+   * @param slug The name in the address of a series' page.
+   * @returns Its id, or undefined if there is no such series.
+   */
+  async getSeriesIdBySlug(slug: string, signal?: AbortSignal): Promise<number | undefined> {
+    let reply: unknown;
+    try {
+      reply = await this.authorizedGet(`/series/slug/${encodeURIComponent(slug)}`, signal);
+    } catch (error) {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
+      throw error;
+    }
+    return this.client.parse(tvdbSlugReplySchema, reply).data.id;
   }
 
   /** Send a GET request, logging in again once if the login has expired. */
