@@ -37,6 +37,11 @@ $ docker run --name animetarr\
 
 You can also just make a copy of the `docker-compose.template.yml` as `docker-compose.yml` to your desired location, then after updating the file with your API keys etc. you can start the container with `docker compose up`.
 
+### Upgrading from 2.1.1 or earlier
+
+- The container now runs as the `node` user (uid 1000) instead of root. If you mount a settings file at `/app/.env`, that user must be able to read it. Otherwise, set `user:` in your compose file (or `--user` with `docker run`) to a user that can.
+- If you override the container's command with `node .`, remove the override. The server is now at `dist/app.js`, and the image starts it by default.
+
 ## Usage (Development/shell)
 
 There are two components: the Server (nodejs server) and the UI (Angular web client). To run the development assets and/or debug:
@@ -90,10 +95,14 @@ These, the server build and a Docker build also run in CI for every pull request
 
 ```shell
 $ git push --follow-tags
-$ docker build -t kariudo/animetarr:latest -t kariudo/animetarr:<version> .
-$ docker push kariudo/animetarr:latest
-$ docker push kariudo/animetarr:<version>
+$ docker build -t kariudo/animetarr .
+$ for tag in latest v2 v2.1 v2.1.1; do
+    docker tag kariudo/animetarr "kariudo/animetarr:$tag"
+    docker push "kariudo/animetarr:$tag"
+  done
 ```
+
+Replace the example tags with the new version's major, minor and full version. Always push all four, so that people pinned to a tag such as `v2` keep getting updates.
 
 ## Now what?
 

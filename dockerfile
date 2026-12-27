@@ -19,12 +19,9 @@ RUN npm run build
 FROM node:26-alpine
 WORKDIR /app
 
-# Required settings without a default (PASSWORD, TVDB_API_KEY, SONARR_API_KEY,
-# SONARR_API_BASE_URL) are left unset so startup names any that are missing.
-ENV NODE_ENV=production \
-    API_PORT=3000 \
-    SONARR_QUALITY_PROFILE_ID=3 \
-    SONARR_BASE_PATH=/downloads/anime/
+# Don't set defaults for app settings here: they would override the values in a
+# mounted /app/.env. Startup names any setting that is missing.
+ENV NODE_ENV=production
 
 # .env.example lists the required settings and is read at startup.
 COPY package.json LICENSE.md .env.example ./
@@ -33,6 +30,8 @@ COPY --from=ui /build/dist/ui ./dist/ui
 
 EXPOSE 3000
 USER node
+# Reads .env because API_PORT may be set only there. Uses fetch because wget
+# would go through http_proxy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${API_PORT}/version" || exit 1
+  CMD ["node", "--env-file-if-exists=.env", "-e", "fetch('http://127.0.0.1:'+(process.env.API_PORT||3000)+'/version').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "--enable-source-maps", "dist/app.js"]
