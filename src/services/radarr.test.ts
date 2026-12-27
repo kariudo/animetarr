@@ -122,6 +122,19 @@ describe("adding a movie", () => {
     expect(String(error)).not.toContain("secret-key");
   });
 
+  it.each([
+    ["has no such path, like a real one", { status: 404, text: "" }],
+    ["answers with nothing", { json: [] }],
+  ])("notices the address of Sonarr if that %s", async (_case, reply) => {
+    const { radarr } = await setUp({
+      override: ({ url }) => (url === "/system/status" ? { json: { appName: "Sonarr" } } : reply),
+    });
+    await expect(radarr.addMovie(5)).rejects.toMatchObject({
+      status: 502,
+      message: "RADARR_API_BASE_URL is the address of Sonarr, not of Radarr.",
+    });
+  });
+
   it("needs a movie and a valid profile", async () => {
     const { radarr, baseUrl, added } = await setUp();
     await expect(radarr.addMovie(6)).rejects.toMatchObject({ status: 404, code: "movie-not-found" });

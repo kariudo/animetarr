@@ -126,6 +126,7 @@ export class Radarr {
     }
     const movie = await this.getMovie(tmdbId);
     if (!movie) {
+      await this.refuseOthers();
       throw new HttpError(404, `Radarr found no movie with the TMDB id ${tmdbId}.`, {
         code: "movie-not-found",
       });
@@ -197,13 +198,9 @@ export class Radarr {
     const once = { repeatable: false, timeoutMs: CHECK_TIMEOUT_MS };
     let version: string | undefined;
     try {
-      const system = this.client.parse(
-        sonarrSystemSchema,
-        await this.client.request("/system/status", once)
-      );
-      // It is easily mixed up with Sonarr, which has the same paths.
-      if (system.appName !== "Radarr") throw unexpectedReply(RADARR);
-      version = system.version ?? undefined;
+      const found = await this.identify(once);
+      if (found.problem) return { state: "misconfigured", reason: found.problem.message };
+      version = found.version;
     } catch (error) {
       return describeFailure(RADARR, error);
     }
@@ -237,6 +234,24 @@ export class Radarr {
     };
   }
 
+  /** Its address is easily mixed up with that of Sonarr, which has the same paths. */
+  private async identify(
+    options: { repeatable?: boolean; timeoutMs?: number } = {}
+  ): Promise<{ version?: string; problem?: UpstreamError }> {
+    const reply = await this.client.request("/system/status", options);
+    const { appName, version } = this.client.parse(sonarrSystemSchema, reply);
+    if (appName === "Radarr") return { version: version ?? undefined };
+    if (!appName) return { problem: unexpectedReply(RADARR) };
+    const problem = `RADARR_API_BASE_URL is the address of ${appName === "Sonarr" ? "Sonarr" : "another service"}, not of Radarr.`;
+    return { problem: new UpstreamError(RADARR.name, "invalid-response", problem) };
+  }
+
+  /** @throws UpstreamError if it is certain that something else answers. */
+  private async refuseOthers(): Promise<void> {
+    const found = await this.identify().catch(() => undefined);
+    if (found?.problem) throw found.problem;
+  }
+
   /** @param findProblem Returns what is wrong, or null. */
   private async checkSetting(
     setting: SettingCheck["setting"],
@@ -253,7 +268,12 @@ export class Radarr {
   }
 
   private request(path: string): Promise<unknown> {
-    return this.client.request(path).catch((error: unknown) => explainFailure(RADARR, error));
+    return this.client.request(path).catch(async (error: unknown) => {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) {
+        await this.refuseOthers();
+      }
+      return explainFailure(RADARR, error);
+    });
   }
 
   private readLibrary(reply: unknown): RadarrLibraryMovie[] {
