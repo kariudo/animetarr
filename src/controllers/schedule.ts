@@ -1,63 +1,46 @@
-import express, { type Request, type Response, Router } from "express";
+import express, { type Router } from "express";
+import { z } from "zod";
 
-import { Season, Format, type AnichartMedia, GetTitle } from "../models";
-import { GetSeasonMedia } from "../services/anichart";
-import { matchSeriesTitle as matchSeriesByTitle } from "../services/tvdb";
+import { Season } from "../models";
+import type { AniList } from "../services/anichart";
+import { getSchedule } from "../services/schedule";
+import type { TVDB } from "../services/tvdb";
+import { parseInput } from "./input";
 
-export const schedule: Router = express.Router();
+const FIRST_YEAR = 1940;
+/** Seasons are announced at most a year or two ahead. */
+const YEARS_AHEAD = 2;
 
-schedule.get("/:year/:season", async (req: Request<{ year: string; season: string }>, res: Response): Promise<void> => {
-  const year = Number(req.params.year);
-  const season = req.params.season.toUpperCase() as Season;
+const yearSchema = z
+  .string()
+  .regex(/^\d{4}$/)
+  .transform(Number)
+  .refine((year) => year >= FIRST_YEAR && year <= new Date().getFullYear() + YEARS_AHEAD);
 
-  if (!year || !season) {
-    res.status(400);
-    return;
-  }
+const seasonSchema = z.string().toUpperCase().pipe(z.enum(Season));
 
-  // Get both TV, and ONA
-  const tv = await GetSeasonMedia(year, season, Format.TV);
-  const ona = await GetSeasonMedia(year, season, Format.ONA);
-  const shows = [...tv, ...ona];
-  const series = await Promise.all(
-    shows.map(async (show: AnichartMedia) => {
-      try {
-        const matched = await matchSeriesByTitle(
-          GetTitle(show),
-          undefined,
-          year,
-          season,
-          show
-        );
-        if (matched === null || matched === undefined) {
-          throw new Error("Match was undefined or null.");
-        }
-        matched.tags = show.genres;
-        if (matched.description == undefined) {
-          if (show.description !== undefined) {
-            // Use the AniList provided description (less prefered, but better than nothing).
-            // We have to clean any HTML out of it though, as they may have formatting elements.
-            matched.description = show.description.replace(/<[^>]+>/gm, "");
-          }
-          // handle missing descriptions from theTVDB
-          else {
-            matched.description =
-              "No description available on theTVDB or AniList, yet...";
-          }
-        }
-        // matched.print();
-        return matched;
-      } catch (err: any) {
-        console.error(err.message);
-        console.warn(
-          "Failed to match (a translation alias probably needs to be added to the TVDB): ",
-          GetTitle(show),
-          season,
-          year
-        );
-      }
-    })
-  );
+export function schedule(services: { anilist: AniList; tvdb: TVDB }): Router {
+  const router = express.Router();
 
-  res.json(series.filter((x) => x !== undefined));
-});
+  // GET /schedule/:year/:season
+  router.get("/:year/:season", async (req, res) => {
+    const year = parseInput(
+      yearSchema,
+      req.params.year,
+      `The year must be from ${FIRST_YEAR} to ${new Date().getFullYear() + YEARS_AHEAD}.`
+    );
+    const season = parseInput(
+      seasonSchema,
+      req.params.season,
+      "The season must be winter, spring, summer or fall."
+    );
+
+    // Stop looking things up when nobody is waiting for the answer any more.
+    const closed = new AbortController();
+    res.on("close", () => closed.abort());
+
+    res.json(await getSchedule(services, year, season, closed.signal));
+  });
+
+  return router;
+}

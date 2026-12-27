@@ -1,101 +1,200 @@
-import fetch, { Headers } from "node-fetch";
-import type { SonarrSeries } from "../models";
+import type { Config } from "../config";
+import { HttpError, UpstreamError } from "../errors";
+import {
+  type SonarrFailure,
+  sonarrFailureSchema,
+  sonarrLookupSchema,
+  type SonarrSeries,
+  sonarrSeriesSchema,
+} from "../models";
+import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
-const baseUrl = process.env.SONARR_API_BASE_URL;
-if (!baseUrl) {
-  throw new Error("SONARR_API_BASE_URL is a required environment variable.");
-}
-const apiKey = process.env.SONARR_API_KEY;
-if (!apiKey) {
-  throw new Error("SONARR_API_KEY is a required environment variable.");
-}
-const headers = new Headers(
-  [
-    ["X-API-Key", apiKey],
-    ["Content-Type", "application/json"],
-    ["Accept", "application/json"]
-  ]
-);
+/** Adding is slower than reading: Sonarr first fetches the series' details. */
+const ADD_TIMEOUT_MS = 60_000;
 
-/**
- * Get all TVDB IDs for currently tracked series in Sonarr.
- *
- * @returns A list of series TVDB IDs.
- */
-export async function GetAllSeriesId(): Promise<number[]> {
-  const allSeries = await GetAllSeries();
-  const ids = allSeries.map((series: SonarrSeries) => series.tvdbId);
-  return ids;
-}
+export class Sonarr {
+  private readonly client: UpstreamClient;
 
-/**
- * Get all currently tracked series in Sonarr.
- *
- * @returns A list of series.
- */
-export async function GetAllSeries(): Promise<SonarrSeries[]> {
-  const endpoint = "/series";
-  const data = await fetch(baseUrl + endpoint, {
-    headers: headers,
-  });
-  const allSeries = await data.json() as SonarrSeries[];
-  return allSeries;
-}
-
-/**
- * Add a series to Sonarr.
- *
- * @param tvdbId The TVDB ID of the series to add.
- * @returns Added series.
- */
-export async function PostSeries(tvdbId: number): Promise<SonarrSeries> {
-  // Use Sonarr to lookup the series for TVDB, since we need its properties.
-  const tvdbSeriesResponse = await fetch(
-    `${baseUrl}/series/lookup?term=tvdb:${tvdbId}`,
-    { headers: headers }
-  );
-  let series: SonarrSeries = await tvdbSeriesResponse.json() as SonarrSeries;
-  // If the series was returned as an array, we only want the first result. [This was introduced in Sonarr 4+]
-  if (Array.isArray(series)) {
-    series = series[0];
+  constructor(
+    private readonly config: Config["sonarr"],
+    options: Partial<UpstreamOptions> = {}
+  ) {
+    this.client = new UpstreamClient({
+      service: "Sonarr",
+      baseUrl: config.baseUrl,
+      headers: { "X-API-Key": config.apiKey },
+      timeoutMs: 30_000,
+      ...options,
+    });
   }
-  // Add the series to Sonarr.
-  const endpoint = "/series";
-  const bodyJson = JSON.stringify({
-    tvdbId: tvdbId,
-    title: series.title,
-    qualityProfileId: process.env.SONARR_QUALITY_PROFILE_ID,
-    titleSlug: series.titleSlug,
-    seasons: series.seasons,
-    images: series.images,
-    rootFolderPath: process.env.SONARR_BASE_PATH,
-    seasonFolder: true,
-    monitored: true,
-    seriesType: "anime",
-    addOptions: {
-      searchForMissingEpisodes: true,
-    },
-  });
 
-  // console.log("URL:", baseUrl + endpoint, "Headers:", JSON.stringify(headers), "Body:", bodyJson);
+  /**
+   * Get all TVDB IDs for currently tracked series in Sonarr.
+   *
+   * @returns A list of series TVDB IDs.
+   */
+  async getAllSeriesIds(): Promise<number[]> {
+    return (await this.getAllSeries()).map((series) => series.tvdbId);
+  }
 
-  const data = await fetch(baseUrl + endpoint, {
-    headers: headers,
-    method: "POST",
-    body: bodyJson
-  });
+  /**
+   * Get all currently tracked series in Sonarr.
+   *
+   * @returns A list of series.
+   */
+  async getAllSeries(): Promise<SonarrSeries[]> {
+    const reply = await this.client.request("/series").catch(explain);
+    if (!Array.isArray(reply)) throw unexpectedReply();
+    return this.client.parseItems(sonarrSeriesSchema, reply, "series");
+  }
 
-  try {
-    const result = await data.json();
-    const addedSeries = Array.isArray(result) ? result[0] : result;
-    if (addedSeries.errorMessage) {
-      console.log("Error:", addedSeries.errorMessage);
-      return {} as SonarrSeries;
+  /**
+   * Add a series to Sonarr.
+   *
+   * @param tvdbId The TVDB ID of the series to add.
+   * @returns Added series.
+   */
+  async addSeries(tvdbId: number): Promise<SonarrSeries> {
+    if (this.config.qualityProfileId === undefined) {
+      throw new HttpError(
+        500,
+        "Series can't be added because SONARR_QUALITY_PROFILE_ID is not a whole number. Correct it and restart Animetarr."
+      );
     }
-    return addedSeries;
-  } catch (error) {
-    console.log(error);
-    console.log("Unable to add series.")
-    return {} as SonarrSeries;
+    // Use Sonarr to lookup the series for TVDB, since we need its properties.
+    const found = firstOf(
+      await this.client.request(`/series/lookup?term=tvdb:${tvdbId}`).catch(explain)
+    );
+    if (found === undefined) {
+      throw new HttpError(404, `Sonarr found no series with TVDB ID ${tvdbId}.`);
+    }
+    const series = this.client.parse(sonarrLookupSchema, found);
+
+    const reply = await this.client
+      .request("/series", {
+        method: "POST",
+        timeoutMs: ADD_TIMEOUT_MS,
+        body: {
+          tvdbId,
+          title: series.title,
+          qualityProfileId: this.config.qualityProfileId,
+          titleSlug: series.titleSlug,
+          seasons: series.seasons,
+          images: series.images,
+          rootFolderPath: this.config.rootFolderPath,
+          seasonFolder: true,
+          monitored: true,
+          seriesType: "anime",
+          addOptions: {
+            searchForMissingEpisodes: true,
+          },
+        },
+      })
+      .catch((error: unknown) => this.explainFailedAdd(error));
+
+    // Only report success if Sonarr returned the series that was added. For
+    // example, a redirect can turn the request into a plain list of the library.
+    const added = sonarrSeriesSchema.safeParse(firstOf(reply));
+    if (!added.success || added.data.tvdbId !== tvdbId) {
+      throw new UpstreamError(
+        "Sonarr",
+        "invalid-response",
+        "Sonarr did not confirm that the series was added. Check Sonarr before trying again."
+      );
+    }
+    return added.data;
   }
+
+  private explainFailedAdd(error: unknown): never {
+    if (error instanceof UpstreamError && error.upstreamStatus === 400) {
+      const failures = failuresIn(error.body);
+      if (
+        failures.some(
+          (failure) =>
+            failure.errorCode === "SeriesExistsValidator" ||
+            /already been added/i.test(failure.errorMessage)
+        )
+      ) {
+        throw alreadyAdded();
+      }
+      const reasons = failures
+        .map((failure) => this.presentable(failure.errorMessage))
+        .filter((reason) => reason !== undefined);
+      throw new HttpError(
+        422,
+        reasons.length > 0
+          ? `Sonarr refused the series: ${reasons.join(" ")}`
+          : "Sonarr refused the series."
+      );
+    }
+    // Something else added it at the same moment.
+    if (error instanceof UpstreamError && error.upstreamStatus === 409) throw alreadyAdded();
+    // The request may have arrived even though its answer did not.
+    if (error instanceof UpstreamError && error.kind !== "status") {
+      throw new UpstreamError(
+        "Sonarr",
+        error.kind,
+        `${error.message} The series may still have been added, so check Sonarr before trying again.`
+      );
+    }
+    return explain(error);
+  }
+
+  /** Sonarr's own words, if they are short and plain, without addresses or the key. */
+  private presentable(message: string): string | undefined {
+    const text = message
+      .trim()
+      .replaceAll(this.config.apiKey, "[API key]")
+      .replace(/\w+:\/\/\S+/g, "[address]");
+    return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
+  }
+}
+
+function alreadyAdded(): HttpError {
+  return new HttpError(409, "This series is already in Sonarr.");
+}
+
+/** Sonarr sends a list of validation errors, or an object with one message. */
+function failuresIn(body: unknown): SonarrFailure[] {
+  const items: unknown[] = Array.isArray(body) ? body : [body];
+  return items.flatMap((item) => {
+    const result = sonarrFailureSchema.safeParse(item);
+    return result.success ? [result.data] : [];
+  });
+}
+
+/** Sonarr 4 returns lists where earlier versions returned a single item. */
+function firstOf(reply: unknown): unknown {
+  return Array.isArray(reply) ? reply.at(0) : reply;
+}
+
+function unexpectedReply(): UpstreamError {
+  return new UpstreamError(
+    "Sonarr",
+    "invalid-response",
+    "Sonarr sent an unexpected reply. Check SONARR_API_BASE_URL."
+  );
+}
+
+/** Say which setting to check, where the error shows it. */
+function explain(error: unknown): never {
+  if (!(error instanceof UpstreamError)) throw error;
+  if (error.upstreamStatus === 401 || error.upstreamStatus === 403) {
+    throw new UpstreamError(
+      "Sonarr",
+      "status",
+      "Sonarr rejected the API key. Check SONARR_API_KEY.",
+      { upstreamStatus: error.upstreamStatus }
+    );
+  }
+  if (error.upstreamStatus && error.upstreamStatus >= 300 && error.upstreamStatus < 400) {
+    throw new UpstreamError(
+      "Sonarr",
+      "status",
+      "Sonarr's address redirects to a different one, which is not followed. Set SONARR_API_BASE_URL to the final address.",
+      { upstreamStatus: error.upstreamStatus }
+    );
+  }
+  if (error.upstreamStatus === 404 || error.kind === "invalid-response") throw unexpectedReply();
+  throw error;
 }

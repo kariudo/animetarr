@@ -1,45 +1,36 @@
-import dotenv from "dotenv-safe";
-dotenv.config();
+import express, { type Express } from "express";
 
-import express from "express";
-
-import { root, series, schedule, auth, version } from "./controllers";
+import { auth, errorHandler, notFound, root, schedule, series, version } from "./controllers";
+import type { AniList } from "./services/anichart";
 import { isAuthorized } from "./services/auth";
+import type { Sonarr } from "./services/sonarr";
+import type { TVDB } from "./services/tvdb";
 
-// Configure Express
-const app = express();
-const port = Number(process.env.API_PORT ?? 3000);
+export interface AppOptions {
+  password: string;
+  /** Directory of the built UI. */
+  uiPath: string;
+  anilist: AniList;
+  tvdb: TVDB;
+  sonarr: Sonarr;
+}
 
-app.use(express.json());
-app.set("json spaces", 2);
-app.use(express.urlencoded({ extended: true }));
+export function createApp({ password, uiPath, anilist, tvdb, sonarr }: AppOptions): Express {
+  const app = express();
+  const authorized = isAuthorized(password);
 
-// Routes
-app.use("/", root);
-app.use("/auth", auth);
-app.use("/version", version);
-app.use("/series", isAuthorized, series);
-app.use("/schedule", isAuthorized, schedule);
+  app.use(express.json());
+  app.set("json spaces", 2);
+  app.use(express.urlencoded({ extended: true }));
 
-// Listen and log startup
-app.listen(port, () => {
-  const lineLength = process.stdout.columns || 40;
-  const banner =
-    "              _____     __  __" +
-    "\n /\\ |\\ |||\\/||_  |  /\\ |__)|__)" +
-    "\n/--\\| \\|||  ||__ | /--\\| \\ | \\  ";
-  const line = "\n" + "-".repeat(lineLength) + "\n";
-  console.log(
-    banner +
-    line +
-    `Animetarr server is listening at http://localhost:${port}
-  with:
-    Password: ${process.env.PASSWORD ? "set" : "not set"}
-    Sonarr API Base URL : ${process.env.SONARR_API_BASE_URL}
-    Sonarr Quality Profile: ${process.env.SONARR_QUALITY_PROFILE_ID}
-    Sonarr Base Path: ${process.env.SONARR_BASE_PATH}
-    Sonarr API Key: ${process.env.SONARR_API_KEY ? "set" : "not set"}
-    TVDB API Key: ${process.env.TVDB_API_KEY?.trim() ? "custom (configured)" : "built-in"}` +
-    line
-  );
-});
+  // Routes
+  app.use("/", root(uiPath));
+  app.use("/auth", auth(password));
+  app.use("/version", version);
+  app.use("/series", authorized, series(sonarr));
+  app.use("/schedule", authorized, schedule({ anilist, tvdb }));
+
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}

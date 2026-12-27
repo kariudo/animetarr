@@ -1,0 +1,51 @@
+import { STATUS_CODES } from "node:http";
+import type { ErrorRequestHandler, RequestHandler } from "express";
+
+import { describeUnexpected, HttpError } from "../errors";
+
+export const notFound: RequestHandler = () => {
+  throw new HttpError(404, "Not found.");
+};
+
+/**
+ * Answers every failed request with `{ "message": … }`.
+ *
+ * Only messages written for the user are sent or logged. Those of other errors
+ * can hold part of the request, e.g. a password in JSON that can't be parsed.
+ */
+// Express recognises an error handler by its four parameters.
+export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next) => {
+  // Work that was stopped because the client has gone.
+  if (res.destroyed && error instanceof Error && error.name === "AbortError") return;
+
+  const { status, message } = toResponse(error);
+  if (status >= 500) {
+    const detail = error instanceof HttpError ? error.message : describeUnexpected(error);
+    console.error(`${req.method} ${req.baseUrl}${req.path} failed (${status}): ${detail}`);
+  }
+  if (res.destroyed) return;
+  if (res.headersSent) {
+    // Too late for an error status; let Express end the connection.
+    next(error);
+    return;
+  }
+  res.status(status).json({ message });
+};
+
+function toResponse(error: unknown): { status: number; message: string } {
+  if (error instanceof HttpError) return { status: error.status, message: error.message };
+  // Errors from Express itself, such as a malformed or oversized body.
+  if (error instanceof Error && "status" in error) {
+    const { status } = error;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      const isBadJson = "type" in error && error.type === "entity.parse.failed";
+      return {
+        status,
+        message: isBadJson
+          ? "The request body is not valid JSON."
+          : `${STATUS_CODES[status] ?? "Bad request"}.`,
+      };
+    }
+  }
+  return { status: 500, message: "Something went wrong. See the server log." };
+}
