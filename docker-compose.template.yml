@@ -17,8 +17,9 @@ services:
             # The name of the service of your reverse proxy, if any. Without it,
             # visitors of the proxy can keep you from signing in.
             # - TRUSTED_PROXIES=caddy
-            # Optional: the address of a dashboard that shows Animetarr in a frame.
-            # - FRAME_ANCESTORS=https://dashboard.example.com
+            # Optional: the address of a dashboard, such as Home Assistant, that
+            # shows Animetarr in a frame.
+            # - FRAME_ANCESTORS=https://ha.home.example.com
         # Keeps your data when the container is recreated, e.g. by an update.
         volumes:
             - animetarr-data:/data

@@ -77,7 +77,7 @@ const settings = z.object({
     .default("")
     .transform((value) => unquote(value).split(/[\s,]+/).filter(Boolean).map(parseOrigin))
     .refine((origins) => !origins.includes(undefined), {
-      error: "must be a list of addresses such as https://dashboard.example.com, without a path",
+      error: "must be a list of addresses such as https://ha.home.example.com, without a path",
     })
     .transform((origins) => origins.filter((origin) => origin !== undefined)),
 });

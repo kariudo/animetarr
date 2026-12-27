@@ -125,15 +125,33 @@ But do name the proxy in `TRUSTED_PROXIES`. Without it, all visitors seem to com
 
 Animetarr then believes that proxy, and only it, when it says who a visitor is in the header `X-Forwarded-For`. So name only the proxy itself. If you also publish Animetarr's port, don't list the whole Docker network, because other connections can seem to come from the network's gateway. Anyone who is trusted can get around the limit by making up addresses.
 
-#### In a dashboard
+#### In Home Assistant or another dashboard
 
-Other sites can't show Animetarr in a frame, because they could trick you into clicking on something. To embed it in a dashboard, name the address of the dashboard in `FRAME_ANCESTORS`, or several separated by commas:
+Other sites can't show Animetarr in a frame, because they could trick you into clicking on something. To embed it in a dashboard, name the address of the dashboard in `FRAME_ANCESTORS`. For several, separate them by commas. An address has `https://` or `http://`, the full host name and the port if there is one, but no path.
+
+For example, with Home Assistant at `https://ha.home.example.com` and Animetarr at `https://animetarr.home.example.com`, set this for Animetarr:
 
 ```yaml
-            - FRAME_ANCESTORS=https://dashboard.example.com
+            - FRAME_ANCESTORS=https://ha.home.example.com
 ```
 
-Another port or subdomain counts as another address. Signing in only works in the frame if both are on the same site and both use HTTPS or both HTTP: `https://animetarr.example.com` in `https://dashboard.example.com`, or two ports of the same server. On another domain the browser doesn't send Animetarr's cookie, so there the frame only shows the sign-in page.
+Then add a "Webpage" dashboard in Home Assistant, or a card:
+
+```yaml
+type: iframe
+url: https://animetarr.home.example.com
+aspect_ratio: 100%
+```
+
+Browsers only keep you signed in inside a frame if both addresses belong to the same site:
+
+| Dashboard | Animetarr | Works? |
+| --- | --- | --- |
+| `https://ha.home.example.com` | `https://animetarr.home.example.com` | Yes |
+| `http://192.168.1.5:8123` | `http://192.168.1.5:3000` | Yes |
+| `https://ha.example.com` | `https://animetarr.example.net` | No, those are two sites. The sign-in page offers to open Animetarr in its own tab. |
+| `http://ha.home.example.com` | `https://animetarr.home.example.com` | No, as above: HTTP and HTTPS count as two sites. |
+| `https://ha.home.example.com` | `http://192.168.1.5:3000` | No, browsers don't show HTTP pages inside HTTPS ones. |
 
 #### Scripts
 
@@ -148,7 +166,7 @@ This works as it did before 3.0, except that wrong passwords are limited in the 
 ### Upgrading from 2.x
 
 - You have to sign in again. The new UI deletes the password that the old one stored in your browser.
-- Dashboards at another address can no longer show Animetarr in a frame, unless you [allow it](#in-a-dashboard) with `FRAME_ANCESTORS`.
+- Dashboards at another address, such as Home Assistant, can no longer show Animetarr in a frame, unless you [allow it](#in-home-assistant-or-another-dashboard) with `FRAME_ANCESTORS`.
 - If you use a reverse proxy, set [`TRUSTED_PROXIES`](#behind-a-reverse-proxy).
 - The button that marked a show as mismatched is gone. The shows you marked stay in your browser until correcting a match in the UI is possible.
 
