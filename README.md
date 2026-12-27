@@ -24,7 +24,6 @@ Animetarr is available as a docker image and published to Docker Hub: `kariudo/a
 $ docker run --name animetarr\
     -p 3000:3000/tcp \
     -e API_PORT=3000 \
-    -e TVDB_API_KEY="YOURTVDBIDKEY" \
     -e SONARR_API_BASE_URL="https://sonarr.home.host.local/api/v3" \
     -e SONARR_API_KEY="YOURSONARRAPIKEY" \
     -e SONARR_QUALITY_PROFILE_ID=3 \
@@ -32,6 +31,8 @@ $ docker run --name animetarr\
     -e PASSWORD="aLittleS3curity"\
     -d kariudo/animetarr:latest
 ```
+
+`TVDB_API_KEY` is optional; add `-e TVDB_API_KEY="YOURTVDBKEY"` only if you want to use your own key (see [TVDB API key](#tvdb-api-key)).
 
 ### With Docker Compose
 
@@ -118,10 +119,9 @@ So when it comes to mismatches the issue is generally that there is a missing al
 
 The general descriptions come from the TVDB as well, since that is the match data we will be binding into for Sonarr. It has priority. If there is no description on the TVDB even though a match was found (this happens on new/future season shows) we will try to fall back to any data we had from AniList.
 
-## Changes to TVDB API
+## TVDB API key
 
-Due to some changes in the TVDB API and their policy, you will need to provide your own V4 key now. This will require contacting them if you do
-not have a subscription paid.
+Animetarr ships with its own public TheTVDB application key, so no setup is needed. If you have your own TheTVDB v4 key (for example a subscriber key), set `TVDB_API_KEY` to use it instead, and optionally `TVDB_PIN` for subscriber PINs. If TheTVDB rejects your configured key, Animetarr logs a warning and falls back to the built-in key. Other projects should request their own key from TheTVDB.
 
 ## Where does the data come from?
 
