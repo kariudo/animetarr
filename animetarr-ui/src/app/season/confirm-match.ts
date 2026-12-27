@@ -39,7 +39,7 @@ import { matchTitleOf, noteOn, seriesOf, startOf, titleOf, tvdbLink } from "./sh
           }
         </ul>
       }
-      <!-- Choosing which season to add belongs here (PR 9b). -->
+      <!-- Choosing which season to add belongs here, once the UI can add single seasons. -->
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button type="button" [mat-dialog-close]="false">Cancel</button>

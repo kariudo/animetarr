@@ -60,7 +60,7 @@
       </div>
     }
     @case ("ready") {
-      <!-- The search and the filters belong here (PR 11). -->
+      <!-- The search and the filters belong here, once there are any. -->
       <div class="grid">
         @for (show of shows(); track show.media.id) {
           <app-show-card [show]="show" />
