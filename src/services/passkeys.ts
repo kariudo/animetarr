@@ -62,12 +62,16 @@ export class Passkeys {
     this.problem = problemOf(options.publicUrl);
   }
 
-  /** Where a passkey can be used to sign in, or null if none can. */
+  /**
+   * Where a passkey can be used to sign in, or null if there is none. One that
+   * was refused because the password changed counts, since it works again if the
+   * password is changed back, which only using it can tell.
+   */
   signInOrigin(): string | null {
     const address = this.address();
-    const isUsable = (passkey: StoredPasskey) =>
-      passkey.rpId === address?.rpId && !passkey.passwordChanged;
-    return address && this.store.getAll().some(isUsable) ? address.origin : null;
+    return address && this.store.getAll().some(({ rpId }) => rpId === address.rpId)
+      ? address.origin
+      : null;
   }
 
   settings(currentId: string | null): PasskeySettings {

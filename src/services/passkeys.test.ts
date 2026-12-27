@@ -384,6 +384,7 @@ describe("changing the settings", () => {
     expect((await changed.addOptions()).excludeCredentials).toEqual([]);
 
     const back = (await start({ db })).open();
+    expect((await back.send("GET", "/auth/passkey")).text).toBe(`{"origin":"${ORIGIN}"}`);
     expect((await back.usePasskey(device)).status).toBe(204);
     expect((await back.settings()).passkeys).toMatchObject([{ problem: null }]);
   });
