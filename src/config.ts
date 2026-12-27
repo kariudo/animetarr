@@ -13,6 +13,12 @@ const optional = z
   .optional()
   .transform((value) => value?.trim() || undefined);
 
+/**
+ * What a match needs so that it isn't marked for review. It was chosen by
+ * comparing matches with the community mapping; see the README.
+ */
+export const DEFAULT_THRESHOLD = 85;
+
 const port = z
   .string()
   .optional()
@@ -49,6 +55,14 @@ const settings = z.object({
   SONARR_BASE_PATH: required,
   TVDB_API_KEY: optional,
   TVDB_PIN: optional,
+  MATCH_THRESHOLD: z
+    .string()
+    .default("")
+    .transform((value) => unquote(value) || String(DEFAULT_THRESHOLD))
+    .refine((value) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 100, {
+      error: "must be a whole number from 1 to 100",
+    })
+    .transform(Number),
 });
 
 const dataSettings = z.object({
@@ -75,6 +89,8 @@ export interface Config {
     apiKey?: string;
     pin?: string;
   };
+  /** Matches with a lower confidence need to be reviewed. */
+  matchThreshold: number;
   data: {
     dir: string;
     /** The user did not choose the directory. */
@@ -114,6 +130,7 @@ export function parseConfig(env: Env): Config {
       rootFolderPath: values.SONARR_BASE_PATH,
     },
     tvdb: { apiKey: values.TVDB_API_KEY, pin: values.TVDB_PIN },
+    matchThreshold: values.MATCH_THRESHOLD,
     data: readDataConfig(env),
   };
 }

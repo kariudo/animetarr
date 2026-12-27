@@ -40,4 +40,11 @@ export const MIGRATIONS: readonly string[] = [
     expires_at  INTEGER
   ) STRICT;
   `,
+  // Only a cache, so it starts again. `reasons` holds JSON. `inputs` identifies
+  // what the match was made from, so that it is made again when that changes.
+  `
+  DELETE FROM match_cache;
+  ALTER TABLE match_cache ADD COLUMN reasons TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE match_cache ADD COLUMN inputs TEXT NOT NULL DEFAULT '';
+  `,
 ];

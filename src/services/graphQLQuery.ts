@@ -93,6 +93,8 @@ export const anichartQuery = `query (
                 english
               }
               siteUrl
+              type
+              format
             }
           }
         }

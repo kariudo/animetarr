@@ -27,14 +27,39 @@ export type MatchOverride = MatchDecision & {
 };
 
 const confidence = z.number().min(0).max(100);
+const reasons = z.array(z.string());
+
+/** Something that an AniList entry may be, for the user to choose from. */
+export const matchCandidateSchema = z.object({
+  target: matchTargetSchema,
+  /** Its name on TheTVDB or TMDB. */
+  title: z.string(),
+  /** The year in which it started. */
+  year: z.int().nullable(),
+  confidence,
+  /** Short sentences for the user, the most important one first. */
+  reasons,
+});
+
+export type MatchCandidate = z.infer<typeof matchCandidateSchema>;
+
+/**
+ * How a match was found: by the user, in the community mapping, through a
+ * show that it belongs to, or by searching.
+ */
+export const matchMethodSchema = z.enum(["override", "mapping", "relation", "search"]);
+
+export type MatchMethod = z.infer<typeof matchMethodSchema>;
 
 /** The outcome of matching an AniList entry automatically. */
 export const cachedMatchSchema = z.object({
   /** Null if nothing was found, which is worth remembering too. */
   result: matchTargetSchema.nullable(),
-  method: z.string().min(1),
+  method: matchMethodSchema,
   confidence,
-  candidates: z.array(z.object({ target: matchTargetSchema, title: z.string(), confidence })),
+  reasons,
+  /** The best ones first, including the result. */
+  candidates: z.array(matchCandidateSchema),
 });
 
 export type CachedMatch = z.infer<typeof cachedMatchSchema>;
