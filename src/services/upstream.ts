@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { z } from "zod";
 
-import { errorCode, UpstreamError } from "../errors";
+import { describeIssues, errorCode, UpstreamError } from "../errors";
 import { sendRequest } from "./http";
 import { QueueTimeoutError, RateLimiter, type RateLimits } from "./rateLimiter";
 
@@ -83,7 +83,7 @@ export class UpstreamClient {
   parse<T>(schema: z.ZodType<T>, body: unknown): T {
     const result = schema.safeParse(body);
     if (!result.success) {
-      console.warn(`Unexpected reply from ${this.service}: ${describeIssues(result.error)}`);
+      console.warn(`Unexpected reply from ${this.service}: ${describeIssues(result.error, "reply")}`);
       throw this.error("invalid-response", "sent an unexpected reply");
     }
     return result.data;
@@ -101,7 +101,7 @@ export class UpstreamClient {
         valid.push(result.data);
       } else {
         console.warn(
-          `Skipping ${what} ${index + 1} of ${items.length} from ${this.service}: ${describeIssues(result.error)}`
+          `Skipping ${what} ${index + 1} of ${items.length} from ${this.service}: ${describeIssues(result.error, "reply")}`
         );
       }
     }
@@ -196,12 +196,4 @@ export function parseRetryAfter(value: string | undefined): number | undefined {
   if (/^\d+$/.test(value.trim())) return Number(value) * 1000;
   const date = Date.parse(value);
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
-}
-
-/** Where and how a reply differs from its schema, without quoting its data. */
-function describeIssues(error: z.ZodError): string {
-  return error.issues
-    .slice(0, 5)
-    .map((issue) => `${issue.path.join(".") || "reply"}: ${issue.message}`)
-    .join("; ");
 }
