@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+
+import { ConfigError, parseConfig } from "./config";
+
+const valid = {
+  API_PORT: "4123",
+  PASSWORD: "abc#123",
+  SONARR_API_BASE_URL: "http://sonarr.test:8989/api/v3/",
+  SONARR_API_KEY: "key",
+  SONARR_QUALITY_PROFILE_ID: "3",
+  SONARR_BASE_PATH: "/downloads/anime/",
+};
+
+function problemsOf(env: Record<string, string | undefined>): string[] {
+  try {
+    parseConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error.problems;
+    throw error;
+  }
+  return [];
+}
+
+describe("parseConfig", () => {
+  it("returns typed settings", () => {
+    expect(parseConfig({ ...valid, TVDB_API_KEY: " custom ", TVDB_PIN: "1234" })).toEqual({
+      port: 4123,
+      password: "abc#123",
+      sonarr: {
+        baseUrl: "http://sonarr.test:8989/api/v3",
+        apiKey: "key",
+        qualityProfileId: "3",
+        rootFolderPath: "/downloads/anime/",
+      },
+      tvdb: { apiKey: "custom", pin: "1234" },
+    });
+  });
+
+  it("does not need a port or TheTVDB settings", () => {
+    const config = parseConfig({ ...valid, API_PORT: undefined, TVDB_API_KEY: "", TVDB_PIN: " " });
+    expect(config.port).toBe(3000);
+    expect(config.tvdb).toEqual({ apiKey: undefined, pin: undefined });
+  });
+
+  it("names every missing setting", () => {
+    expect(problemsOf({ PASSWORD: "" })).toEqual([
+      "PASSWORD is missing",
+      "SONARR_API_BASE_URL is missing",
+      "SONARR_API_KEY is missing",
+      "SONARR_QUALITY_PROFILE_ID is missing",
+      "SONARR_BASE_PATH is missing",
+    ]);
+  });
+
+  it.each([
+    ["API_PORT", "s3cret"],
+    ["API_PORT", "70000"],
+    ["SONARR_API_BASE_URL", '"http://s3cret"'],
+    ["SONARR_API_BASE_URL", "http://user:s3cret@sonarr.test"],
+    ["SONARR_API_BASE_URL", "s3cret:8989"],
+    ["SONARR_API_KEY", "s3cret\nkey"],
+    ["SONARR_QUALITY_PROFILE_ID", '"3"'],
+  ])("names an invalid %s without its value", (name, value) => {
+    const problems = problemsOf({ ...valid, [name]: value });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(new RegExp(`^${name} `));
+    expect(problems[0]).not.toContain("s3cret");
+  });
+});

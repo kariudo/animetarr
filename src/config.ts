@@ -1,0 +1,106 @@
+// Reads and checks the settings once, at startup. Everything else receives the
+// typed result instead of reading process.env.
+import { z } from "zod";
+
+import { DEFAULT_PORT, type Env } from "./envFile";
+
+/** A setting that is absent or empty. */
+const required = z.string("is missing").min(1, "is missing");
+
+/** Absent and blank both mean "not set". */
+const optional = z
+  .string()
+  .optional()
+  .transform((value) => value?.trim() || undefined);
+
+const port = z
+  .string()
+  .optional()
+  .transform((value) => value?.trim() || String(DEFAULT_PORT))
+  .refine((value) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535, {
+    error: "must be a port number from 1 to 65535",
+  })
+  .transform(Number);
+
+const settings = z.object({
+  API_PORT: port,
+  PASSWORD: required,
+  SONARR_API_BASE_URL: required
+    .refine(isHttpUrl, {
+      error: "must be an http:// or https:// address, without quotes or a user name",
+    })
+    .transform((value) => value.trim().replace(/\/+$/, "")),
+  // It is sent as a header, where other characters are not allowed.
+  SONARR_API_KEY: required.transform((value) => value.trim()).refine(
+    (value) => /^[\x21-\x7e]+$/.test(value),
+    { error: "contains spaces or characters that an API key cannot have" }
+  ),
+  SONARR_QUALITY_PROFILE_ID: required
+    .transform((value) => value.trim())
+    .refine((value) => /^\d+$/.test(value), {
+      error: "must be a whole number, without quotes",
+    }),
+  SONARR_BASE_PATH: required,
+  TVDB_API_KEY: optional,
+  TVDB_PIN: optional,
+});
+
+export interface Config {
+  port: number;
+  password: string;
+  sonarr: {
+    baseUrl: string;
+    apiKey: string;
+    /** Digits, kept as text because that is how it is sent to Sonarr. */
+    qualityProfileId: string;
+    rootFolderPath: string;
+  };
+  tvdb: {
+    /** Overrides the built-in application key. */
+    apiKey?: string;
+    pin?: string;
+  };
+}
+
+/** Names every missing or invalid setting, but never shows a value. */
+export class ConfigError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Missing or invalid settings:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+    this.name = "ConfigError";
+  }
+}
+
+export function parseConfig(env: Env): Config {
+  const result = settings.safeParse(env);
+  if (!result.success) {
+    // Report each setting once, with its first problem.
+    const problems = new Map<string, string>();
+    for (const issue of result.error.issues) {
+      const name = issue.path.join(".");
+      if (!problems.has(name)) problems.set(name, `${name} ${issue.message}`);
+    }
+    throw new ConfigError([...problems.values()]);
+  }
+  const values = result.data;
+  return {
+    port: values.API_PORT,
+    password: values.PASSWORD,
+    sonarr: {
+      baseUrl: values.SONARR_API_BASE_URL,
+      apiKey: values.SONARR_API_KEY,
+      qualityProfileId: values.SONARR_QUALITY_PROFILE_ID,
+      rootFolderPath: values.SONARR_BASE_PATH,
+    },
+    tvdb: { apiKey: values.TVDB_API_KEY, pin: values.TVDB_PIN },
+  };
+}
+
+function isHttpUrl(value: string): boolean {
+  const url = URL.parse(value.trim());
+  return (
+    url !== null &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === ""
+  );
+}
