@@ -1,6 +1,9 @@
+import { isIPv4, isIPv6 } from "node:net";
+
 import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
 import {
+  aspNetFailureSchema,
   type SonarrFailure,
   sonarrFailureSchema,
   sonarrLookupSchema,
@@ -118,7 +121,7 @@ export class Sonarr {
         throw alreadyAdded();
       }
       const reasons = failures
-        .map((failure) => this.presentable(failure.errorMessage))
+        .map((failure) => presentable(failure.errorMessage, this.config))
         .filter((reason) => reason !== undefined);
       throw new HttpError(
         422,
@@ -139,23 +142,75 @@ export class Sonarr {
     }
     return explain(error);
   }
+}
 
-  /** Sonarr's own words, if they are short and plain, without addresses or the key. */
-  private presentable(message: string): string | undefined {
-    const text = message
+/** Sonarr's own words, if they are short and plain, without addresses or the key. */
+export function presentable(
+  message: string,
+  { apiKey, baseUrl }: Pick<Config["sonarr"], "apiKey" | "baseUrl">
+): string | undefined {
+  // Far too long to show, so not worth searching.
+  if (message.length > 1000) return undefined;
+  // The configured address too: it may be a plain name, such as sonarr:8989.
+  const { hostname, port, protocol } = new URL(baseUrl);
+  const host = `${hostname}:${port || (protocol === "https:" ? 443 : 80)}`;
+  const ownAddress = new RegExp(
+    `(?<![\\w.-])${host.replace(/[^\w:-]/g, "\\$&")}(?!\\d)`,
+    "gi"
+  );
+  const text = hideAddresses(
+    message
       .trim()
-      .replaceAll(this.config.apiKey, "[API key]")
-      .replace(/\w+:\/\/\S+/g, "[address]");
-    return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
-  }
+      .replaceAll(apiKey, "[API key]")
+      .replace(ownAddress, "[address]")
+  );
+  return text && text.length <= 200 && !/[\p{Cc}<>]/u.test(text) ? text : undefined;
+}
+
+/**
+ * Hide web addresses, IP addresses, and host names with a port if they have a
+ * dot. Other text stays, such as "tvdbId:12345", "12:30:45" or "a::b".
+ *
+ * Every expression can only start at the beginning of a word and is bounded
+ * after that, so that the time it takes grows with the length of the text.
+ */
+function hideAddresses(text: string): string {
+  const hideIf = (isAddress: (host: string) => boolean) => (match: string, host: string) =>
+    isAddress(host) ? "[address]" : match;
+  return text
+    .replace(/(?<!\w)\w+:\/\/\S+/g, "[address]")
+    .replace(
+      /(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?!\w|\.\d)(?::\d+)?(?:\/\S*)?/g,
+      hideIf((host) => isIPv4(host))
+    )
+    .replace(/\[([\da-f:]{2,39})\](?::\d+)?(?:\/\S*)?/gi, hideIf((host) => isIPv6(host)))
+    .replace(/(?<![\w:.])[\da-f:]{2,40}(?!\w)/gi, (word) => {
+      // Perhaps with the colon that ends a clause.
+      const host = /[^:]:$/.test(word) ? word.slice(0, -1) : word;
+      const isAddress = isIPv6(host) && /\d/.test(host);
+      return isAddress ? `[address]${word.slice(host.length)}` : word;
+    })
+    .replace(
+      /(?<![\w.-])(?:localhost|(?:[\w-]{1,63}\.){1,10}[a-z][\w-]{0,62}):\d{1,5}(?!\d)(?:\/\S*)?/gi,
+      "[address]"
+    );
 }
 
 function alreadyAdded(): HttpError {
   return new HttpError(409, "This series is already in Sonarr.");
 }
 
-/** Sonarr sends a list of validation errors, or an object with one message. */
+/**
+ * Sonarr sends a list of validation errors, or an object with one message.
+ * ASP.NET, which it runs on, has a format of its own.
+ */
 function failuresIn(body: unknown): SonarrFailure[] {
+  const { data: aspNet } = aspNetFailureSchema.safeParse(body);
+  if (aspNet?.errors || aspNet?.title) {
+    const reasons = Object.values(aspNet.errors ?? {}).flat();
+    if (reasons.length === 0 && aspNet.title) reasons.push(aspNet.title);
+    return reasons.map((errorMessage) => ({ errorMessage, errorCode: undefined }));
+  }
   const items: unknown[] = Array.isArray(body) ? body : [body];
   return items.flatMap((item) => {
     const result = sonarrFailureSchema.safeParse(item);

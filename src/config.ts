@@ -26,9 +26,8 @@ const port = z
  * Without one pair of quotes around the whole value. Older templates showed
  * quotes in places where Docker keeps them as part of the value.
  */
-const unquoted = required.transform((value) =>
-  value.trim().replace(/^(["'])(.*)\1$/, "$2").trim()
-);
+const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+const unquoted = required.transform(unquote);
 
 const settings = z.object({
   API_PORT: port,
@@ -52,6 +51,12 @@ const settings = z.object({
   TVDB_PIN: optional,
 });
 
+const dataSettings = z.object({
+  DATA_DIR: z.string().default("").transform((value) => unquote(value) || undefined),
+  /** Set by the image, not by users, so that a mounted .env can set DATA_DIR. */
+  IMAGE_DATA_DIR: optional,
+});
+
 export interface Config {
   port: number;
   password: string;
@@ -69,6 +74,13 @@ export interface Config {
     /** Overrides the built-in application key. */
     apiKey?: string;
     pin?: string;
+  };
+  data: {
+    dir: string;
+    /** The user did not choose the directory. */
+    isDefault: boolean;
+    /** Running in Animetarr's image, where data needs a mounted volume. */
+    inImage: boolean;
   };
 }
 
@@ -102,6 +114,17 @@ export function parseConfig(env: Env): Config {
       rootFolderPath: values.SONARR_BASE_PATH,
     },
     tvdb: { apiKey: values.TVDB_API_KEY, pin: values.TVDB_PIN },
+    data: readDataConfig(env),
+  };
+}
+
+/** Only where the data is, for which the other settings needn't be there. */
+export function readDataConfig(env: Env): Config["data"] {
+  const values = dataSettings.parse(env);
+  return {
+    dir: values.DATA_DIR ?? values.IMAGE_DATA_DIR ?? "data",
+    isDefault: values.DATA_DIR === undefined,
+    inImage: values.IMAGE_DATA_DIR !== undefined,
   };
 }
 

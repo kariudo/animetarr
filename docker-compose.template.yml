@@ -14,3 +14,9 @@ services:
             - PASSWORD=aLittleS3curity
             # Optional: your own TheTVDB key. Animetarr has a built-in one.
             # - TVDB_API_KEY=YOURTVDBKEY
+        # Keeps your data when the container is recreated, e.g. by an update.
+        volumes:
+            - animetarr-data:/data
+
+volumes:
+    animetarr-data:

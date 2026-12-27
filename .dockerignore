@@ -2,6 +2,7 @@
 **/.git
 /dist
 /build
+/data
 /animetarr-ui/dist
 /animetarr-ui/.angular
 /.assests

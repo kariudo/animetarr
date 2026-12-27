@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 /** An error whose message is safe to show to the user, with its HTTP status. */
 export class HttpError extends Error {
   constructor(
@@ -68,4 +70,16 @@ export function describeUnexpected(error: unknown): string {
   const frames = (error.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
   const code = errorCode(error);
   return [`${error.name}${code ? ` (${code})` : ""}`, ...frames].join("\n");
+}
+
+/**
+ * Where and how data differs from its schema, without quoting it.
+ *
+ * @param whole What to call the data itself, when no part of it is to blame.
+ */
+export function describeIssues(error: z.ZodError, whole: string): string {
+  return error.issues
+    .slice(0, 5)
+    .map((issue) => `${issue.path.join(".") || whole}: ${issue.message}`)
+    .join("; ");
 }

@@ -123,3 +123,6 @@ build
 .env*
 .flaskenv*
 !.env.example
+
+# The database in development
+/data/

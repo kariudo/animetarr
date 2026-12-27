@@ -23,6 +23,7 @@ Animetarr is available as a docker image and published to Docker Hub: `kariudo/a
 ```shell
 $ docker run --name animetarr\
     -p 3000:3000/tcp \
+    -v animetarr-data:/data \
     -e API_PORT=3000 \
     -e SONARR_API_BASE_URL="https://sonarr.home.host.local/api/v3" \
     -e SONARR_API_KEY="YOURSONARRAPIKEY" \
@@ -37,6 +38,68 @@ $ docker run --name animetarr\
 ### With Docker Compose
 
 You can also just make a copy of the `docker-compose.template.yml` as `docker-compose.yml` to your desired location, then after updating the file with your API keys etc. you can start the container with `docker compose up`.
+
+### Keeping your data
+
+Animetarr keeps a small database, `animetarr.db`, in `/data`. Mount a volume there, or its contents are lost whenever the container is recreated, for example by an update. Without one Animetarr still works, but logs a warning at startup.
+
+The compose template and the `docker run` example above already do this. To add it to an existing compose file, including one with other services in it, add these lines to the `animetarr` service, at the same level as `image:`:
+
+```yaml
+        volumes:
+            - animetarr-data:/data
+```
+
+and these at the very end of the file, not indented. If the file already has a top-level `volumes:`, add only the second line, below it:
+
+```yaml
+volumes:
+    animetarr-data:
+```
+
+Then run `docker compose up -d animetarr`.
+
+To use a directory on the host instead, create it first and give it to uid 1000, the user that Animetarr runs as. Docker would otherwise create it as root, and Animetarr stops with an error if it can't write to a mounted directory:
+
+```shell
+$ mkdir animetarr-data
+$ sudo chown 1000:1000 animetarr-data
+```
+
+```yaml
+        volumes:
+            - ./animetarr-data:/data
+```
+
+If you set `user:`, give the directory to that user instead. Use a local disk rather than a network share, which SQLite can't rely on. A read-only container (`read_only: true`) works as long as `/data` is mounted.
+
+With rootless Podman, uid 1000 in the container is another user on the host, so use `podman unshare chown 1000:1000 animetarr-data` instead of `sudo chown`. If SELinux applies to your containers, as it does with Podman on Fedora, also write `:/data:Z`.
+
+`DATA_DIR` changes the directory. You only need it when running without Docker, where the default is `data` in the current directory.
+
+#### Backing up
+
+Don't copy `animetarr.db` by itself while Animetarr is running: recent changes may still be in `animetarr.db-wal`. This saves a complete copy as `/data/backup.db` at any time, then copies it out of the container. Keep that copy somewhere else, in case the volume is lost. These commands need something mounted at `/data`, as described above:
+
+```shell
+$ docker exec animetarr node dist/data.js backup
+$ docker cp animetarr:/data/backup.db .
+```
+
+To restore it, stop Animetarr first. Leave out the `docker cp` line if you want to use the `backup.db` that is still in `/data`:
+
+```shell
+$ docker stop animetarr
+$ docker cp backup.db animetarr:/data/backup.db
+$ docker run --rm --user 0 --volumes-from animetarr kariudo/animetarr:latest node dist/data.js restore
+$ docker start animetarr
+```
+
+The backup is checked before anything is replaced, and every replaced database is kept next to it as `before-restore-<time>.db`. Delete those by hand once you no longer need them. If the replaced database was damaged, its log (`….db-wal`) is kept too and belongs with it. A restore needs free space for about two more copies of the database. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
+
+If the volume or the container was lost, first create them again and let Animetarr start once, so that there is a database that belongs to the right user. Then restore as above.
+
+An older version of Animetarr refuses to open a database that a newer one has changed, so make a backup before you upgrade if you may want to go back.
 
 ### Upgrading from 2.1.1 or earlier
 

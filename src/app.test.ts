@@ -350,6 +350,25 @@ describe("Sonarr", () => {
       422,
       "Sonarr refused the series: Bad path for [API key]",
     ],
+    [
+      "ASP.NET's validation errors",
+      {
+        status: 400,
+        json: {
+          title: "One or more validation errors occurred.",
+          status: 400,
+          errors: { "$.tvdbId": ["The value is not valid."], title: ["A title is required."] },
+        },
+      },
+      422,
+      "Sonarr refused the series: The value is not valid. A title is required.",
+    ],
+    [
+      "an ASP.NET error without a list",
+      { status: 400, json: { title: "Bad Request", status: 400 } },
+      422,
+      "Sonarr refused the series: Bad Request",
+    ],
     ["plain text", { status: 400, json: "Bad path" }, 422, "Sonarr refused the series: Bad path"],
     [
       "a message that is too long",

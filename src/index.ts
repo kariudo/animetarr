@@ -7,7 +7,9 @@ import { findUiPath } from "./controllers";
 import { loadEnvFile } from "./envFile";
 import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
+import { StorageError } from "./services/db";
 import { Sonarr } from "./services/sonarr";
+import { openStorage, type Storage } from "./services/storage";
 import { TVDB } from "./services/tvdb";
 import { shutDownOnSignal } from "./shutdown";
 
@@ -26,7 +28,16 @@ function readConfig(): Config {
   }
 }
 
-function logStartup(config: Config): void {
+function readStorage(config: Config): Storage {
+  try {
+    return openStorage(config.data);
+  } catch (error) {
+    if (error instanceof StorageError) fail(error.message);
+    throw error;
+  }
+}
+
+function logStartup(config: Config, storage: Storage): void {
   const lineLength = process.stdout.columns || 40;
   const banner =
     "              _____     __  __" +
@@ -39,7 +50,8 @@ function logStartup(config: Config): void {
   with:
     Sonarr Quality Profile: ${config.sonarr.qualityProfileId ?? "not valid"}
     Sonarr Base Path: ${config.sonarr.rootFolderPath}
-    TVDB API Key: ${config.tvdb.apiKey ? "custom (configured)" : "built-in"}${line}`
+    TVDB API Key: ${config.tvdb.apiKey ? "custom (configured)" : "built-in"}
+    Data: ${storage.file ?? "in memory only"}${line}`
   );
 }
 
@@ -49,6 +61,7 @@ if (config.sonarr.qualityProfileId === undefined) {
     "SONARR_QUALITY_PROFILE_ID must be a whole number. Series can't be added until it is corrected."
   );
 }
+const storage = readStorage(config);
 const server = createServer(
   createApp({
     password: config.password,
@@ -59,7 +72,8 @@ const server = createServer(
   })
 );
 server.on("error", (error) => {
+  storage.db.close();
   fail(`Unable to listen on port ${config.port} (${errorCode(error) ?? error.name}).`);
 });
-shutDownOnSignal(server);
-server.listen(config.port, () => logStartup(config));
+shutDownOnSignal(server, () => storage.db.close());
+server.listen(config.port, () => logStartup(config, storage));

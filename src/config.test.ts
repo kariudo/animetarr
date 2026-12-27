@@ -33,7 +33,26 @@ describe("parseConfig", () => {
         rootFolderPath: "/downloads/anime/",
       },
       tvdb: { apiKey: "custom", pin: "1234" },
+      data: { dir: "data", isDefault: true, inImage: false },
     });
+  });
+
+  it("prefers DATA_DIR to the directory of the image", () => {
+    const image = { ...valid, IMAGE_DATA_DIR: "/data" };
+    expect(parseConfig(image).data).toEqual({ dir: "/data", isDefault: true, inImage: true });
+    expect(parseConfig({ ...image, DATA_DIR: " /other " }).data).toEqual({
+      dir: "/other",
+      isDefault: false,
+      inImage: true,
+    });
+  });
+
+  it.each(["", " ", '""', "''"])("treats DATA_DIR=%s as not set", (value) => {
+    expect(parseConfig({ ...valid, DATA_DIR: value }).data).toMatchObject({ dir: "data", isDefault: true });
+  });
+
+  it.each(["\"/my data\"", "'/my data'", " /my data "])("reads DATA_DIR=%s", (value) => {
+    expect(parseConfig({ ...valid, DATA_DIR: value }).data.dir).toBe("/my data");
   });
 
   it("does not need a port or TheTVDB settings", () => {

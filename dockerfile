@@ -21,12 +21,23 @@ WORKDIR /app
 
 # Don't set defaults for app settings here: they would override the values in a
 # mounted /app/.env. Startup names any required setting that is missing;
-# API_PORT, TVDB_API_KEY and TVDB_PIN are optional.
+# API_PORT, TVDB_API_KEY, TVDB_PIN and DATA_DIR are optional.
 ENV NODE_ENV=production
+# Not a setting: the data directory that is used unless DATA_DIR is set.
+ENV IMAGE_DATA_DIR=/data
 
 COPY package.json LICENSE.md ./
 COPY --from=server /build/dist ./dist
 COPY --from=ui /build/dist/ui ./dist/ui
+
+# A new named volume copies this owner and mode. Anyone may write, so that it
+# also works for a container that runs as another user (`user:` in Compose).
+# Not sticky (1777), which stops even root from opening another user's files.
+#
+# There is no VOLUME on purpose. It would give every container without a volume
+# an anonymous one, which looks like the data is kept, but is left behind when
+# the container is recreated. Without it, the server can tell and warns.
+RUN install -d -o node -g node -m 0777 /data
 
 EXPOSE 3000
 USER node

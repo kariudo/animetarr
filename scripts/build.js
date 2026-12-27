@@ -1,11 +1,12 @@
-// Bundles the server and its dependencies into one ES module, dist/app.js, and
-// the image's health check into dist/healthcheck.js.
+// Bundles the server and its dependencies into one ES module, dist/app.js,
+// the backup commands into dist/data.js and the health check into
+// dist/healthcheck.js.
 // The UI is built separately into dist/ui, so this must not clear dist.
 import { build } from "esbuild";
 
 await build({
   // The health check is a separate file so that it starts quickly.
-  entryPoints: { app: "src/index.ts", healthcheck: "src/healthcheck.ts" },
+  entryPoints: { app: "src/index.ts", data: "src/data.ts", healthcheck: "src/healthcheck.ts" },
   outdir: "dist",
   bundle: true,
   platform: "node",

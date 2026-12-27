@@ -56,7 +56,12 @@ function open(url: URL, { method, headers, body, signal }: HttpRequest): Promise
       headers: { "User-Agent": "node", "Accept-Encoding": "gzip, br", ...headers },
       signal,
     };
-    send(url, options, resolve).on("error", reject).end(body);
+    send(url, options, resolve)
+      .on("error", reject)
+      // Without a reply or an error, such as after a 101 that nobody asked for.
+      // Once either has arrived, this changes nothing.
+      .on("close", () => reject(new Error("The connection closed without a reply.")))
+      .end(body);
   });
 }
 
