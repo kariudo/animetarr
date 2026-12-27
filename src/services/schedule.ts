@@ -9,6 +9,7 @@ import {
   type Season,
   type SeasonResult,
   type ShowMatch,
+  type ShowResult,
 } from "../models";
 import type { AniList } from "./anichart";
 import { StorageError } from "./db";
@@ -47,12 +48,20 @@ export async function getSeason(
     season,
     matchThreshold: services.matcher.threshold,
     library,
-    shows: shows.map(({ media, match }) => ({
-      media,
-      match,
-      // Movies are in another library, which is not supported yet.
-      inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
-    })),
+    shows: shows.map((show) => toShowResult(show, ids)),
+  };
+}
+
+/** @param ids What the library has, or undefined if that is not known. */
+export function toShowResult(
+  { media, match }: { media: AnichartMedia; match: ShowMatch },
+  ids?: Set<number>
+): ShowResult {
+  return {
+    media,
+    match,
+    // Movies are in another library, which is not supported yet.
+    inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
   };
 }
 
@@ -86,7 +95,7 @@ async function getShows(
   return shows;
 }
 
-async function readLibrary(
+export async function readLibrary(
   sonarr: Sonarr
 ): Promise<{ library: LibraryStatus; ids?: Set<number> }> {
   try {

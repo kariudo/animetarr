@@ -9,6 +9,7 @@ import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
 import { StorageError } from "./services/db";
 import { IdMap } from "./services/idMap";
+import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sonarr } from "./services/sonarr";
@@ -67,21 +68,22 @@ if (config.sonarr.qualityProfileId === undefined) {
 const storage = readStorage(config);
 const kv = new KeyValueStore(storage.db);
 const idMap = new IdMap(kv);
+const anilist = new AniList();
+const tvdb = new TVDB(config.tvdb);
+const overrides = new MatchOverrides(storage.db);
+const matcher = new Matcher(
+  { tvdb, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
+  config.matchThreshold
+);
+const sonarr = new Sonarr(config.sonarr);
 const server = createServer(
   createApp({
     password: config.password,
     uiPath: findUiPath(),
-    anilist: new AniList(),
-    matcher: new Matcher(
-      {
-        tvdb: new TVDB(config.tvdb),
-        idMap,
-        overrides: new MatchOverrides(storage.db),
-        cache: new MatchCache(storage.db, MATCHER_VERSION),
-      },
-      config.matchThreshold
-    ),
-    sonarr: new Sonarr(config.sonarr),
+    anilist,
+    matcher,
+    sonarr,
+    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr }),
     kv,
   })
 );

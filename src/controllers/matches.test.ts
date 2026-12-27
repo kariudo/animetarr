@@ -1,0 +1,836 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { z } from "zod";
+
+import { createApp } from "../app";
+import { AniList } from "../services/anichart";
+import { Corrections } from "../services/corrections";
+import { type Database, openDatabase } from "../services/db";
+import { IdMap } from "../services/idMap";
+import { Matcher } from "../services/matcher";
+import { KeyValueStore, MatchCache, MatchOverrides } from "../services/repositories";
+import { Sonarr } from "../services/sonarr";
+import { TVDB } from "../services/tvdb";
+import { anilistPage, anilistShow } from "../testing/anilistShow";
+import {
+  listen,
+  type ReceivedRequest,
+  type StubReply,
+  stubService,
+  unusedAddress,
+} from "../testing/stubServer";
+
+const PASSWORD = "pass#word";
+const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
+
+let uiPath: string;
+beforeAll(() => {
+  uiPath = mkdtempSync(join(tmpdir(), "animetarr-ui-"));
+  writeFileSync(join(uiPath, "index.html"), "<app-root>");
+});
+afterAll(() => rmSync(uiPath, { recursive: true }));
+
+let log: string[];
+beforeEach(() => {
+  log = [];
+  for (const method of ["log", "debug", "warn", "error"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      log.push(args.join(" "));
+    });
+  }
+});
+
+/** Read a part of an answer, which is `unknown` until it is checked. */
+const read = <T>(schema: z.ZodType<T>, body: unknown): T => schema.parse(body);
+const withMatch = z.object({ match: z.unknown() });
+
+/** Something to wait for until it is opened. */
+function gate() {
+  let resolve = () => undefined as void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+type Respond = (request: ReceivedRequest, count: number) => StubReply | Promise<StubReply>;
+
+const START = { year: 2023, month: 9, day: 29 };
+/** Frieren (1) is a series, "Frieren: The Movie" (2) a movie, and 4 is not on AniList. */
+const SHOWS: Record<number, object> = {
+  1: anilistShow(1, "Frieren", { startDate: START }),
+  2: anilistShow(2, "Frieren: The Movie", { format: "MOVIE", startDate: START }),
+  3: anilistShow(3, "Nothing Like It", { startDate: START }),
+};
+
+const anilist: Respond = ({ body }) => {
+  const { variables } = read(
+    z.object({ variables: z.object({ id: z.number().optional(), format: z.string().optional() }) }),
+    body
+  );
+  if (variables.id !== undefined) {
+    return { json: anilistPage(variables.id in SHOWS ? [SHOWS[variables.id]] : []) };
+  }
+  return { json: anilistPage(variables.format === "TV" ? [SHOWS[1], SHOWS[3]] : []) };
+};
+
+function seriesRecord(id: number, name: string, seasons: number[], first = "2023-09-29") {
+  return {
+    id,
+    name,
+    slug: name.toLowerCase().replaceAll(" ", "-"),
+    image: `https://artworks.thetvdb.com/banners/${id}.jpg`,
+    status: { name: "Continuing" },
+    year: first.slice(0, 4),
+    firstAired: first,
+    originalCountry: "jpn",
+    defaultSeasonType: 1,
+    genres: [{ slug: "anime" }],
+    seasons: seasons.map((number) => ({ number, type: { id: 1 } })),
+    episodes: seasons.map((number) => ({
+      seasonNumber: number,
+      aired: number === 1 ? first : `${Number(first.slice(0, 4)) + number}-01-05`,
+    })),
+  };
+}
+
+const CATALOG: Record<number, ReturnType<typeof seriesRecord>> = {
+  9: seriesRecord(9, "Frieren", [0, 1, 2]),
+  10: seriesRecord(10, "Frieren Remake", [1], "2010-04-01"),
+};
+
+const searchEntry = (id: number, name: string) => ({
+  tvdb_id: String(id),
+  name,
+  country: "jpn",
+  first_air_time: id === 10 ? "2010-04-01" : "2023-09-29",
+  image_url: `https://artworks.thetvdb.com/banners/${id}.jpg`,
+  status: "Continuing",
+});
+
+/** TheTVDB with series 9 and 10. `delay` holds back the answers about a series. */
+function tvdbStub(
+  options: { results?: unknown[]; delay?: (id: number) => Promise<void> | undefined } = {}
+): Respond {
+  const results = options.results ?? [searchEntry(9, "Frieren"), searchEntry(10, "Frieren Remake")];
+  return async ({ url }) => {
+    const ok = (data: unknown) => ({ json: { status: "success", data } });
+    if (url === "/login") return ok({ token: "t" });
+    if (url.startsWith("/search")) return ok(results);
+    const slug = /^\/series\/slug\/([^/?]+)/.exec(url)?.[1];
+    if (slug) {
+      const found = Object.values(CATALOG).find((one) => one.slug === slug);
+      return found ? ok({ id: found.id }) : { status: 404, json: {} };
+    }
+    const id = Number(/^\/series\/(\d+)\/extended/.exec(url)?.[1]);
+    await options.delay?.(id);
+    // The ids from 100 are the many results of a search for "something".
+    if (id >= 100 && id < 200) return ok(seriesRecord(id, `Something ${id}`, [1], "2015-01-01"));
+    return id in CATALOG ? ok(CATALOG[id]) : { status: 404, json: {} };
+  };
+}
+
+async function start(
+  upstream: { tvdb?: Respond | string; sonarr?: Respond | string; dbPath?: string; db?: Database } = {}
+) {
+  const address = async (respond: Respond | string | undefined) =>
+    typeof respond === "string"
+      ? { baseUrl: respond, requests: [] as ReceivedRequest[] }
+      : stubService(respond ?? (() => ({ json: [] })));
+  const [anilistStub, tvdb, sonarr] = await Promise.all([
+    address(anilist),
+    address(upstream.tvdb ?? tvdbStub()),
+    address(upstream.sonarr ?? (() => ({ json: [{ tvdbId: 9 }] }))),
+  ]);
+  const quick = { timeoutMs: 300, retryDelayMs: 1 };
+  const db = upstream.db ?? openDatabase(upstream.dbPath ?? ":memory:");
+  onTestFinished(() => {
+    if (db.isOpen) db.close();
+  });
+  const kv = new KeyValueStore(db);
+  const overrides = new MatchOverrides(db);
+  const aniList = new AniList({ ...quick, baseUrl: anilistStub.baseUrl });
+  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl });
+  const matcher = new Matcher(
+    {
+      tvdb: tvdbClient,
+      idMap: new IdMap(kv),
+      overrides,
+      cache: new MatchCache(db, "test"),
+    },
+    85
+  );
+  const sonarrClient = new Sonarr(
+    { baseUrl: sonarr.baseUrl, apiKey: "k", rootFolderPath: "/anime/", qualityProfileId: "3" },
+    quick
+  );
+  const baseUrl = await listen(
+    createApp({
+      password: PASSWORD,
+      uiPath,
+      kv,
+      anilist: aniList,
+      matcher,
+      sonarr: sonarrClient,
+      corrections: new Corrections({
+        anilist: aniList,
+        tvdb: tvdbClient,
+        matcher,
+        overrides,
+        sonarr: sonarrClient,
+      }),
+    })
+  );
+  const request = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(baseUrl + path, {
+      ...init,
+      headers: { authorization, "content-type": "application/json", ...init.headers },
+    });
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Keep the text.
+    }
+    return { status: response.status, body };
+  };
+  const put = (id: number | string, body: unknown) =>
+    request(`/matches/${id}`, { method: "PUT", body: JSON.stringify(body) });
+  const remove = (id: number | string) => request(`/matches/${id}`, { method: "DELETE" });
+  const candidates = (id: number | string, q?: string) =>
+    request(`/matches/${id}/candidates${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`);
+  /** The match of a show as the season lists it. */
+  const listed = async (id: number) => {
+    const { body } = await request("/seasons/2023/fall");
+    const { shows } = read(
+      z.object({ shows: z.array(z.object({ media: z.object({ id: z.number() }), match: z.unknown() })) }),
+      body
+    );
+    return shows.find(({ media }) => media.id === id)?.match;
+  };
+  return { request, put, remove, candidates, listed, tvdb, sonarr, db, baseUrl };
+}
+
+const series9 = (season: number | null) => ({
+  state: "matched" as const,
+  kind: "series" as const,
+  tvdbId: 9,
+  season,
+});
+
+describe("access and ids", () => {
+  it("needs the password", async () => {
+    const { request } = await start();
+    for (const [method, path] of [
+      ["GET", "/matches/1/candidates"],
+      ["PUT", "/matches/1"],
+      ["DELETE", "/matches/1"],
+    ]) {
+      const none = await request(path, { method, headers: { authorization: "" } });
+      expect(none).toEqual({ status: 401, body: { message: "Unauthorized" } });
+      const wrong = await request(path, { method, headers: { authorization: "Basic wrong" } });
+      expect(wrong.status).toBe(401);
+    }
+  });
+
+  it.each(["abc", "0", "-1", "1.5", "0x10", "99999999999", "2147483648"])(
+    "answers 400 for the id %s",
+    async (id) => {
+      const { candidates, put, remove } = await start();
+      for (const response of [await candidates(id), await put(id, { state: "hidden" }), await remove(id)]) {
+        expect(response).toEqual({
+          status: 400,
+          body: { message: "The AniList id must be a positive whole number." },
+        });
+      }
+    }
+  );
+
+  it("answers 404 for a show that AniList does not have", async () => {
+    const { candidates, put, remove, db } = await start();
+    const missing = { status: 404, body: { message: "AniList has no show with the id 4." } };
+    expect(await candidates(4)).toEqual(missing);
+    expect(await put(4, { state: "hidden" })).toEqual(missing);
+    expect(await remove(4)).toEqual(missing);
+    expect(db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+  });
+});
+
+describe("GET /matches/:anilistId/candidates", () => {
+  it("returns the match with what a picker needs", async () => {
+    const { candidates } = await start();
+    const { status, body } = await candidates(1);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      anilistId: 1,
+      kind: "series",
+      current: { status: "matched", target: { kind: "series", tvdbId: 9, season: 1 } },
+      search: null,
+      candidates: [
+        {
+          tvdbId: 9,
+          title: "Frieren",
+          year: 2023,
+          image: "https://artworks.thetvdb.com/banners/9.jpg",
+          status: "Continuing",
+          link: "https://thetvdb.com/dereferrer/series/9",
+          seasons: [0, 1, 2],
+          inLibrary: true,
+          target: { kind: "series", tvdbId: 9, season: 1 },
+        },
+      ],
+    });
+    const [first] = read(
+      z.object({ candidates: z.array(z.object({ confidence: z.number(), reasons: z.array(z.string()) })) }),
+      body
+    ).candidates;
+    expect(first.confidence).toBeGreaterThanOrEqual(85);
+    expect(first.reasons.length).toBeGreaterThan(0);
+  });
+
+  it("says that a series is not in the library, or that it is not known", async () => {
+    const away = await start({ sonarr: () => ({ json: [{ tvdbId: 77 }] }) });
+    expect(await away.candidates(1)).toMatchObject({ body: { candidates: [{ inLibrary: false }] } });
+    const down = await start({ sonarr: await unusedAddress() });
+    expect(await down.candidates(1)).toMatchObject({
+      status: 200,
+      body: { candidates: [{ inLibrary: null }] },
+    });
+  });
+
+  it("still returns the alternatives when TheTVDB can't tell more about them", async () => {
+    let isDown = false;
+    const stub = tvdbStub();
+    const { candidates } = await start({
+      tvdb: (request, count) =>
+        isDown && request.url.includes("/extended") ? { status: 500, json: {} } : stub(request, count),
+    });
+    await candidates(1);
+    isDown = true;
+    // Nothing has been said about 10 yet; asking for 1 again uses what it knew.
+    expect(await candidates(1)).toMatchObject({ status: 200 });
+    // A series that was not looked at is shown by the name that the matcher knew.
+    const fresh = await start({
+      tvdb: (request, count) => {
+        const done = stub(request, count);
+        return request.url.includes("/series/9/extended") && count > 3
+          ? { status: 500, json: {} }
+          : done;
+      },
+    });
+    expect((await fresh.candidates(1)).status).toBe(200);
+  });
+
+  it("searches for a title, best fit first, and bounds the results", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => searchEntry(100 + i, `Something ${i}`));
+    const { candidates, tvdb } = await start({
+      tvdb: tvdbStub({
+        results: [...many, searchEntry(9, "Frieren"), searchEntry(10, "Frieren Remake")],
+      }),
+    });
+    const { status, body } = await candidates(1, "  frieren  ");
+    expect(status).toBe(200);
+    const { search } = read(
+      z.object({
+        search: z.object({
+          query: z.string(),
+          type: z.string(),
+          results: z.array(z.object({ tvdbId: z.number() })),
+          message: z.null(),
+        }),
+      }),
+      body
+    );
+    expect(search).toMatchObject({ query: "frieren", type: "text", message: null });
+    expect(search.results.length).toBe(8);
+    expect(search.results[0].tvdbId).toBe(9);
+    expect(search.results.map(({ tvdbId }) => tvdbId)).toContain(10);
+    // The match of the show was searched for with its own title.
+    expect(tvdb.requests.filter(({ url }) => url.includes("query=frieren&"))).toHaveLength(1);
+    // 8 series to describe, and the one that the show is matched to.
+    expect(tvdb.requests.filter(({ url }) => url.includes("/extended")).length).toBeLessThanOrEqual(9);
+  });
+
+  it("drops a result that TheTVDB no longer has, and says when there is none", async () => {
+    const { candidates } = await start({
+      tvdb: tvdbStub({ results: [searchEntry(9, "Frieren"), searchEntry(555, "Frieren Gone")] }),
+    });
+    const { body } = await candidates(1, "frieren");
+    expect(read(z.object({ search: z.object({ results: z.array(z.unknown()) }) }), body).search.results).toHaveLength(1);
+
+    const none = await start({ tvdb: tvdbStub({ results: [] }) });
+    expect(await none.candidates(1, "zzz")).toMatchObject({
+      body: { search: { results: [], message: "TheTVDB found no series with this title." } },
+    });
+  });
+
+  it("shows the results of a search that could not look at each series", async () => {
+    const stub = tvdbStub();
+    const { candidates } = await start({
+      tvdb: (request, count) =>
+        request.url.includes("/series/10/extended") ? { status: 500, json: {} } : stub(request, count),
+    });
+    const { body } = await candidates(1, "frieren");
+    const { results } = read(
+      z.object({
+        search: z.object({ results: z.array(z.object({ tvdbId: z.number(), seasons: z.unknown() })) }),
+      }),
+      body
+    ).search;
+    expect(results.find(({ tvdbId }) => tvdbId === 10)?.seasons).toBeNull();
+    expect(results.find(({ tvdbId }) => tvdbId === 9)?.seasons).toEqual([0, 1, 2]);
+  });
+
+  it("looks up an id of TheTVDB", async () => {
+    const { candidates } = await start();
+    expect(await candidates(1, " 10 ")).toMatchObject({
+      status: 200,
+      body: {
+        search: {
+          type: "id",
+          message: null,
+          results: [{ tvdbId: 10, title: "Frieren Remake", seasons: [1], inLibrary: false }],
+        },
+      },
+    });
+    expect(await candidates(1, "424242")).toMatchObject({
+      status: 200,
+      body: { search: { type: "id", results: [], message: "TheTVDB has no such series." } },
+    });
+  });
+
+  it.each([
+    ["https://thetvdb.com/series/frieren", 9, 1],
+    ["https://www.thetvdb.com/series/Frieren/", 9, 1],
+    ["thetvdb.com/series/frieren", 9, 1],
+    ["https://thetvdb.com/series/frieren/seasons/official/2", 9, 2],
+    ["https://thetvdb.com/series/frieren/seasons/aired/0", 9, 0],
+    ["https://thetvdb.com/series/9", 9, 1],
+    ["https://thetvdb.com/dereferrer/series/9", 9, 1],
+    ["https://thetvdb.com/?tab=series&id=9", 9, 1],
+    ["https://thetvdb.com/series/frieren-remake/seasons/official/1", 10, 1],
+  ])("reads the address %s", async (address, tvdbId, season) => {
+    const { candidates } = await start();
+    const { body } = await candidates(1, address);
+    expect(body).toMatchObject({
+      search: { type: "url", results: [{ tvdbId, target: { tvdbId, season } }] },
+    });
+  });
+
+  it("explains an address with a season that the series does not have, or in another order", async () => {
+    const { candidates } = await start();
+    expect(await candidates(1, "https://thetvdb.com/series/frieren/seasons/official/7")).toMatchObject({
+      body: {
+        search: {
+          message: "The series has no season 7.",
+          results: [{ tvdbId: 9, target: { season: 1 } }],
+        },
+      },
+    });
+    const dvd = await candidates(1, "https://thetvdb.com/series/frieren/seasons/dvd/2");
+    expect(dvd).toMatchObject({ body: { search: { results: [{ tvdbId: 9 }] } } });
+    expect(read(z.object({ search: z.object({ message: z.string() }) }), dvd.body).search.message).toContain(
+      '"dvd" order'
+    );
+  });
+
+  it("says when an address names a series that does not exist", async () => {
+    const { candidates } = await start();
+    expect(await candidates(1, "https://thetvdb.com/series/no-such-show")).toMatchObject({
+      body: { search: { type: "url", results: [], message: "TheTVDB has no such series." } },
+    });
+  });
+
+  it.each([
+    "https://example.com/series/frieren",
+    "https://thetvdb.com.example.com/series/frieren",
+    "https://notthetvdb.com/series/frieren",
+    "https://thetvdb.com/movies/frieren",
+    "https://thetvdb.com/series/",
+    "https://thetvdb.com/series/a b",
+    "ftp://thetvdb.com/series/x",
+    "0",
+  ])("refuses the address %s", async (address) => {
+    const { candidates, tvdb } = await start();
+    const { status } = await candidates(1, address);
+    expect(status).toBe(400);
+    expect(tvdb.requests).toHaveLength(0);
+  });
+
+  it("bounds the length of the query and takes it once", async () => {
+    const { candidates, request } = await start();
+    expect((await candidates(1, "x".repeat(200))).status).toBe(200);
+    expect(await candidates(1, "x".repeat(201))).toMatchObject({
+      status: 400,
+      body: { message: "q must be text of at most 200 characters, given once." },
+    });
+    expect((await request("/matches/1/candidates?q=a&q=b")).status).toBe(400);
+    // Nothing to search for.
+    expect(await candidates(1, "   ")).toMatchObject({ body: { search: null } });
+  });
+
+  it("says that TheTVDB is unavailable instead of returning no results", async () => {
+    const down = await start({ tvdb: () => ({ status: 500, json: {} }) });
+    expect(await down.candidates(1, "frieren")).toEqual({
+      status: 502,
+      body: { message: "Unable to log in to TheTVDB: TheTVDB answered with an error (HTTP 500)." },
+    });
+    const unreachable = await start({ tvdb: await unusedAddress() });
+    expect((await unreachable.candidates(1, "9")).status).toBe(502);
+    expect(await unreachable.candidates(1)).toMatchObject({
+      status: 200,
+      body: { current: { status: "error" }, candidates: [] },
+    });
+  });
+
+  it("does not search for a movie yet", async () => {
+    const { candidates, tvdb } = await start();
+    expect(await candidates(2, "frieren")).toEqual({
+      status: 501,
+      body: {
+        message:
+          "Searching for a movie is not available yet. It needs Radarr, which is not supported yet.",
+      },
+    });
+    expect(tvdb.requests).toHaveLength(0);
+    expect(await candidates(2)).toMatchObject({ status: 200, body: { kind: "movie", search: null } });
+  });
+});
+
+describe("PUT /matches/:anilistId", () => {
+  it("saves a series and season, and returns the show as /seasons does", async () => {
+    const { put, listed, request } = await start();
+    const { status, body } = await put(1, series9(2));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      media: { id: 1, title: { english: "Frieren" } },
+      match: {
+        status: "matched",
+        method: "override",
+        confidence: 100,
+        target: { kind: "series", tvdbId: 9, season: 2 },
+      },
+      inLibrary: true,
+    });
+    // The same show and match that the season has.
+    const season = read(
+      z.object({ shows: z.array(z.unknown()) }),
+      (await request("/seasons/2023/fall")).body
+    );
+    expect(season.shows).toContainEqual(body);
+    expect(await listed(1)).toEqual(read(withMatch, body).match);
+  });
+
+  it("applies at once to the old /schedule route", async () => {
+    const { put, request } = await start();
+    await put(3, series9(null));
+    const { body } = await request("/schedule/2023/fall");
+    expect(body).toMatchObject([{}, { data: { id: 3 }, tvdbId: 9, matchStatus: "matched" }]);
+  });
+
+  it("accepts an unknown season, and the specials", async () => {
+    const { put } = await start();
+    expect(await put(1, series9(null))).toMatchObject({
+      body: { match: { target: { tvdbId: 9, season: null } } },
+    });
+    expect(await put(1, series9(0))).toMatchObject({
+      body: { match: { target: { tvdbId: 9, season: 0 } } },
+    });
+  });
+
+  it("refuses a series or season that TheTVDB does not have", async () => {
+    const { put, listed, db } = await start();
+    expect(await put(1, { ...series9(1), tvdbId: 555 })).toEqual({
+      status: 404,
+      body: { message: "TheTVDB has no series with the id 555." },
+    });
+    expect(await put(1, series9(3))).toEqual({
+      status: 422,
+      body: {
+        message:
+          "The series 9 has no season 3 on TheTVDB. It has seasons 1, 2 and specials. If it is not known, leave the season out.",
+      },
+    });
+    expect(db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+    expect(await listed(1)).toMatchObject({ method: "search" });
+  });
+
+  it("saves a movie without asking anyone", async () => {
+    const { put, tvdb, candidates } = await start();
+    const { status, body } = await put(2, { state: "matched", kind: "movie", tmdbId: 55 });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      media: { id: 2 },
+      match: { status: "matched", target: { kind: "movie", tmdbId: 55 } },
+      inLibrary: null,
+    });
+    expect(tvdb.requests).toHaveLength(0);
+    expect(await candidates(2)).toMatchObject({
+      body: { current: { target: { kind: "movie", tmdbId: 55 } } },
+    });
+  });
+
+  it("marks a show as not listed, or hides it", async () => {
+    const { put, listed } = await start();
+    expect(await put(1, { state: "not-listed" })).toMatchObject({
+      status: 200,
+      body: { match: { status: "not-listed", target: null, method: "override" }, inLibrary: null },
+    });
+    expect(await listed(1)).toMatchObject({ status: "not-listed" });
+    expect(await put(1, { state: "hidden" })).toMatchObject({
+      body: { match: { status: "hidden", target: null, restores: null } },
+    });
+    expect(await listed(1)).toMatchObject({ status: "hidden" });
+  });
+
+  it("keeps the match of a hidden show, and restores it when it is shown again", async () => {
+    const { put, listed } = await start();
+    await put(1, series9(2));
+    expect(await put(1, { state: "hidden" })).toMatchObject({
+      body: { match: { status: "hidden", restores: { kind: "series", tvdbId: 9, season: 2 } } },
+    });
+    // Hiding it again changes nothing.
+    expect(await put(1, { state: "hidden" })).toMatchObject({
+      body: { match: { restores: { kind: "series", tvdbId: 9, season: 2 } } },
+    });
+    expect(await put(1, { state: "unhide" })).toMatchObject({
+      status: 200,
+      body: { match: { status: "matched", target: { tvdbId: 9, season: 2 }, method: "override" } },
+    });
+    expect(await listed(1)).toMatchObject({ status: "matched", target: { season: 2 } });
+  });
+
+  it("goes back to automatic matching when a show without a correction is shown again", async () => {
+    const { put } = await start();
+    await put(1, { state: "hidden" });
+    expect(await put(1, { state: "unhide" })).toMatchObject({
+      status: 200,
+      body: { match: { method: "search", target: { tvdbId: 9 } } },
+    });
+    expect(await put(1, { state: "unhide" })).toEqual({
+      status: 409,
+      body: { message: "This show is not hidden." },
+    });
+  });
+
+  it("forgets the kept match when another one is chosen, or when it is not listed", async () => {
+    const { put } = await start();
+    await put(1, series9(2));
+    await put(1, { state: "hidden" });
+    await put(1, series9(1));
+    await put(1, { state: "hidden" });
+    expect(await put(1, { state: "unhide" })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    await put(1, { state: "not-listed" });
+    expect(await put(1, { state: "hidden" })).toMatchObject({
+      body: { match: { restores: null } },
+    });
+  });
+
+  it.each([
+    ["no body", undefined],
+    ["an empty object", {}],
+    ["a list", []],
+    ["an unknown state", { state: "wanted" }],
+    ["no season", { state: "matched", kind: "series", tvdbId: 9 }],
+    ["a text season", { state: "matched", kind: "series", tvdbId: 9, season: "1" }],
+    ["a negative season", { state: "matched", kind: "series", tvdbId: 9, season: -1 }],
+    ["a fractional season", { state: "matched", kind: "series", tvdbId: 9, season: 1.5 }],
+    ["a huge season", { state: "matched", kind: "series", tvdbId: 9, season: 1000 }],
+    ["a text id", { state: "matched", kind: "series", tvdbId: "9", season: 1 }],
+    ["no id", { state: "matched", kind: "series", season: 1 }],
+    ["an id of zero", { state: "matched", kind: "series", tvdbId: 0, season: 1 }],
+    ["an id that is too large", { state: "matched", kind: "series", tvdbId: 1e12, season: 1 }],
+    ["no kind", { state: "matched", tvdbId: 9, season: 1 }],
+    ["an unknown kind", { state: "matched", kind: "book", tvdbId: 9, season: 1 }],
+    ["a movie with a TVDB id", { state: "matched", kind: "movie", tvdbId: 9 }],
+    ["a movie with a season", { state: "matched", kind: "movie", tmdbId: 9, season: 1 }],
+    ["a movie without an id", { state: "matched", kind: "movie" }],
+    ["extra fields", { state: "hidden", tvdbId: 9 }],
+    ["a target for not-listed", { state: "not-listed", season: 1 }],
+  ])("answers 400 for %s", async (_name, body) => {
+    const { request, tvdb, db } = await start();
+    const response = await request("/matches/1", {
+      method: "PUT",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+    expect(read(z.object({ message: z.string() }), response.body).message).toContain("The body must be");
+    expect(tvdb.requests).toHaveLength(0);
+    expect(db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+  });
+
+  it("answers 400 for a body that is not JSON, without logging it", async () => {
+    const { request } = await start();
+    const response = await request("/matches/1", { method: "PUT", body: '{"state": hunter2' });
+    expect(response).toEqual({ status: 400, body: { message: "The request body is not valid JSON." } });
+    expect(log.join()).not.toContain("hunter2");
+  });
+
+  it("does not save a series that it could not check when TheTVDB is down", async () => {
+    const down = await start({ tvdb: () => ({ status: 500, json: {} }) });
+    expect(await down.put(1, series9(1))).toEqual({
+      status: 502,
+      body: { message: "Unable to log in to TheTVDB: TheTVDB answered with an error (HTTP 500)." },
+    });
+    const away = await start({ tvdb: await unusedAddress() });
+    expect((await away.put(1, series9(1))).status).toBe(502);
+    expect(away.db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+
+    const stub = tvdbStub();
+    const slow = await start({
+      tvdb: (request, count) => (request.url.includes("/extended") ? "stall" : stub(request, count)),
+    });
+    expect((await slow.put(1, series9(1))).status).toBe(504);
+    expect(slow.db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+  });
+
+  it("does not need TheTVDB to hide or to mark a show", async () => {
+    const { put } = await start({ tvdb: await unusedAddress() });
+    expect((await put(1, { state: "hidden" })).status).toBe(200);
+    expect((await put(1, { state: "not-listed" })).status).toBe(200);
+  });
+
+  it("still answers when the library can't be read", async () => {
+    const { put } = await start({ sonarr: await unusedAddress() });
+    expect(await put(1, series9(1))).toMatchObject({ status: 200, body: { inLibrary: null } });
+  });
+
+  it("answers 405 or 404 for other methods", async () => {
+    const { request } = await start();
+    expect((await request("/matches/1", { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await request("/matches/1/candidates", { method: "PUT", body: "{}" })).status).toBe(404);
+  });
+});
+
+describe("DELETE /matches/:anilistId", () => {
+  it("goes back to the automatic match and returns it", async () => {
+    const { put, remove, listed } = await start();
+    await put(3, series9(2));
+    expect(await listed(3)).toMatchObject({ method: "override" });
+    const { status, body } = await remove(3);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ media: { id: 3 } });
+    const { method } = read(z.object({ match: z.object({ method: z.string() }) }), body).match;
+    expect(["mapping", "relation", "search"]).toContain(method);
+    expect(await listed(3)).toEqual(read(withMatch, body).match);
+    // Nothing to undo is not an error.
+    expect(await remove(3)).toMatchObject({ status: 200 });
+  });
+
+  it("forgets a kept match too", async () => {
+    const { put, remove, request } = await start();
+    await put(1, series9(2));
+    await put(1, { state: "hidden" });
+    expect(await remove(1)).toMatchObject({ body: { match: { status: "matched", method: "search" } } });
+    expect((await request("/matches/1", { method: "PUT", body: '{"state":"unhide"}' })).status).toBe(409);
+  });
+
+  it("shows an error for the match if the automatic match can't be found", async () => {
+    const { put, remove, db } = await start();
+    await put(1, { state: "hidden" });
+    void db;
+    const down = await start({ tvdb: await unusedAddress(), db });
+    expect(await down.remove(1)).toMatchObject({
+      status: 200,
+      body: { match: { status: "error", target: null } },
+    });
+    expect(db.prepare("SELECT * FROM match_override").all()).toEqual([]);
+    void remove;
+  });
+});
+
+describe("edits at the same time", () => {
+  it("applies them in the order they came, so the last one is what stays", async () => {
+    const latch = gate();
+    const { put, remove, listed } = await start({
+      tvdb: tvdbStub({ delay: (id) => (id === 9 ? latch.promise : undefined) }),
+    });
+    const first = put(1, series9(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = put(1, { state: "not-listed" });
+    const third = remove(1);
+    const fourth = put(1, { state: "hidden" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    latch.resolve();
+    const [a, b, c, d] = await Promise.all([first, second, third, fourth]);
+    expect(a).toMatchObject({ status: 200, body: { match: { status: "matched" } } });
+    expect(b).toMatchObject({ status: 200, body: { match: { status: "not-listed" } } });
+    expect(c).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    expect(d).toMatchObject({ status: 200, body: { match: { status: "hidden" } } });
+    expect(await listed(1)).toMatchObject({ status: "hidden" });
+  });
+
+  it("does not hold up other shows or later edits after a failure", async () => {
+    const latch = gate();
+    const { put, listed } = await start({
+      tvdb: tvdbStub({ delay: (id) => (id === 9 ? latch.promise : undefined) }),
+    });
+    const slow = put(1, { ...series9(1), tvdbId: 555 });
+    const other = await put(3, { state: "hidden" });
+    expect(other.status).toBe(200);
+    latch.resolve();
+    expect((await slow).status).toBe(404);
+    expect((await put(1, { state: "hidden" })).status).toBe(200);
+    expect(await listed(1)).toMatchObject({ status: "hidden" });
+  });
+
+  it("answers a request that was not waited for without harm", async () => {
+    const latch = gate();
+    const { baseUrl, listed } = await start({
+      tvdb: tvdbStub({ delay: (id) => (id === 9 ? latch.promise : undefined) }),
+    });
+    const abort = new AbortController();
+    const pending = fetch(`${baseUrl}/matches/1`, {
+      method: "PUT",
+      headers: { authorization, "content-type": "application/json" },
+      body: JSON.stringify(series9(1)),
+      signal: abort.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    abort.abort();
+    await expect(pending).rejects.toThrow();
+    // Time for the server to notice, before TheTVDB answers.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    latch.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await listed(1)).toMatchObject({ method: "search" });
+    expect(log.filter((line) => line.includes("failed"))).toEqual([]);
+  });
+});
+
+describe("persistence", () => {
+  it("keeps corrections after a restart, and undoes them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "animetarr-db-"));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const dbPath = join(dir, "animetarr.db");
+
+    const before = await start({ dbPath });
+    await before.put(1, series9(2));
+    await before.put(3, series9(1));
+    await before.put(3, { state: "hidden" });
+    before.db.close();
+
+    const after = await start({ dbPath });
+    expect(await after.listed(1)).toMatchObject({
+      method: "override",
+      target: { tvdbId: 9, season: 2 },
+    });
+    expect(await after.listed(3)).toMatchObject({
+      status: "hidden",
+      restores: { tvdbId: 9, season: 1 },
+    });
+    expect(await after.put(3, { state: "unhide" })).toMatchObject({
+      body: { match: { status: "matched", target: { season: 1 } } },
+    });
+    expect(await after.remove(1)).toMatchObject({ body: { match: { method: "search" } } });
+    after.db.close();
+
+    const last = await start({ dbPath });
+    expect(await last.listed(1)).toMatchObject({ method: "search" });
+    expect(await last.listed(3)).toMatchObject({ method: "override" });
+  });
+});

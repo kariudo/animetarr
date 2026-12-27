@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 
 import { createApp } from "./app";
 import { AniList } from "./services/anichart";
+import { Corrections } from "./services/corrections";
 import { openDatabase } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
@@ -94,30 +95,42 @@ async function start(
   const db = openDatabase(":memory:");
   onTestFinished(() => db.close());
   const kv = new KeyValueStore(db);
+  const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl });
+  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl });
+  const overrides = new MatchOverrides(db);
+  const matcher = new Matcher(
+    {
+      tvdb: tvdbClient,
+      idMap: new IdMap(kv),
+      overrides,
+      cache: new MatchCache(db, "test"),
+    },
+    85
+  );
+  const sonarrClient = new Sonarr(
+    {
+      baseUrl: sonarr.baseUrl,
+      apiKey: "sonarr-key",
+      rootFolderPath: "/anime/",
+      ...sonarrSettings,
+    },
+    quick
+  );
   const baseUrl = await listen(
     createApp({
       password: PASSWORD,
       uiPath,
       kv,
-      anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl }),
-      matcher: new Matcher(
-        {
-          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl }),
-          idMap: new IdMap(kv),
-          overrides: new MatchOverrides(db),
-          cache: new MatchCache(db, "test"),
-        },
-        85
-      ),
-      sonarr: new Sonarr(
-        {
-          baseUrl: sonarr.baseUrl,
-          apiKey: "sonarr-key",
-          rootFolderPath: "/anime/",
-          ...sonarrSettings,
-        },
-        quick
-      ),
+      anilist: aniList,
+      matcher,
+      sonarr: sonarrClient,
+      corrections: new Corrections({
+        anilist: aniList,
+        tvdb: tvdbClient,
+        matcher,
+        overrides,
+        sonarr: sonarrClient,
+      }),
     })
   );
   const request = async (path: string, init: RequestInit = {}) => {

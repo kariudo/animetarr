@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+
+import { parseQuery } from "./tvdbLink";
+
+describe("parseQuery", () => {
+  it.each(["frieren", "Sousou no Frieren", "  a 1  ", "12345678901", "1.5", "-3", "thetvdb", "9 lives"])(
+    "takes %j as a title",
+    (text) => {
+      expect(parseQuery(text)).toEqual({ type: "text", text: text.trim() });
+    }
+  );
+
+  it("reads an id", () => {
+    expect(parseQuery(" 81189 ")).toEqual({
+      type: "reference",
+      kind: "id",
+      reference: { type: "id", tvdbId: 81189 },
+    });
+  });
+
+  it.each(["0", "00", "2147483648", "9999999999"])("refuses the id %s", (text) => {
+    expect(parseQuery(text)).toBeUndefined();
+  });
+
+  it.each([
+    ["https://thetvdb.com/series/frieren", { type: "slug", slug: "frieren" }],
+    ["HTTP://WWW.THETVDB.COM/series/Frieren", { type: "slug", slug: "frieren" }],
+    ["thetvdb.com/series/frieren/", { type: "slug", slug: "frieren" }],
+    ["www.thetvdb.com/series/frieren#top", { type: "slug", slug: "frieren" }],
+    ["https://thetvdb.com/series/frieren/seasons/official/3", { type: "slug", slug: "frieren", season: 3 }],
+    ["https://thetvdb.com/series/frieren/seasons/aired/0", { type: "slug", slug: "frieren", season: 0 }],
+    ["https://thetvdb.com/series/frieren/seasons/default/2?x=1", { type: "slug", slug: "frieren", season: 2 }],
+    ["https://thetvdb.com/series/frieren/allseasons/official", { type: "slug", slug: "frieren" }],
+    ["https://thetvdb.com/series/81189", { type: "id", tvdbId: 81189 }],
+    ["https://thetvdb.com/dereferrer/series/81189", { type: "id", tvdbId: 81189 }],
+    ["https://thetvdb.com/?tab=series&id=81189", { type: "id", tvdbId: 81189 }],
+    ["https://thetvdb.com/index.php?tab=series&id=81189&lid=7", { type: "id", tvdbId: 81189 }],
+  ])("reads the address %s", (address, reference) => {
+    expect(parseQuery(address)).toMatchObject({ type: "reference", kind: "url", reference });
+  });
+
+  it("explains a season in an order that Sonarr does not use", () => {
+    const query = parseQuery("https://thetvdb.com/series/frieren/seasons/dvd/2");
+    expect(query).toMatchObject({ reference: { type: "slug", slug: "frieren" } });
+    expect(JSON.stringify(query)).toContain("Sonarr does not use");
+    expect(JSON.stringify(query)).not.toContain('"season"');
+  });
+
+  it.each([
+    "https://example.com/series/frieren",
+    "https://thetvdb.com.example.com/series/frieren",
+    "https://example.com/?u=https://thetvdb.com/series/frieren",
+    "https://user@example.com/thetvdb.com/series/x",
+    "https://thetvdb.com@example.com/series/x",
+    "https://thetvdb.com/movies/frieren",
+    "https://thetvdb.com/series",
+    "https://thetvdb.com/series/not valid!",
+    "https://thetvdb.com/series/" + "a".repeat(101),
+    "https://thetvdb.com/?tab=series&id=abc",
+    "https://thetvdb.com/?tab=movie&id=5",
+    "ftp://thetvdb.com/series/x",
+    "javascript://thetvdb.com/series/x",
+    "https://",
+  ])("refuses %s", (address) => {
+    expect(parseQuery(address)).toBeUndefined();
+  });
+});
