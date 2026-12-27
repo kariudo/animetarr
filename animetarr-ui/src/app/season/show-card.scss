@@ -87,6 +87,11 @@ h2 {
   span + span::before {
     content: " · ";
   }
+
+  .category {
+    font-weight: 600;
+    color: var(--mat-sys-on-surface);
+  }
 }
 
 .description {
@@ -108,6 +113,14 @@ footer {
   min-width: 0;
   font-size: 0.75rem;
   line-height: 1.35;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.unsupported {
+  padding-right: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: right;
   color: var(--mat-sys-on-surface-variant);
 }
 

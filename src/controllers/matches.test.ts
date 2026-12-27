@@ -9,7 +9,7 @@ import { createApp } from "../app";
 import { AniList } from "../services/anichart";
 import { Corrections } from "../services/corrections";
 import { type Database, openDatabase } from "../services/db";
-import { IdMap } from "../services/idMap";
+import { IdMap, type MappedIds } from "../services/idMap";
 import { Matcher } from "../services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "../services/repositories";
 import { Sonarr } from "../services/sonarr";
@@ -69,14 +69,14 @@ const SHOWS: Record<number, object> = {
 };
 
 const anilist: Respond = ({ body }) => {
-  const { variables } = read(
-    z.object({ variables: z.object({ id: z.number().optional(), format: z.string().optional() }) }),
+  const { query, variables } = read(
+    z.object({ query: z.string(), variables: z.object({ id: z.number().optional() }) }),
     body
   );
   if (variables.id !== undefined) {
     return { json: anilistPage(variables.id in SHOWS ? [SHOWS[variables.id]] : []) };
   }
-  return { json: anilistPage(variables.format === "TV" ? [SHOWS[1], SHOWS[3]] : []) };
+  return { json: anilistPage(query.includes("season: $season") ? [SHOWS[1], SHOWS[3]] : []) };
 };
 
 function seriesRecord(id: number, name: string, seasons: number[], first = "2023-09-29") {
@@ -147,6 +147,8 @@ async function start(
     anilist?: Respond | string;
     tvdb?: Respond | string;
     sonarr?: Respond | string;
+    /** What the community mapping has, by AniList id. */
+    mapping?: Record<number, MappedIds>;
     dbPath?: string;
     db?: Database;
   } = {}
@@ -169,10 +171,13 @@ async function start(
   const overrides = new MatchOverrides(db);
   const aniList = new AniList({ ...quick, baseUrl: anilistStub.baseUrl });
   const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl });
+  const idMap = new IdMap(kv);
+  const { mapping } = upstream;
+  if (mapping) vi.spyOn(idMap, "get").mockImplementation((id) => mapping[id]);
   const matcher = new Matcher(
     {
       tvdb: tvdbClient,
-      idMap: new IdMap(kv),
+      idMap,
       overrides,
       cache: new MatchCache(db, "test"),
     },
@@ -555,12 +560,13 @@ describe("PUT /matches/:anilistId", () => {
       },
       inLibrary: true,
     });
-    // The same show and match that the season has.
+    // The same show and match that the season has, but only a season knows this.
+    expect(body).not.toHaveProperty("isContinuing");
     const season = read(
       z.object({ shows: z.array(z.unknown()) }),
       (await request("/seasons/2023/fall")).body
     );
-    expect(season.shows).toContainEqual(body);
+    expect(season.shows).toContainEqual({ ...z.record(z.string(), z.unknown()).parse(body), isContinuing: false });
     expect(await listed(1)).toEqual(read(withMatch, body).match);
   });
 
@@ -1036,6 +1042,89 @@ describe("what a reopened dialog shows", () => {
     await put(3, { state: "not-listed" });
     await put(3, { state: "hidden" });
     expect(await candidates(3)).toMatchObject({ body: { restores: { state: "not-listed" } } });
+  });
+});
+
+describe("other formats", () => {
+  const FRIEREN = { id: 1, title: { romaji: null, native: null, english: "Frieren" }, siteUrl: null };
+  const ova = anilistShow(5, "Frieren: Mini Stories", {
+    format: "OVA",
+    startDate: START,
+    synonyms: ["Frieren"],
+    relations: {
+      edges: [{ relationType: "PARENT", node: { ...FRIEREN, type: "ANIME", format: "TV" } }],
+    },
+  });
+  const movie = anilistShow(6, "Some Movie", { format: "MOVIE", startDate: START });
+  const continuing = anilistShow(7, "Frieren", {
+    season: "SUMMER", seasonYear: 2023, status: "RELEASING", startDate: START,
+  });
+  const upstream = {
+    anilist: (({ body }) => {
+      const query = JSON.stringify(body);
+      if (query.includes("status: RELEASING")) return { json: anilistPage([continuing]) };
+      const { id } = read(z.object({ variables: z.object({ id: z.number().optional() }) }), body).variables;
+      if (id !== undefined) return { json: anilistPage([ova, movie].filter((show) => show.id === id)) };
+      return { json: anilistPage(query.includes("season: $season") ? [ova, movie] : []) };
+    }) satisfies Respond,
+    mapping: { 1: { tvdbId: 9, season: 1 }, 6: { tmdbMovieIds: [55] } },
+  };
+
+  it.each([
+    ["an OVA", 5, { state: "matched", kind: "series", tvdbId: 9, season: 0 }, false],
+    ["a movie", 6, { state: "matched", kind: "movie", tmdbId: 77 }, false],
+    ["a continuing show", 7, { state: "matched", kind: "series", tvdbId: 10, season: 1 }, true],
+  ])("corrects, hides and restores %s", async (_what, id, { state, ...target }, isContinuing) => {
+    const { request, put, remove } = await start(upstream);
+    const listed = async () => {
+      const { body } = await request("/seasons/2023/fall?continuing=true");
+      const shows = z.object({ shows: z.array(z.looseObject({ media: z.object({ id: z.number() }) })) });
+      return read(shows, body).shows.find(({ media }) => media.id === id);
+    };
+    const before = await listed();
+    const corrected = await put(id, { state, ...target });
+    expect(corrected).toMatchObject({
+      status: 200,
+      body: { media: { id }, match: { method: "override", target } },
+    });
+    expect(corrected.body).not.toHaveProperty("isContinuing");
+    expect(corrected.body).toHaveProperty("media.category");
+    expect(await listed()).toMatchObject({ match: { method: "override", target }, isContinuing });
+    expect((await put(id, { state: "hidden" })).status).toBe(200);
+    expect(await listed()).toMatchObject({ match: { status: "hidden" }, isContinuing });
+    expect((await put(id, { state: "unhide" })).status).toBe(200);
+    expect(await listed()).toMatchObject({ match: { method: "override", target } });
+    expect((await remove(id)).status).toBe(200);
+    expect(await listed()).toEqual(before);
+  });
+
+  it("offers a movie that is not confirmed", async () => {
+    const { candidates, put } = await start(upstream);
+    const target = { kind: "movie", tmdbId: 55 };
+    const candidate = {
+      ...target, target, title: "Some Movie", confidence: 80, inLibrary: null,
+      link: "https://www.themoviedb.org/movie/55",
+    };
+    expect(await candidates(6)).toMatchObject({
+      status: 200,
+      body: { kind: "movie", current: { status: "needs-review", target }, candidates: [candidate] },
+    });
+    await put(6, { state: "matched", ...target });
+    expect(await candidates(6)).toMatchObject({
+      body: { current: { method: "override", title: "Some Movie" }, candidates: [candidate] },
+    });
+  });
+
+  it("scores the results for an OVA like the matcher does", async () => {
+    // The mapping has the series of the main show under another name.
+    const { candidates } = await start({ ...upstream, mapping: { 1: { tvdbId: 10, season: 1 } } });
+    const { body } = await candidates(5, "frieren");
+    const rated = z.array(
+      z.object({ tvdbId: z.number(), confidence: z.number(), reasons: z.array(z.string()) })
+    );
+    const { search } = read(z.object({ search: z.object({ results: rated }) }), body);
+    const other = search.results.find(({ tvdbId }) => tvdbId === 10);
+    expect(other?.reasons.join()).toContain("The show that this one belongs to is part of this series.");
   });
 });
 

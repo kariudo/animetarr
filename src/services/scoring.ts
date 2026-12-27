@@ -1,6 +1,12 @@
 // Decides how likely it is that a TheTVDB series is an AniList show, and says
 // why. Nothing here sends requests, so it can be tested with recorded data.
-import type { AnichartMedia, MatchCandidate, TVDBSeries, TVDBSeriesDetails } from "../models";
+import {
+  type AnichartMedia,
+  Format,
+  type MatchCandidate,
+  type TVDBSeries,
+  type TVDBSeriesDetails,
+} from "../models";
 import {
   daysApart,
   findSeason,
@@ -11,6 +17,7 @@ import {
   type StartDate,
   startOf,
 } from "./airDates";
+import type { MappedIds } from "./idMap";
 import { commonBeginning, compareTitles, isTooShort, mainTitle, parseTitle } from "./titles";
 
 /** A search is never as sure as the mapping. */
@@ -28,6 +35,8 @@ const MAX_SHORTENED = 60;
 const MAX_LIVE_ACTION = 40;
 /** The title and the date are right, so TheTVDB may just lack the genre. */
 const MAX_WITHOUT_GENRE = 80;
+/** An OVA, a special or a short that may be one of the specials instead. */
+export const MAX_EXTRA = 80;
 /** TheTVDB was not asked about the series itself. */
 export const MAX_UNCHECKED = 80;
 
@@ -59,6 +68,11 @@ const POINTS = {
   liveAction: -35,
 };
 
+/** Said of a series that has the main show as its seasons. */
+export const PART_OF_MAIN = "The show that this one belongs to is part of this series.";
+export const UNCONFIRMED_EXTRA =
+  "Such shows are often among the specials of a series, and nothing confirms that this one isn't.";
+
 /** Said of every match without a season, also of certain ones. */
 export const UNKNOWN_SEASON = "Which season it is could not be determined.";
 
@@ -80,6 +94,14 @@ interface KnownTitle {
   isShortened: boolean;
 }
 
+/** A show on TV or the web that an OVA, a special or a short may belong to. */
+interface MainShow {
+  titles: string[];
+  /** What the mapping has for it, if anything. */
+  tvdbId?: number;
+  season?: number;
+}
+
 /** What is known about a show, prepared for comparing it with many series. */
 export interface ShowFacts {
   titles: KnownTitle[];
@@ -92,6 +114,41 @@ export interface ShowFacts {
   /** Often known before the month is. */
   year?: number;
   country?: string;
+  /**
+   * It is not a show of its own as a rule: an OVA, a special, or something of
+   * which the format is not known. TheTVDB has most of them as specials.
+   */
+  isExtra: boolean;
+  /** Only for those and for shorts, because the others are main shows. */
+  mainShows: MainShow[];
+}
+
+const MAIN_FORMATS: readonly string[] = [Format.TV, Format.ONA];
+
+/** Whether it is a show of its own as a rule, so that its series has it as a season. */
+export const isMainShow = ({ format }: Pick<AnichartMedia, "format">) =>
+  MAIN_FORMATS.includes(format ?? "");
+
+function findMainShows(show: AnichartMedia, mappedIds: (id: number) => MappedIds | undefined): MainShow[] {
+  if (isMainShow(show)) return [];
+  const isShort = show.format === Format.TV_SHORT;
+  return (show.relations?.edges ?? []).flatMap(({ node }) => {
+    // An OVA may belong to a short, but the seasons of a short are its equals.
+    const isMain = isMainShow(node) || (node.format === Format.TV_SHORT && !isShort);
+    if (node.type !== "ANIME" || !isMain) return [];
+    const titles = [node.title?.english, node.title?.romaji, node.title?.native];
+    const { tvdbId, season } = mappedIds(node.id) ?? {};
+    return [{ titles: titles.flatMap((title) => title ?? []), tvdbId, season }];
+  });
+}
+
+/** Whether a series has a main show that this show belongs to. */
+export function hasMainShow(show: ShowFacts, series: SeriesFacts): boolean {
+  return show.mainShows.some(({ tvdbId, titles }) =>
+    tvdbId === undefined
+      ? titles.some((title) => series.names.some((name) => compareTitles(title, name).score === 1))
+      : tvdbId === series.tvdbId
+  );
 }
 
 /** The anime that a show is related to in this way, such as "PREQUEL". */
@@ -101,7 +158,11 @@ export function relatedAnime(show: AnichartMedia, relation: string) {
     .map(({ node }) => node);
 }
 
-export function describeShow(show: AnichartMedia): ShowFacts {
+/** @param mappedIds What the mapping has for an AniList id. */
+export function describeShow(
+  show: AnichartMedia,
+  mappedIds: (id: number) => MappedIds | undefined = () => undefined
+): ShowFacts {
   const prequels = relatedAnime(show, "PREQUEL");
   const own = [
     { kind: "english" as const, text: show.title.english },
@@ -143,6 +204,8 @@ export function describeShow(show: AnichartMedia): ShowFacts {
     start: startOf(show),
     year: show.startDate?.year ?? undefined,
     country: COUNTRIES[show.countryOfOrigin ?? ""],
+    isExtra: !isMainShow(show) && show.format !== Format.TV_SHORT,
+    mainShows: findMainShows(show, mappedIds),
   };
 }
 
@@ -209,6 +272,8 @@ export interface TitleEvidence {
   reason: string;
   /** Only a part of a title was found. */
   isPartial: boolean;
+  /** A title of the show itself is exactly the same, not only similar. */
+  isExact?: boolean;
   /**
    * It seems to belong to the series without being one of its seasons, even if
    * a season starts at the same time. It may still be one of the specials.
@@ -280,6 +345,7 @@ function sameTitle(kind: TitleKind, isShortened: boolean, name: string): TitleEv
         points: kind === "synonym" ? POINTS.synonym : POINTS.title,
         reason: `Same title${isShortened ? ", apart from the season" : ""}: "${name}".`,
         isPartial: false,
+        isExact: true,
       };
   }
 }
@@ -295,8 +361,11 @@ export function scoreSeries(
   series: SeriesFacts,
   { now = Date.now(), evidence }: { now?: number; evidence?: TitleEvidence } = {}
 ): MatchCandidate {
-  const title = evidence ?? scoreTitles(show, series);
-  const reasons = [title.reason];
+  const compared = evidence ?? scoreTitles(show, series);
+  // A show that starts with a season of the main show is still not that season.
+  const isPartOfMain = hasMainShow(show, series);
+  const title = isPartOfMain ? { ...compared, isSpinOff: true } : compared;
+  const reasons = [title.reason, ...(isPartOfMain && !evidence ? [PART_OF_MAIN] : [])];
   let points = title.points;
   let max = MAX_SEARCH;
   const limit = (value: number) => {
@@ -394,6 +463,17 @@ export function scoreSeries(
   }
 
   if (title.isPartial && !hasDate) limit(MAX_SHORTENED);
+  // Only a series of its own, with its title and its date, is certain.
+  const first = seasons?.find(({ number }) => number === season)?.aired.at(0);
+  const isOwnSeries =
+    hasDate &&
+    season !== null &&
+    (evidence ? !title.isSpinOff : title.isExact && first === found?.aired);
+  const isShort = !show.isExtra && show.mainShows.length > 0;
+  if ((show.isExtra && !isOwnSeries) || (isShort && title.isPartial)) {
+    limit(MAX_EXTRA);
+    if (season !== 0) reasons.push(UNCONFIRMED_EXTRA);
+  }
   if (season === 0) {
     limit(MAX_SPECIAL);
     reasons.push("It would be one of the specials of this series.");

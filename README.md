@@ -258,17 +258,21 @@ Matches that can't be fully trusted are held at 80 or less, so that they are unc
 
 Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
 
+OVAs, specials and shorts that belong to another show are usually among its specials on TheTVDB, or not there at all. They are always uncertain, unless they have a series or a season of their own that starts on the same day.
+
+Movies are not on Sonarr, so they get a TMDB id from the mapping. It only counts as certain if TheTVDB has a movie with the same title, year and TMDB id. Movies that the mapping doesn't have, and music videos, are not looked up.
+
 ### Correcting a match
 
 A match that is wrong can be corrected, and the correction is kept in the database (so keep the `/data` volume), takes precedence over everything above, and applies to the next load of a season. The API is for signed-in users: send the password as the UI does, base64-encoded in an `Authorization: Basic` header.
 
 - `GET /matches/<anilist id>/candidates?q=<search>` returns:
   - `current`, the current match with its reasons, and `currentSeries`, the series it points to (title, year, poster, status, link, seasons, whether it is in your library);
-  - `candidates`, the series that the matcher itself found, best first. They are given also when you chose the match, or hid the show or marked it as not listed, so that the dialog is useful when it is opened again;
+  - `candidates`, the series or movies that the matcher itself found, best first. They are given also when you chose the match, or hid the show or marked it as not listed, so that the dialog is useful when it is opened again;
   - `restores`, for a hidden show, what showing it again brings back;
   - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, or the address of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
-  - Every series has a `kind`, so that movies can be added later. At most 8 results are returned and `q` can have 200 characters. For a movie, only an id or an address can be used for now, as PUT does: a title can't be searched for until Radarr is supported.
-- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it, so that one card can be updated. The body is one of:
+  - Every candidate has a `kind`, `series` or `movie`. A movie has a `tmdbId` instead of a `tvdbId`, and no status or seasons. At most 8 results are returned and `q` can have 200 characters. For a movie, only an id or an address can be used for now, as PUT does: a title can't be searched for until Radarr is supported.
+- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. The body is one of:
   - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. The id is stored as it is, since TMDB is not asked yet.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
@@ -285,6 +289,15 @@ curl -H "$AUTH" -X PUT -H 'Content-Type: application/json' \
   http://localhost:3000/matches/154587
 curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 ```
+
+### The API for seasons
+
+`GET /seasons/2026/fall` returns everything of a season in one list. The UI shows all of it, with the music videos hidden until you ask for them. The older `/schedule/2026/fall` still exists for scripts, and only has TV and web series.
+
+- `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
+- `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
+- `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
+- `library`, `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`.
 
 ### Adding to Sonarr
 

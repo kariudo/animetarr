@@ -6,6 +6,7 @@ import type { MatchTarget } from "./Match";
 import type { ShowMatch } from "./Season";
 
 type SeriesTarget = Extract<MatchTarget, { kind: "series" }>;
+type MovieTarget = Extract<MatchTarget, { kind: "movie" }>;
 
 /** A series on TheTVDB, with what a person needs to recognise it. */
 export interface PickerSeries {
@@ -34,11 +35,25 @@ export interface SeriesCandidate extends PickerSeries {
   reasons: string[];
 }
 
-/**
- * Something that the show may be. Switch on `kind`: movies (TMDB) will be
- * added as another kind, next to the series.
- */
-export type PickerCandidate = SeriesCandidate;
+/** A movie on TMDB, of which only the matcher's candidates are known for now. */
+export interface MovieCandidate {
+  kind: "movie";
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  /** Null until movies can be looked up. */
+  image: string | null;
+  /** Its page on TMDB. */
+  link: string;
+  /** Null until the library of movies can be read. */
+  inLibrary: boolean | null;
+  target: MovieTarget;
+  confidence: number | null;
+  reasons: string[];
+}
+
+/** Something that the show may be. Switch on `kind`. */
+export type PickerCandidate = SeriesCandidate | MovieCandidate;
 
 export interface CandidateSearch {
   /** What was searched for. */

@@ -25,6 +25,11 @@ export class SeasonStore {
   );
   readonly shows = computed(() => this.result()?.shows ?? []);
   readonly library = computed(() => this.result()?.library);
+  /** Why the music videos are missing, or empty. */
+  readonly musicError = computed(() => {
+    const music = this.result()?.music;
+    return music?.status === "error" ? music.message : "";
+  });
 
   /** Why the season can't be shown, or empty. */
   readonly error = computed(() => {

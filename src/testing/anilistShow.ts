@@ -8,6 +8,7 @@ export function anilistShow(id: number, english: string | null, overrides: objec
     endDate: { year: null, month: null, day: null },
     status: "NOT_YET_RELEASED",
     season: "FALL",
+    seasonYear: 2026,
     format: "TV",
     genres: ["Fantasy"],
     synonyms: [],
@@ -18,6 +19,9 @@ export function anilistShow(id: number, english: string | null, overrides: objec
     countryOfOrigin: "JP",
     hashtag: null,
     averageScore: null,
+    meanScore: null,
+    favourites: 0,
+    trending: 0,
     siteUrl: `https://anilist.co/anime/${id}`,
     description: null,
     bannerImage: null,
@@ -28,11 +32,12 @@ export function anilistShow(id: number, english: string | null, overrides: objec
     rankings: [],
     studios: { nodes: [] },
     relations: { edges: [] },
+    nextAiringEpisode: null,
     airingSchedule: { nodes: [] },
     ...overrides,
   };
 }
 
 export function anilistPage(media: unknown[], hasNextPage = false) {
-  return { data: { Page: { pageInfo: { hasNextPage, total: media.length }, media } } };
+  return { data: { Page: { pageInfo: { hasNextPage }, media } } };
 }

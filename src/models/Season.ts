@@ -1,8 +1,8 @@
 // The API's answers. These types are meant to be shared with the UI, so new
 // fields and new values of `status` and `method` may be added, but the existing
 // ones keep their meaning.
-import type { AnichartMedia } from "./AnichartMedia";
 import type { MatchCandidate, MatchMethod, MatchTarget, PreviousDecision } from "./Match";
+import type { Media } from "./Media";
 import type { Season } from "./Season.enum";
 
 interface MatchDetails {
@@ -36,21 +36,43 @@ export type ShowMatch =
 
 export interface ShowResult {
   /** The show as AniList describes it, which is what identifies it. */
-  media: AnichartMedia;
+  media: Media;
   match: ShowMatch;
   /** Whether the target is in the library. Null if that is not known. */
   inLibrary: boolean | null;
+  /**
+   * It started in an earlier season, `media.season` of `media.seasonYear`, and
+   * still goes on. Only listed if asked for with `?continuing=true`.
+   */
+  isContinuing: boolean;
 }
 
-/** Whether the library could be read. If not, every `inLibrary` is null. */
-export type LibraryStatus = { status: "ok" } | { status: "error"; message: string };
+/**
+ * A show after its match was changed. It doesn't depend on a season, so it
+ * can't say whether the show continues in one: that stays as it was listed.
+ */
+export type CorrectedShow = Omit<ShowResult, "isContinuing">;
+
+/** Whether something could be read, and if not why, as a sentence for the user. */
+export type Availability = { status: "ok" } | { status: "error"; message: string };
 
 export interface SeasonResult {
   year: number;
   season: Season;
   /** Matches with a lower confidence need to be reviewed. */
   matchThreshold: number;
-  library: LibraryStatus;
-  /** Every show of the season, also those without a match. */
+  /** If it could not be read, every `inLibrary` is null. */
+  library: Availability;
+  /** If it could not be read, `shows` lacks the music videos. */
+  music: Availability;
+  /**
+   * If it could not be read, `shows` lacks the shows that still go on from the
+   * seasons before. The same goes for `not-requested`: see `isContinuing`.
+   */
+  continuing: Availability | { status: "not-requested" };
+  /**
+   * Everything of the season, also without a match, and also music. If asked
+   * for, followed by the shows that still go on from the seasons before.
+   */
   shows: ShowResult[];
 }

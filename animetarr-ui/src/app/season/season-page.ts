@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, untracked } from "@angular/core";
+import { Component, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -14,6 +14,9 @@ import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
 import { arrange } from "./show-list";
 import { countMatches } from "./show-view";
+
+/** Only longer if AniList or TheTVDB makes it wait. */
+const SLOW_MS = 8000;
 
 @Component({
   selector: "app-season-page",
@@ -37,8 +40,15 @@ export class SeasonPage {
   );
   protected readonly label = computed(() => seasonLabel(this.current()));
   protected readonly isFarAhead = computed(() => isFarAhead(this.current()));
-  protected readonly shows = computed(() => arrange(this.store.shows()));
-  protected readonly counts = computed(() => countMatches(this.store.shows()));
+  /** Stays when another season is chosen. */
+  protected readonly showMusic = signal(false);
+  protected readonly musicCount = computed(
+    () => this.store.shows().filter(({ media }) => media.category === "music").length
+  );
+  /** AniList allows few requests, so a new season sometimes waits for a minute. */
+  protected readonly isSlow = signal(false);
+  protected readonly shows = computed(() => arrange(this.store.shows(), { showMusic: this.showMusic() }));
+  protected readonly counts = computed(() => countMatches(this.shows()));
   protected readonly libraryError = computed(() => {
     const library = this.store.library();
     return library?.status === "error" ? library.message : "";
@@ -47,7 +57,7 @@ export class SeasonPage {
   protected readonly announcement = computed(() => {
     switch (this.store.state()) {
       case "loading":
-        return `Loading ${this.label()}…`;
+        return `Loading ${this.label()}…${this.isSlow() ? " This can take a minute or two." : ""}`;
       case "ready":
         return `${this.label()}: ${this.shows().length} shows.`;
       default:
@@ -68,6 +78,14 @@ export class SeasonPage {
     effect(() => {
       const isShown = this.store.state() === "ready" && !this.libraryError();
       untracked(() => support.setSeasonShown(isShown));
+    });
+    effect((onCleanup) => {
+      this.isSlow.set(false);
+      // Read, so that every season has its own time.
+      this.current();
+      if (this.store.state() !== "loading") return;
+      const timer = setTimeout(() => this.isSlow.set(true), SLOW_MS);
+      onCleanup(() => clearTimeout(timer));
     });
   }
 

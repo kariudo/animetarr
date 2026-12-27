@@ -10,6 +10,11 @@
         {{ shows().length === 1 ? "1 show" : shows().length + " shows" }}
         <span class="detail">{{ counts() }}</span>
       </p>
+      @if (musicCount(); as count) {
+        <button mat-button class="music" type="button" (click)="showMusic.set(!showMusic())">
+          {{ showMusic() ? "Hide" : "Show" }} {{ count === 1 ? "1 music video" : count + " music videos" }}
+        </button>
+      }
       <!-- TheTVDB asks for a link where its data is shown. -->
       <p class="sources">
         Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>, shows from
@@ -32,10 +37,25 @@
     </div>
   }
 
+  @if (store.musicError(); as message) {
+    <div class="banner" role="status">
+      <mat-icon svgIcon="info" aria-hidden="true" />
+      <p>The music videos of this season are missing. {{ message }}</p>
+      <button mat-button type="button" (click)="store.reload()">Try again</button>
+    </div>
+  }
+
   @switch (store.state()) {
     @case ("loading") {
       <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Loading ' + label()" />
-      <p class="patience">Finding the shows on TheTVDB. The first time, this can take a minute.</p>
+      <p class="patience">
+        @if (isSlow()) {
+          Still waiting. AniList only answers a few requests a minute, so a season that wasn't opened
+          recently can take a minute or two. It will appear here by itself.
+        } @else {
+          Asking AniList for the shows and finding them on TheTVDB…
+        }
+      </p>
       <div class="grid" aria-hidden="true">
         @for (item of placeholders; track item) {
           <div class="placeholder"></div>

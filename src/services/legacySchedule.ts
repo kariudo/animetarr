@@ -1,6 +1,7 @@
 // The answer of the old /schedule route, for the UI from before 3.0. Remove it
 // together with that UI.
 import { type AnichartMedia, GetTitle, type Season, type SeriesData, type ShowMatch } from "../models";
+import { toPlainText } from "./plainText";
 
 const STATUS: Record<string, string> = {
   FINISHED: "Ended",
@@ -54,16 +55,4 @@ function toDay(date: AnichartMedia["startDate"]): string | undefined {
 function otherTitles({ title, synonyms }: AnichartMedia, shown: string): string[] {
   const titles = [title.english, title.romaji, title.native, ...synonyms];
   return [...new Set(titles.flatMap((text) => (text && text !== shown ? [text] : [])))];
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#039": "'", nbsp: " " };
-
-/** AniList's descriptions have some HTML, but the UI shows them as text. */
-function toPlainText(html: string | null): string {
-  return (html ?? "")
-    .replace(/<br\s*\/?>\s*/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(amp|lt|gt|quot|#039|nbsp);/g, (_, name: string) => ENTITIES[name])
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }

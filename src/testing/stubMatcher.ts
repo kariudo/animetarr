@@ -1,6 +1,6 @@
 import { onTestFinished } from "vitest";
 
-import type { TVDBSeries, TVDBSeriesDetails } from "../models";
+import type { TVDBMovie, TVDBSeries, TVDBSeriesDetails } from "../models";
 import { openDatabase } from "../services/db";
 import { IdMap, type MappedIds } from "../services/idMap";
 import { Matcher } from "../services/matcher";
@@ -13,10 +13,16 @@ export interface StubbedReplies {
   search?: (query: string, year?: number) => TVDBSeries[];
   /** Undefined stands for a series that does not exist. */
   series?: (tvdbId: number) => TVDBSeriesDetails | undefined;
+  movies?: (tmdbId: number) => TVDBMovie[];
 }
 
 /** A matcher that gets its answers from functions, and counts its questions. */
-export function stubMatcher({ mapping = {}, search = () => [], series = () => undefined }: StubbedReplies) {
+export function stubMatcher({
+  mapping = {},
+  search = () => [],
+  series = () => undefined,
+  movies = () => [],
+}: StubbedReplies) {
   const db = openDatabase(":memory:");
   onTestFinished(() => db.close());
   const requests: string[] = [];
@@ -29,6 +35,10 @@ export function stubMatcher({ mapping = {}, search = () => [], series = () => un
     override getSeries(tvdbId: number) {
       requests.push(`#${tvdbId}`);
       return Promise.resolve().then(() => series(tvdbId));
+    }
+    override getMoviesByTmdbId(tmdbId: number) {
+      requests.push(`movie ${tmdbId}`);
+      return Promise.resolve().then(() => movies(tmdbId));
     }
   }
   class StubIdMap extends IdMap {

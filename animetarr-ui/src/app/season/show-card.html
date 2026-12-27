@@ -23,6 +23,7 @@
         <p class="original" lang="ja-Latn" [title]="original">{{ original }}</p>
       }
       <p class="facts">
+        <span class="category">{{ category() }}</span>
         @for (fact of facts(); track fact) {
           <span>{{ fact }}</span>
         }
@@ -56,7 +57,11 @@
         @case ("in-library") {
           <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
         }
-        @case ("impossible") {}
+        @case ("impossible") {
+          @if (unsupported(); as reason) {
+            <p class="unsupported">{{ reason }}</p>
+          }
+        }
         @default {
           @let isAdding = addState() === "adding";
           <button

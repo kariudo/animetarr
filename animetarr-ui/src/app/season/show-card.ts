@@ -19,7 +19,15 @@ import type { ShowResult } from "@api";
 import { AddShow } from "./add-show";
 import { ClampedText } from "./clamped-text";
 import { MatchNote } from "./match-note";
-import { descriptionOf, factsOf, startOf, titleOf, trailerLinkOf } from "./show-view";
+import {
+  categoryLabel,
+  descriptionOf,
+  factsOf,
+  startOf,
+  titleOf,
+  trailerLinkOf,
+  unsupportedReason,
+} from "./show-view";
 
 @Component({
   selector: "app-show-card",
@@ -34,11 +42,15 @@ export class ShowCard {
 
   protected readonly media = computed(() => this.show().media);
   protected readonly title = computed(() => titleOf(this.media()));
+  protected readonly category = computed(() => categoryLabel(this.media()));
   protected readonly facts = computed(() => factsOf(this.media()));
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => descriptionOf(this.media()));
   protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
-  protected readonly isDoubtful = computed(() => this.show().match.status !== "matched");
+  protected readonly unsupported = computed(() => unsupportedReason(this.show()));
+  protected readonly isDoubtful = computed(
+    () => this.show().match.status !== "matched" && !this.unsupported()
+  );
   protected readonly addState = computed(() => this.addShow.stateOf(this.show()));
   protected readonly hasCover = signal(true);
 

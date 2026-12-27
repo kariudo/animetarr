@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
-import { doubtful, matched, season, show, unmatched } from "../../testing/shows";
+import { doubtful, matched, matchedMovie, movie, music, season, show, unmatched } from "../../testing/shows";
 
 const FALL = "/seasons/2026/fall";
 
@@ -74,6 +74,41 @@ describe("loading a season", () => {
     expect(app.query("[role=alert]")?.textContent).toContain("Sonarr could not be reached.");
   });
 
+  it("hides music videos until they are asked for", async () => {
+    const app = await openSeason([show(1, "Frieren"), music(2, "A Song"), movie(3, "A Movie")]);
+    expect(app.text()).toContain("2 shows 1 matched, 1 movie");
+    expect(app.text()).not.toContain("A Song");
+    await app.click("Show 1 music video");
+    expect(app.text()).toContain("A Song");
+    expect(app.text()).toContain("Music videos can't be added");
+    await app.click("Hide 1 music video");
+    expect(app.text()).not.toContain("A Song");
+  });
+
+  it("shows the season without the music videos if those fail", async () => {
+    const app = await openApp("/dashboard/2026/fall");
+    const error = { status: "error", message: "AniList is limiting requests." } as const;
+    app.http.expectOne(FALL).flush(season([show(1, "Frieren")], { music: error }));
+    await settle();
+    expect(app.text()).toContain("The music videos of this season are missing. AniList is limiting requests.");
+    expect(app.text()).toContain("Frieren");
+    expect(app.query("[role=alert]")).toBeNull();
+  });
+
+  it("explains a long wait", async () => {
+    const timers = vi.spyOn(window, "setTimeout");
+    const app = await openApp("/dashboard/2026/fall");
+    expect(app.text()).not.toContain("Still waiting.");
+    const slow = timers.mock.calls.find(([, delay]) => delay === 8000)?.[0];
+    if (typeof slow !== "function") throw new Error("There is no timer.");
+    Reflect.apply(slow, undefined, []);
+    await settle();
+    expect(app.text()).toContain("Still waiting.");
+    app.http.expectOne(FALL).flush(season([show(1, "Frieren")]));
+    await settle();
+    expect(app.text()).not.toContain("Still waiting.");
+  });
+
   it("goes to the current season if the address is wrong", async () => {
     const app = await openApp("/dashboard/2026/autumn");
     expect(app.http.match((request) => request.url.startsWith("/seasons/"))).toHaveLength(1);
@@ -118,6 +153,17 @@ describe("adding a show", () => {
     const app = await openSeason([show(1, "Frieren", unmatched)]);
     expect(app.text()).toContain("Not found on TheTVDB");
     expect(app.find("Add Frieren")).toBeUndefined();
+  });
+
+  it.each([
+    ["found", matchedMovie("matched")],
+    ["uncertain", matchedMovie("needs-review")],
+    ["not found", undefined],
+  ])("is not possible yet for a movie that is %s, which it says without alarm", async (_case, match) => {
+    const app = await openSeason([movie(1, "A Movie", match)]);
+    expect(app.text()).toContain("Movies can't be added yet");
+    expect(app.find("Add A Movie")).toBeUndefined();
+    expect(app.query(".note")).toBeNull();
   });
 
   it("says why it failed, and can be tried again", async () => {

@@ -40,6 +40,11 @@ h1 {
   color: var(--mat-sys-on-surface-variant);
 }
 
+.music {
+  // Level with the text beside it.
+  align-self: center;
+}
+
 .sources {
   margin-left: auto;
   font-size: 0.8125rem;

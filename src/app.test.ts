@@ -291,6 +291,22 @@ describe("GET /schedule", () => {
     ]);
   });
 
+  it("lists only TV and then ONA, and looks up nothing else", async () => {
+    const show = (id: number, format: string | null) => anilistShow(id, `Show ${id}`, { format });
+    const { request, anilist, tvdb } = await start({
+      anilist: () => ({
+        json: anilistPage([
+          show(1, "ONA"), show(2, "OVA"), show(3, "TV"), show(4, "MOVIE"), show(5, null), show(6, "TV"),
+        ]),
+      }),
+      tvdb: tvdbWith(() => ({ json: { status: "success", data: [] } })),
+    });
+    const { body } = await request("/schedule/2023/fall");
+    expect(body).toMatchObject([{ data: { id: 3 } }, { data: { id: 6 } }, { data: { id: 1 } }]);
+    expect(anilist.requests).toHaveLength(1);
+    expect(tvdb.requests).toHaveLength(4); // The login and three searches.
+  });
+
   it("says when AniList is unreachable, without its address", async () => {
     const address = await unusedAddress();
     const { request } = await start({ anilist: address });
@@ -377,6 +393,20 @@ describe("GET /schedule", () => {
 });
 
 describe("GET /seasons", () => {
+  /** A special, a song, and a show from the season before. */
+  const lists: Respond = ({ body }) => {
+    const query = JSON.stringify(body);
+    const old = { season: "SUMMER", seasonYear: 2023, status: "RELEASING" };
+    if (query.includes("status: RELEASING")) {
+      return { json: anilistPage([anilistShow(8, "Old", old), anilistShow(1, "Special", old)]) };
+    }
+    if (query.includes("format: MUSIC")) {
+      return { json: anilistPage([anilistShow(2, "Song", { format: "MUSIC" })]) };
+    }
+    const isSeason = query.includes("season: $season");
+    return { json: anilistPage(isSeason ? [anilistShow(1, "Special", { format: "SPECIAL" })] : []) };
+  };
+
   it("needs the password and a valid season", async () => {
     const { request } = await start();
     expect((await request("/seasons/2023/fall", { headers: { authorization: "" } })).status).toBe(401);
@@ -412,6 +442,56 @@ describe("GET /seasons", () => {
     expect(tvdb.requests).toHaveLength(asked);
   });
 
+  it("lists everything, and what still goes on if asked to", async () => {
+    const { request, anilist } = await start({
+      anilist: lists,
+      tvdb: tvdbWith(() => ({ json: { status: "success", data: [] } })),
+      sonarr: () => ({ json: [] }),
+    });
+    const own = [
+      { media: { id: 1, category: "special", continuity: "new" }, isContinuing: false },
+      { media: { id: 2, category: "music" }, match: { method: "none" }, isContinuing: false },
+    ];
+    for (const path of ["/seasons/2023/fall", "/seasons/2023/fall?continuing=false"]) {
+      const { body } = await request(path);
+      expect(body).toMatchObject({
+        shows: own,
+        music: { status: "ok" },
+        continuing: { status: "not-requested" },
+      });
+    }
+    expect(anilist.requests).toHaveLength(2);
+    expect((await request("/seasons/2023/fall?continuing=true")).body).toMatchObject({
+      shows: [...own, { media: { id: 8, season: "SUMMER", seasonYear: 2023 }, isContinuing: true }],
+      continuing: { status: "ok" },
+    });
+    expect(anilist.requests).toHaveLength(4);
+    expect((await request("/seasons/2023/fall?continuing=yes")).status).toBe(400);
+  });
+
+  it("still lists the season if AniList does not give the rest, and asks again", async () => {
+    let isDown = true;
+    const { request } = await start({
+      anilist: (r, count) =>
+        isDown && !JSON.stringify(r.body).includes("season: $season")
+          ? { status: 500, json: {} }
+          : lists(r, count),
+      tvdb: tvdbWith(() => ({ json: { status: "success", data: [] } })),
+      sonarr: () => ({ json: [] }),
+    });
+    const failed = { status: "error", message: "AniList answered with an error (HTTP 500)." };
+    const answer = await request("/seasons/2023/fall?continuing=true");
+    expect(answer).toMatchObject({ status: 200, body: { music: failed, continuing: failed } });
+    expect(answer.body).toMatchObject({ shows: [{ media: { id: 1 }, isContinuing: false }] });
+
+    isDown = false;
+    expect((await request("/seasons/2023/fall?continuing=true")).body).toMatchObject({
+      music: { status: "ok" },
+      continuing: { status: "ok" },
+      shows: [{ media: { id: 1 } }, { media: { id: 2 } }, { media: { id: 8 } }],
+    });
+  });
+
   it("asks only once for loads at the same time, even if one is cancelled", async () => {
     const abort = new AbortController();
     const { baseUrl, request, anilist, tvdb } = await start({
@@ -430,7 +510,7 @@ describe("GET /seasons", () => {
     const others = [request("/seasons/2023/fall"), request("/schedule/2023/fall")];
     await expect(cancelled).rejects.toThrow();
     expect((await Promise.all(others)).map(({ status }) => status)).toEqual([200, 200]);
-    expect(anilist.requests).toHaveLength(2); // TV and ONA.
+    expect(anilist.requests).toHaveLength(2); // The season and its music.
     expect(tvdb.requests).toHaveLength(4); // The login, two searches and a series.
   });
 

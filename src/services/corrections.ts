@@ -6,18 +6,20 @@ import {
   type AnichartMedia,
   type CandidatesResult,
   type CandidateSearch,
+  type CorrectedShow,
   Format,
   type MatchChange,
   type MatchDecision,
   type MatchOverride,
   type MatchCandidate,
   type MatchTarget,
+  type MovieCandidate,
   type PickerCandidate,
   type PickerSeries,
   type RestoredChoice,
+  type SeriesCandidate,
   type PreviousDecision,
   type ShowMatch,
-  type ShowResult,
   type TVDBSeries,
   type TVDBSeriesDetails,
 } from "../models";
@@ -28,7 +30,6 @@ import { readLibrary, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
 import { ShowLookup } from "./showLookup";
 import {
-  describeShow,
   fromDetails,
   fromSearch,
   scoreSeries,
@@ -104,7 +105,7 @@ export class Corrections {
       this.services.matcher.matchAll([media], signal),
       this.library(),
     ]).then(([matches, library]) => [matches[0], library] as const);
-    const show = describeShow(media);
+    const show = this.services.matcher.describe(media);
 
     // What the user chose says nothing about what else the show may be.
     const isChosen = current.status !== "error" && current.method === "override";
@@ -115,6 +116,11 @@ export class Corrections {
       this.pickerOf(current.target, ids, signal),
       current.status === "hidden" ? this.restoredChoice(current.restores, ids, signal) : null,
     ]);
+    const { target } = current;
+    const title =
+      target?.kind === "movie"
+        ? stored.find((one) => one.target.kind === "movie" && one.target.tmdbId === target.tmdbId)?.title
+        : currentSeries?.title;
     const search =
       query === undefined || !parsed
         ? null
@@ -123,8 +129,8 @@ export class Corrections {
       anilistId,
       kind,
       current:
-        currentSeries && "title" in current && current.title === null
-          ? { ...current, title: currentSeries.title }
+        title !== undefined && "title" in current && current.title === null
+          ? { ...current, title }
           : current,
       currentSeries,
       restores,
@@ -166,7 +172,7 @@ export class Corrections {
    * nothing to show again, 422 if the series has no such season, and an
    * UpstreamError if TheTVDB can't say whether the series exists.
    */
-  async change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<ShowResult> {
+  async change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<CorrectedShow> {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       const decision = await this.decide(media, change, signal);
@@ -179,7 +185,7 @@ export class Corrections {
   }
 
   /** Go back to matching automatically. @returns The show with its new match. */
-  async reset(anilistId: number, signal: AbortSignal): Promise<ShowResult> {
+  async reset(anilistId: number, signal: AbortSignal): Promise<CorrectedShow> {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       this.services.overrides.delete(anilistId);
@@ -325,7 +331,7 @@ export class Corrections {
     show: ShowFacts,
     ids: Set<number> | undefined,
     signal: AbortSignal
-  ): Promise<{ results: PickerCandidate[]; message: string | null }> {
+  ): Promise<{ results: SeriesCandidate[]; message: string | null }> {
     const tvdbId = await this.resolve(reference, signal);
     const series = tvdbId === undefined ? undefined : await this.lookUp(tvdbId, signal);
     if (!series) return { results: [], message: "TheTVDB has no such series." };
@@ -350,7 +356,7 @@ export class Corrections {
     show: ShowFacts,
     ids: Set<number> | undefined,
     signal: AbortSignal
-  ): Promise<PickerCandidate[]> {
+  ): Promise<SeriesCandidate[]> {
     const found = await this.services.tvdb.searchSeries(text, undefined, signal);
     // The order of the results means little, so the best fits are looked at.
     const ranked = found
@@ -394,7 +400,7 @@ export class Corrections {
     const result = await Promise.all(
       candidates.map(async (candidate) => {
         const { target } = candidate;
-        if (target.kind !== "series") return undefined;
+        if (target.kind === "movie") return toMovieCandidate({ ...candidate, target });
         let series: Series | undefined;
         try {
           series = await this.lookUp(target.tvdbId, signal);
@@ -487,13 +493,35 @@ function toCandidate(
   series: Omit<PickerSeries, "inLibrary">,
   rated: { target: SeriesTarget; confidence: number; reasons: string[]; pinned?: number },
   ids: Set<number> | undefined
-): PickerCandidate {
+): SeriesCandidate {
   const season = rated.pinned ?? rated.target.season;
   return {
     ...withLibrary(series, ids),
     target: { kind: "series", tvdbId: series.tvdbId, season },
     confidence: rated.confidence,
     reasons: rated.pinned === undefined ? rated.reasons : [`You named season ${rated.pinned}.`, ...rated.reasons],
+  };
+}
+
+function toMovieCandidate({
+  target,
+  title,
+  year,
+  confidence,
+  reasons,
+}: MatchCandidate & { target: MovieCandidate["target"] }): MovieCandidate {
+  const { tmdbId } = target;
+  return {
+    kind: "movie",
+    tmdbId,
+    title,
+    year,
+    image: null,
+    link: `https://www.themoviedb.org/movie/${tmdbId}`,
+    inLibrary: null,
+    target,
+    confidence,
+    reasons,
   };
 }
 

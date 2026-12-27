@@ -2,10 +2,10 @@
 // from here (as "@api"), so there is only one copy of them. Add new ones here.
 //
 // Only types: what the UI imports is erased when it is built.
-export type { AnichartMedia } from "./AnichartMedia";
 export type { CandidatesResult, MatchChange, PickerCandidate } from "./Corrections";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
-export type { LibraryStatus, SeasonResult, ShowMatch, ShowResult } from "./Season";
+export type { Category, Continuity, Media } from "./Media";
+export type { Availability, CorrectedShow, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, SeasonsAdded } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 
