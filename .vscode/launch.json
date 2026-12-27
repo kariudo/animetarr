@@ -17,12 +17,9 @@
             "type": "node",
             "request": "launch",
             "name": "Launch Program",
-            "program": "${workspaceFolder}/src/app.ts",
-            "preLaunchTask": "tsc: build - tsconfig.json",
-            "outFiles": [
-                "${workspaceFolder}/dist/**/*.js"
-            ],
-            "runtimeVersion": "20.12"
+            "program": "${workspaceFolder}/src/index.ts",
+            "runtimeArgs": ["--import", "tsx"],
+            "cwd": "${workspaceFolder}"
         },
     ]
 }
