@@ -289,7 +289,7 @@ describe("adding to a series that is in Sonarr", () => {
     expect(sent("PUT", "/series/3")).toEqual([]);
   });
 
-  it.each<[string, StubReply, number, string]>([
+  it.each<[string, StubReply, number, string, string?]>([
     [
       "refuses",
       { status: 400, json: [{ errorMessage: "Quality Profile does not exist" }] },
@@ -301,19 +301,21 @@ describe("adding to a series that is in Sonarr", () => {
       { status: 202, json: customised() },
       502,
       "Sonarr did not confirm the change. Check Sonarr before trying again.",
+      "outcome-unknown",
     ],
     [
       "does not answer",
       "stall",
       504,
       "Sonarr did not answer within 0.3 seconds. The season may still be monitored now, so check Sonarr before trying again.",
+      "outcome-unknown",
     ],
-  ])("does not search if Sonarr %s", async (_case, reply, status, message) => {
+  ])("does not search if Sonarr %s", async (_case, reply, status, message, code?) => {
     const { add, sent } = await start({
       library: [customised()],
       override: ({ method }) => (method === "PUT" ? reply : undefined),
     });
-    expect(await add({ tvdbId: 5, season: 3 })).toEqual({ status, body: { message } });
+    expect(await add({ tvdbId: 5, season: 3 })).toEqual({ status, body: { message, code } });
     expect(sent("PUT", "/series/3")).toHaveLength(1);
     expect(sent("POST", "/command")).toEqual([]);
   });

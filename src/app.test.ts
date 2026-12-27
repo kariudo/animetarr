@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createApp } from "./app";
+import { securityHeaders } from "./controllers";
 import { AniList } from "./services/anichart";
 import { Corrections } from "./services/corrections";
 import { openDatabase } from "./services/db";
@@ -191,9 +193,21 @@ describe("requests", () => {
   it("limits where the UI may load from and hides its address from others", async () => {
     const { baseUrl } = await start();
     const { headers } = await fetch(`${baseUrl}/login`);
-    expect(headers.get("content-security-policy")).toContain("default-src 'self'");
+    const policy = headers.get("content-security-policy")?.split("; ");
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("frame-ancestors 'self'");
     expect(headers.get("referrer-policy")).toBe("same-origin");
     expect(headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("may be shown in a frame by the origins in the settings", async () => {
+    const app = express()
+      .use(securityHeaders(["https://dash.test", "http://nas:81"]))
+      .use((_req, res) => res.end());
+    const { headers } = await fetch(await listen(app));
+    expect(headers.get("content-security-policy")?.split("; ")).toContain(
+      "frame-ancestors 'self' https://dash.test http://nas:81"
+    );
   });
 
   it("neither returns nor logs a body that is not valid JSON", async () => {
@@ -527,7 +541,7 @@ describe("Sonarr", () => {
     expect(sonarr.requests).toHaveLength(1);
   });
 
-  it.each<[string, StubReply, number, string]>([
+  it.each<[string, StubReply, number, string, string?]>([
     [
       "a series that already exists",
       {
@@ -586,10 +600,25 @@ describe("Sonarr", () => {
       { json: [{ tvdbId: 1 }] },
       502,
       "Sonarr did not confirm that the series was added. Check Sonarr before trying again.",
+      "outcome-unknown",
     ],
-  ])("reports %s when adding", async (_case, reply, status, message) => {
+    [
+      "an error of a proxy in between",
+      { status: 504, text: "<html>" },
+      502,
+      "Sonarr answered with an error (HTTP 504). The series may still have been added, so check Sonarr before trying again.",
+      "outcome-unknown",
+    ],
+    [
+      "an answer that can't be read",
+      { text: "<html>" },
+      502,
+      "Sonarr sent a reply that is not valid JSON. The series may still have been added, so check Sonarr before trying again.",
+      "outcome-unknown",
+    ],
+  ])("reports %s when adding", async (_case, reply, status, message, code?) => {
     const { post, sonarr } = await start({ sonarr: adding(reply) });
-    expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message } });
+    expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message, code } });
     expect(sonarr.requests).toHaveLength(2);
   });
 });

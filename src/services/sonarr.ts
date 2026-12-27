@@ -30,6 +30,11 @@ import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
 /** Adding is slower than reading: Sonarr first fetches the series' details. */
 const ADD_TIMEOUT_MS = 60_000;
+/**
+ * For errors after which a change may have been made or not, so that the UI
+ * doesn't claim either.
+ */
+const OUTCOME_UNKNOWN = { code: "outcome-unknown" };
 /** Longer than the 5 seconds that Sonarr itself waits for a root folder. */
 const CHECK_TIMEOUT_MS = 7_000;
 /** How often to look whether Sonarr has finished something. */
@@ -273,7 +278,8 @@ export class Sonarr {
       throw new UpstreamError(
         "Sonarr",
         "invalid-response",
-        "Sonarr did not confirm the change. Check Sonarr before trying again."
+        "Sonarr did not confirm the change. Check Sonarr before trying again.",
+        OUTCOME_UNKNOWN
       );
     }
   }
@@ -437,7 +443,8 @@ export class Sonarr {
       throw new UpstreamError(
         "Sonarr",
         "invalid-response",
-        "Sonarr did not confirm that the series was added. Check Sonarr before trying again."
+        "Sonarr did not confirm that the series was added. Check Sonarr before trying again.",
+        OUTCOME_UNKNOWN
       );
     }
     return added.data;
@@ -460,11 +467,12 @@ export class Sonarr {
     // Something else added it at the same moment.
     if (error instanceof UpstreamError && error.upstreamStatus === 409) throw alreadyAdded();
     // The request may have arrived even though its answer did not.
-    if (error instanceof UpstreamError && error.kind !== "status") {
+    if (error instanceof UpstreamError && mayHaveArrived(error)) {
       throw new UpstreamError(
         "Sonarr",
         error.kind,
-        `${error.message} The series may still have been added, so check Sonarr before trying again.`
+        `${error.message} The series may still have been added, so check Sonarr before trying again.`,
+        OUTCOME_UNKNOWN
       );
     }
     return explain(error);
@@ -474,11 +482,12 @@ export class Sonarr {
     if (error instanceof UpstreamError && error.upstreamStatus === 400) {
       throw this.refused("the change", failuresIn(error.body));
     }
-    if (error instanceof UpstreamError && error.kind !== "status") {
+    if (error instanceof UpstreamError && mayHaveArrived(error)) {
       throw new UpstreamError(
         "Sonarr",
         error.kind,
-        `${error.message} The season may still be monitored now, so check Sonarr before trying again.`
+        `${error.message} The season may still be monitored now, so check Sonarr before trying again.`,
+        OUTCOME_UNKNOWN
       );
     }
     return explain(error);
@@ -495,6 +504,11 @@ export class Sonarr {
         : `Sonarr refused ${what}.`
     );
   }
+}
+
+/** Unless Sonarr itself refused it. A proxy in front of it sends 502 and 504. */
+function mayHaveArrived({ kind, upstreamStatus }: UpstreamError): boolean {
+  return kind !== "status" || upstreamStatus === 502 || upstreamStatus === 504;
 }
 
 function isChosen({ seasonNumber }: SonarrSeason, choice: SeasonChoice): boolean {
