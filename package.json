@@ -4,7 +4,7 @@
     "type": "git",
     "url": "https://github.com/kariudo/animetarr"
   },
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "description": "Pronounced 'Animator', this service provides an interface to review and add anime to Sonarr and Radarr based on release schedule.",
   "type": "module",
