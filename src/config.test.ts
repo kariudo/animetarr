@@ -98,7 +98,7 @@ describe("parseConfig", () => {
   it.each([
     ["https://Anime.example.com/", "https://anime.example.com"],
     ['"https://anime.example.com:8443"', "https://anime.example.com:8443"],
-    ["http://[::1]:3000", "http://[::1]:3000"],
+    ["http://192.168.1.5:3000", "http://192.168.1.5:3000"],
     [" ", undefined],
     ['""', undefined],
   ])("reads PUBLIC_URL=%s", (value, expected) => {
@@ -136,6 +136,8 @@ describe("parseConfig", () => {
     ["PUBLIC_URL", "https://s3cret.example/anime"],
     ["PUBLIC_URL", "https://user@s3cret.example"],
     ["PUBLIC_URL", "ftp://s3cret.example"],
+    ["PUBLIC_URL", "https://*.s3cret.example"],
+    ["PUBLIC_URL", "https://[fd00::5]"],
     ["PUBLIC_URL", "https://a.example,https://s3cret.example"],
   ])("names an invalid %s without its value", (name, value) => {
     const problems = problemsOf({ ...valid, [name]: value });

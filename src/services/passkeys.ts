@@ -290,7 +290,7 @@ function isCopy({ isSynced, counter }: StoredPasskey, newCounter: number): boole
 function problemOf(publicUrl: string | undefined): PublicUrlProblem | null {
   if (publicUrl === undefined) return "not-set";
   const { protocol, hostname } = new URL(publicUrl);
-  if (isIP(hostname.replace(/^\[|\]$/g, ""))) return "ip-address";
+  if (isIP(hostname)) return "ip-address";
   // Browsers treat these as safe, because nothing leaves the computer.
   const isLocal = hostname === "localhost" || hostname.endsWith(".localhost");
   return protocol === "https:" || isLocal ? null : "not-https";

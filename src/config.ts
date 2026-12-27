@@ -88,10 +88,10 @@ const settings = z.object({
     .string()
     .default("")
     .transform(unquote)
-    .refine((value) => value === "" || isOrigin(value), {
+    .refine((value) => value === "" || parseOrigin(value) !== undefined, {
       error: "must be an address such as https://animetarr.home.example.com, without a path",
     })
-    .transform((value) => (value === "" ? undefined : new URL(value).origin)),
+    .transform(parseOrigin),
 });
 
 /** From which stage on Radarr looks for a movie, with its own names for them. */
@@ -241,15 +241,9 @@ export function readDataConfig(env: Env): Config["data"] {
  */
 function parseOrigin(value: string): string | undefined {
   const url = URL.parse(value);
-  if (!url || !isOrigin(value)) return undefined;
+  // Whatever else it has is part of this too.
+  if (url?.href !== `${url?.origin}/`) return undefined;
   return /^https?:\/\/[a-z\d._-]+(:\d+)?$/.test(url.origin) ? url.origin : undefined;
-}
-
-/** Whether it is an http:// or https:// address that has nothing else. */
-function isOrigin(value: string): boolean {
-  const url = URL.parse(value);
-  // Whatever else it has is part of `href` too.
-  return isHttpUrl(value) && url?.href === `${url?.origin}/`;
 }
 
 function isHttpUrl(value: string): boolean {

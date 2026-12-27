@@ -413,7 +413,6 @@ describe("changing the settings", () => {
     ["http://anime.example.com", "not-https"],
     ["http://192.168.1.5:3000", "ip-address"],
     ["https://192.168.1.5", "ip-address"],
-    ["https://[fd00::1]", "ip-address"],
     ["http://localhost:3000", null],
     ["https://anime.example.com:8443", null],
   ])("of PUBLIC_URL to %s is explained, and the password still works", async (publicUrl, problem) => {
