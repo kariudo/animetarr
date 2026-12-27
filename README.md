@@ -153,6 +153,8 @@ Browsers only keep you signed in inside a frame if both addresses belong to the 
 | `http://ha.home.example.com` | `https://animetarr.home.example.com` | No, as above: HTTP and HTTPS count as two sites. |
 | `https://ha.home.example.com` | `http://192.168.1.5:3000` | No, browsers don't show HTTP pages inside HTTPS ones. |
 
+Two different IP addresses are two sites as well, and so are two names like `ha.local` and `nas.local`.
+
 #### Scripts
 
 A script can send the password in base64 with every request instead of signing in:
