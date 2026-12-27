@@ -36,6 +36,15 @@ describe("sendRequest", () => {
     await expect(send(await listen(reply))).resolves.toMatchObject({ body: "葬送のフリーレン" });
   });
 
+  it("does not unpack more than any reply could need", async () => {
+    const bomb = gzipSync(Buffer.alloc(65 * 1024 * 1024));
+    const address = await listen((_req, res) => {
+      res.setHeader("content-encoding", "gzip").end(bomb);
+    });
+    // What arrived, still compressed.
+    expect((await send(address)).body.length).toBeLessThanOrEqual(bomb.length);
+  });
+
   it.each([301, 302, 307, 308])("repeats a POST as it was after a %i", async (status) => {
     const stub = await stubService(({ url }) =>
       url === "/new" ? { json: "added" } : redirect(status, "/new")

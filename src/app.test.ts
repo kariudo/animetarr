@@ -1,10 +1,14 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createApp } from "./app";
 import { AniList } from "./services/anichart";
+import { openDatabase } from "./services/db";
+import { IdMap } from "./services/idMap";
+import { Matcher } from "./services/matcher";
+import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sonarr } from "./services/sonarr";
 import { TVDB } from "./services/tvdb";
 import { anilistPage, anilistShow } from "./testing/anilistShow";
@@ -36,20 +40,40 @@ beforeEach(() => {
   }
 });
 
-type Respond = (request: ReceivedRequest, count: number) => StubReply;
+type Respond = (request: ReceivedRequest, count: number) => StubReply | Promise<StubReply>;
 
-const oneShow: Respond = (_request, count) => ({
-  json: anilistPage(count === 1 ? [anilistShow(1, "Frieren")] : []),
-});
+const startDate = { year: 2023, month: 9, day: 29 };
+/** One show for each title, all of them on the first page. */
+const airing =
+  (...titles: (string | null)[]): Respond =>
+  (_request, count) => ({
+    json: anilistPage(
+      count === 1 ? titles.map((title, index) => anilistShow(index + 1, title, { startDate })) : []
+    ),
+  });
 const tvdbWith =
   (search: Respond): Respond =>
   (request, count) =>
     request.url === "/login"
       ? { json: { status: "success", data: { token: "t" } } }
       : search(request, count);
-const found: Respond = () => ({
-  json: { status: "success", data: [{ tvdb_id: "9", translations: { eng: "Found" } }] },
+/** The series 9, "Frieren". */
+const found: Respond = ({ url }) => ({
+  json: {
+    status: "success",
+    data: url.startsWith("/search")
+      ? [{ tvdb_id: "9", name: "Frieren", country: "jpn", first_air_time: "2023-09-29" }]
+      : {
+          id: 9,
+          name: "Frieren",
+          originalCountry: "jpn",
+          defaultSeasonType: 1,
+          genres: [{ slug: "anime" }],
+          episodes: [{ seasonNumber: 1, aired: "2023-09-29" }],
+        },
+  },
 });
+const isSearchFor = (title: string, { url }: ReceivedRequest) => url.includes(`query=${title}&`);
 
 /** Start the app against stubs. A string is used as the address instead. */
 async function start(
@@ -67,10 +91,24 @@ async function start(
     address(upstream.sonarr),
   ]);
   const quick = { timeoutMs: 200, retryDelayMs: 1 };
+  const db = openDatabase(":memory:");
+  onTestFinished(() => db.close());
+  const kv = new KeyValueStore(db);
   const baseUrl = await listen(
-    createServerApp({
+    createApp({
+      password: PASSWORD,
+      uiPath,
+      kv,
       anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl }),
-      tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl }),
+      matcher: new Matcher(
+        {
+          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl }),
+          idMap: new IdMap(kv),
+          overrides: new MatchOverrides(db),
+          cache: new MatchCache(db, "test"),
+        },
+        85
+      ),
       sonarr: new Sonarr(
         {
           baseUrl: sonarr.baseUrl,
@@ -100,9 +138,6 @@ async function start(
     request(path, { method: "POST", body: JSON.stringify(body) });
   return { request, post, anilist, tvdb, sonarr, baseUrl };
 }
-
-const createServerApp = (services: { anilist: AniList; tvdb: TVDB; sonarr: Sonarr }) =>
-  createApp({ password: PASSWORD, uiPath, ...services });
 
 describe("requests", () => {
   it("serves the UI, the version and JSON for unknown paths", async () => {
@@ -145,22 +180,22 @@ describe("GET /schedule", () => {
     }
   );
 
-  it("returns matched shows, skipping bad and unmatched ones", async () => {
-    const { request } = await start({
-      anilist: (_request, count) => ({
-        json: [
-          anilistPage([anilistShow(1, "Good"), { id: "bad" }], true),
-          anilistPage([anilistShow(2, "Unknown"), anilistShow(3, null)]),
-          anilistPage([]),
-        ][count - 1],
-      }),
-      tvdb: tvdbWith((r, count) =>
-        r.url.includes("Unknown") ? { json: { status: "success", data: [] } } : found(r, count)
-      ),
-    });
-    const { status, body } = await request("/schedule/2024/Fall");
+  it("returns every show, but an id only with a match", async () => {
+    const { request } = await start({ anilist: airing("Frieren", "Unknown"), tvdb: tvdbWith(found) });
+    const { status, body } = await request("/schedule/2023/Fall");
     expect(status).toBe(200);
-    expect(body).toMatchObject([{ tvdbId: 9, title: "Found", tags: ["Fantasy"], data: { id: 1 } }]);
+    expect(body).toMatchObject([
+      {
+        tvdbId: 9,
+        title: "Frieren",
+        airdate: "2023-09-29",
+        tags: ["Fantasy"],
+        data: { id: 1 },
+        matchStatus: "matched",
+        matchTitle: "Frieren",
+      },
+      { tvdbId: 0, title: "Unknown", data: { id: 2 }, matchStatus: "unmatched", matchTitle: "" },
+    ]);
   });
 
   it("says when AniList is unreachable, without its address", async () => {
@@ -178,37 +213,50 @@ describe("GET /schedule", () => {
     expect((await request("/schedule/2024/fall")).status).toBe(504);
   });
 
-  it("fails when TheTVDB can't log in", async () => {
-    const { request, tvdb } = await start({ anilist: oneShow, tvdb: () => ({ status: 401, json: {} }) });
-    expect(await request("/schedule/2024/fall")).toMatchObject({
-      status: 502,
-      body: { message: "TheTVDB rejected the API key. Set TVDB_API_KEY to a valid key." },
+  it("says of every show that TheTVDB can't log in", async () => {
+    const { request, tvdb } = await start({
+      anilist: airing("Frieren", "Other"),
+      tvdb: () => ({ status: 401, json: {} }),
     });
+    const failed = {
+      tvdbId: 0,
+      matchStatus: "error",
+      matchReasons: ["TheTVDB rejected the API key. Set TVDB_API_KEY to a valid key."],
+    };
+    expect(await request("/schedule/2023/fall")).toMatchObject({ status: 200, body: [failed, failed] });
     expect(tvdb.requests).toHaveLength(1);
   });
 
-  it("fails, and stops searching, when TheTVDB searches fail", async () => {
-    const shows = Array.from({ length: 60 }, (_, i) => anilistShow(i, `A Show ${i}`));
-    const { request, tvdb } = await start({
-      anilist: (_request, count) => ({ json: anilistPage(count === 1 ? shows : []) }),
-      tvdb: tvdbWith(() => ({ status: 500, json: {} })),
+  it("stops searching when TheTVDB searches fail, and tries again next time", async () => {
+    let isDown = true;
+    const { request, anilist, tvdb } = await start({
+      anilist: airing(...Array.from({ length: 60 }, (_, i) => `A Show ${i}`)),
+      tvdb: tvdbWith((r, count) => (isDown ? { status: 500, json: {} } : found(r, count))),
     });
-    expect((await request("/schedule/2024/fall")).status).toBe(502);
+    const failed = Array.from({ length: 60 }, () => ({ tvdbId: 0, matchStatus: "error" }));
+    expect(await request("/schedule/2023/fall")).toMatchObject({ status: 200, body: failed });
     expect(tvdb.requests.length).toBeLessThan(25);
+
+    isDown = false;
+    const asked = anilist.requests.length;
+    const { body } = await request("/schedule/2023/fall");
+    expect(JSON.stringify(body)).not.toContain('"error"');
+    expect(anilist.requests).toHaveLength(asked); // It answered the first time.
   });
 
-  it("leaves out a show whose search fails while the others work", async () => {
+  it("reports a show whose search fails while the others work", async () => {
     const { request } = await start({
-      anilist: (_request, count) => ({
-        json: anilistPage(count === 1 ? [anilistShow(1, "Good"), anilistShow(2, "Broken")] : []),
-      }),
+      anilist: airing("Frieren", "Broken"),
       tvdb: tvdbWith((r, count) =>
-        r.url.includes("Broken") ? { status: 500, json: {} } : found(r, count)
+        isSearchFor("Broken", r) ? { status: 500, json: {} } : found(r, count)
       ),
     });
-    expect(await request("/schedule/2024/fall")).toMatchObject({
+    expect(await request("/schedule/2023/fall")).toMatchObject({
       status: 200,
-      body: [{ data: { id: 1 } }],
+      body: [
+        { data: { id: 1 }, matchStatus: "matched" },
+        { data: { id: 2 }, matchStatus: "error", tvdbId: 0 },
+      ],
     });
   });
 
@@ -232,6 +280,80 @@ describe("GET /schedule", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(tvdb.requests).toHaveLength(9);
     expect(log.filter((line) => line.includes("failed"))).toEqual([]);
+  });
+});
+
+describe("GET /seasons", () => {
+  it("needs the password and a valid season", async () => {
+    const { request } = await start();
+    expect((await request("/seasons/2023/fall", { headers: { authorization: "" } })).status).toBe(401);
+    expect((await request("/seasons/2023/autumn")).status).toBe(400);
+  });
+
+  it("returns every show with its match, and whether it is in the library", async () => {
+    const { request, tvdb } = await start({
+      anilist: airing("Frieren", "Unknown", null),
+      tvdb: tvdbWith(found),
+      sonarr: () => ({ json: [{ tvdbId: 9 }] }),
+    });
+    const { status, body } = await request("/seasons/2023/fall");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      year: 2023,
+      season: "FALL",
+      matchThreshold: 85,
+      library: { status: "ok" },
+      shows: [
+        {
+          media: { id: 1, title: { english: "Frieren" } },
+          match: { status: "matched", target: { kind: "series", tvdbId: 9, season: 1 } },
+          inLibrary: true,
+        },
+        { media: { id: 2 }, match: { status: "unmatched", target: null }, inLibrary: null },
+        { media: { id: 3 }, match: { status: "unmatched", target: null }, inLibrary: null },
+      ],
+    });
+
+    const asked = tvdb.requests.length;
+    expect((await request("/seasons/2023/fall")).body).toEqual(body);
+    expect(tvdb.requests).toHaveLength(asked);
+  });
+
+  it("asks only once for loads at the same time, even if one is cancelled", async () => {
+    const abort = new AbortController();
+    const { baseUrl, request, anilist, tvdb } = await start({
+      anilist: async (r, count) => {
+        await new Promise((resolve) => setTimeout(resolve, 50)); // All of them have come.
+        abort.abort();
+        return airing("Frieren", "Unknown")(r, count);
+      },
+      tvdb: tvdbWith(found),
+      sonarr: () => ({ json: [] }),
+    });
+    const cancelled = fetch(`${baseUrl}/seasons/2023/fall`, {
+      headers: { authorization },
+      signal: abort.signal,
+    });
+    const others = [request("/seasons/2023/fall"), request("/schedule/2023/fall")];
+    await expect(cancelled).rejects.toThrow();
+    expect((await Promise.all(others)).map(({ status }) => status)).toEqual([200, 200]);
+    expect(anilist.requests).toHaveLength(2); // TV and ONA.
+    expect(tvdb.requests).toHaveLength(4); // The login, two searches and a series.
+  });
+
+  it("does not take a library that can't be read for an empty one", async () => {
+    const { request } = await start({
+      anilist: airing("Frieren"),
+      tvdb: tvdbWith(found),
+      sonarr: () => ({ status: 401, text: "" }),
+    });
+    expect(await request("/seasons/2023/fall")).toMatchObject({
+      status: 200,
+      body: {
+        library: { status: "error", message: "Sonarr rejected the API key. Check SONARR_API_KEY." },
+        shows: [{ match: { status: "matched" }, inLibrary: null }],
+      },
+    });
   });
 });
 
@@ -302,7 +424,7 @@ describe("Sonarr", () => {
     });
   });
 
-  it.each([undefined, {}, { tvdbId: null }, { tvdbId: "5 or 6" }, { tvdbId: -1 }, { tvdbId: 1.5 }])(
+  it.each([undefined, {}, { tvdbId: null }, { tvdbId: 0 }, { tvdbId: "5 or 6" }, { tvdbId: -1 }, { tvdbId: 1.5 }])(
     "answers 400 for %j",
     async (body) => {
       const { post, sonarr } = await start();

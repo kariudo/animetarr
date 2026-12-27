@@ -4,8 +4,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +19,12 @@ import { z } from "zod";
 import { backUp, restore } from "./backup";
 import { openDatabase } from "./db";
 import { KeyValueStore } from "./repositories";
+
+// So that a test can make it fail.
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+});
 
 let dir: string;
 const path = (name: string) => join(dir, name);
@@ -134,6 +142,36 @@ describe("restore", () => {
     writeFileSync(orphan, "log");
     expect(await restore(dir)).toBe(path("before-restore-20260102T030405Z-2.db"));
     expect(readFileSync(orphan, "utf8")).toBe("log");
+  });
+
+  it("keeps the only complete copy of a damaged database if it can't be renamed", async () => {
+    set("old");
+    await backUp(dir);
+    writeFileSync(path("animetarr.db"), "damaged");
+    writeFileSync(path("animetarr.db-wal"), "its log");
+    vi.mocked(renameSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("full"), { code: "ENOSPC" });
+    });
+    await expect(restore(dir)).rejects.toThrow(/could not be set aside \(ENOSPC\).*kept: .*\.db\.tmp and /);
+    const [copy, log] = readdirSync(dir).filter((name) => name.startsWith("before-restore")).sort();
+    expect(readFileSync(path(copy), "utf8")).toBe("damaged");
+    expect(readFileSync(path(log), "utf8")).toBe("its log");
+    // Another attempt does not touch it.
+    await restore(dir);
+    expect(readFileSync(path(copy), "utf8")).toBe("damaged");
+    expect(valueIn("animetarr.db")).toBe("old");
+  });
+
+  it("writes to no file that a link at a temporary name leads to", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 0, 2, 3, 4, 5) });
+    onTestFinished(() => void vi.useRealTimers());
+    set("old");
+    await backUp(dir);
+    const outside = path("outside");
+    symlinkSync(outside, path("before-restore-20260102T030405Z.db.tmp"));
+    symlinkSync(outside, path("animetarr.db.tmp"));
+    expect(await restore(dir)).toBe(path("before-restore-20260102T030405Z-2.db"));
+    expect(readdirSync(dir)).not.toContain("outside");
   });
 
   it.each([0o400, 0o644])("makes the result private and writable from a %o backup", async (mode) => {

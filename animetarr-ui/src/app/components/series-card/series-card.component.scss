@@ -50,6 +50,28 @@
   }
 }
 
+.match {
+  margin: 8px 16px 0 0;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #ffb74d;
+  color: #ffb74d;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  a {
+    color: inherit;
+  }
+  // Keeps the height of the card.
+  + .description {
+    margin-top: 8px;
+    @media screen and (min-width: 600px) {
+      height: 94px;
+    }
+  }
+}
+
 .more-description-icon {
   cursor: pointer;
 }

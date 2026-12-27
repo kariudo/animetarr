@@ -42,6 +42,14 @@ export class SeriesCardComponent {
     return this.existingSonarrSeriesIds.some((s) => s === show.tvdbId);
   }
 
+  isMatched(show: SeriesData): boolean {
+    return show.matchStatus === 'matched';
+  }
+
+  matchUrl(show: SeriesData): string {
+    return `https://www.thetvdb.com/dereferrer/series/${show.tvdbId}`;
+  }
+
   showCompleteDescription(show: SeriesData): void {
     window.alert(show.description);
   }
@@ -52,6 +60,19 @@ export class SeriesCardComponent {
    * @param show Series to add.
    */
   addToSonarr(show: SeriesData): void {
+    if (!show.tvdbId) {
+      return;
+    }
+    if (
+      !this.isMatched(show) &&
+      !window.confirm(
+        `This match is uncertain. Is "${show.title}" really "${show.matchTitle || 'this series'}" ` +
+          `(TheTVDB ${show.tvdbId})?\n\n${show.matchReasons.join('\n')}\n\n` +
+          `OK adds that series to Sonarr.`
+      )
+    ) {
+      return;
+    }
     show._isLoading = true;
     console.debug('Adding', show);
     this.snackBar.open(`Adding "${show.title}" to Sonarr...`, '', {

@@ -1,67 +1,109 @@
-import { UpstreamError } from "../errors";
-import { type AnichartMedia, Format, GetTitle, type Season, type SeriesData } from "../models";
+import { z } from "zod";
+
+import { HttpError } from "../errors";
+import {
+  type AnichartMedia,
+  anichartMediaSchema,
+  Format,
+  type LibraryStatus,
+  type Season,
+  type SeasonResult,
+  type ShowMatch,
+} from "../models";
 import type { AniList } from "./anichart";
-import { matchSeriesTitle, type TVDB, TVDBLoginError } from "./tvdb";
+import { StorageError } from "./db";
+import type { Matcher } from "./matcher";
+import type { KeyValueStore } from "./repositories";
+import type { Sonarr } from "./sonarr";
+
+/** Long enough for switching between seasons, short enough for new shows. */
+const SEASON_LIFETIME_MS = 60 * 60 * 1000;
+
+export interface ScheduleServices {
+  anilist: AniList;
+  matcher: Matcher;
+  sonarr: Sonarr;
+  kv: KeyValueStore;
+}
 
 /**
- * How many shows may fail to be looked up before TheTVDB as a whole counts as
- * unavailable. Below that the season is still worth showing without them.
- */
-const MAX_FAILED_LOOKUPS = 2;
-
-/**
- * Get the shows of a season, each matched to TheTVDB.
+ * Get every show of a season with its match and whether it is in the library.
  *
- * @throws UpstreamError if AniList or TheTVDB is unavailable, rather than
- * returning a list that only looks complete.
+ * @throws UpstreamError if AniList is unavailable. TheTVDB or Sonarr being
+ * unavailable is part of the result.
  */
-export async function getSchedule(
-  { anilist, tvdb }: { anilist: AniList; tvdb: TVDB },
+export async function getSeason(
+  services: ScheduleServices,
   year: number,
   season: Season,
   signal: AbortSignal
-): Promise<SeriesData[]> {
-  // Get both TV, and ONA
-  const tv = await anilist.getSeasonMedia(year, season, Format.TV, signal);
-  const ona = await anilist.getSeasonMedia(year, season, Format.ONA, signal);
-  const shows = [...tv, ...ona];
-
-  // Stops the remaining lookups once one of them ends the request.
-  const stop = new AbortController();
-  const stopOrClosed = AbortSignal.any([signal, stop.signal]);
-  let failures = 0;
-
-  const match = async (show: AnichartMedia): Promise<SeriesData | undefined> => {
-    const title = GetTitle(show);
-    if (!title) {
-      console.warn(`Skipping AniList show ${show.id}: it has no title.`);
-      return undefined;
-    }
-    try {
-      const series = await matchSeriesTitle(tvdb, title, year, season, show, stopOrClosed);
-      if (!series) {
-        console.warn(
-          "Failed to match (a translation alias probably needs to be added to the TVDB): ",
-          title,
-          season,
-          year
-        );
-      }
-      return series;
-    } catch (error) {
-      if (!(error instanceof UpstreamError) || error instanceof TVDBLoginError) throw error;
-      failures++;
-      if (failures > MAX_FAILED_LOOKUPS || failures === shows.length) throw error;
-      console.warn(`Skipping "${title}": ${error.message}`);
-      return undefined;
-    }
+): Promise<SeasonResult> {
+  const [shows, { library, ids }] = await Promise.all([
+    getMatchedShows(services, year, season, signal),
+    readLibrary(services.sonarr),
+  ]);
+  return {
+    year,
+    season,
+    matchThreshold: services.matcher.threshold,
+    library,
+    shows: shows.map(({ media, match }) => ({
+      media,
+      match,
+      // Movies are in another library, which is not supported yet.
+      inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
+    })),
   };
+}
 
+export async function getMatchedShows(
+  { anilist, matcher, kv }: Omit<ScheduleServices, "sonarr">,
+  year: number,
+  season: Season,
+  signal: AbortSignal
+): Promise<{ media: AnichartMedia; match: ShowMatch }[]> {
+  const shows: AnichartMedia[] = [];
+  for (const format of [Format.TV, Format.ONA]) {
+    shows.push(...(await getShows({ anilist, kv }, year, season, format, signal)));
+  }
+  const matches = await matcher.matchAll(shows, signal);
+  return shows.map((media, index) => ({ media, match: matches[index] }));
+}
+
+/** Ask AniList, or use its recent answer. */
+async function getShows(
+  { anilist, kv }: { anilist: AniList; kv: KeyValueStore },
+  year: number,
+  season: Season,
+  format: Format,
+  signal: AbortSignal
+): Promise<AnichartMedia[]> {
+  const key = `anilist:${year}:${season}:${format}`;
+  const known = tolerate(() => kv.get(key, z.array(anichartMediaSchema)));
+  if (known) return known;
+  const shows = await anilist.getSeasonMedia(year, season, format, signal);
+  tolerate(() => kv.set(key, shows, SEASON_LIFETIME_MS));
+  return shows;
+}
+
+async function readLibrary(
+  sonarr: Sonarr
+): Promise<{ library: LibraryStatus; ids?: Set<number> }> {
   try {
-    const series = await Promise.all(shows.map(match));
-    return series.filter((item) => item !== undefined);
+    return { library: { status: "ok" }, ids: new Set(await sonarr.getAllSeriesIds()) };
   } catch (error) {
-    stop.abort();
-    throw error;
+    if (!(error instanceof HttpError)) throw error;
+    return { library: { status: "error", message: error.message } };
+  }
+}
+
+/** AniList can be asked again, so a failing database is no problem. */
+function tolerate<T>(work: () => T): T | undefined {
+  try {
+    return work();
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    console.warn(`Continuing without the stored seasons. ${error.message}`);
+    return undefined;
   }
 }

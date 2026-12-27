@@ -1,0 +1,516 @@
+// Finds out what an AniList show is on TheTVDB. In this order: what the user
+// decided, the community mapping, the series of a show that it belongs to, and
+// a search that is scored.
+import { createHash } from "node:crypto";
+
+import { UpstreamError } from "../errors";
+import type {
+  AnichartMedia,
+  CachedMatch,
+  MatchCandidate,
+  MatchOverride,
+  ShowMatch,
+  TVDBSeriesDetails,
+} from "../models";
+import { DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
+import type { IdMap, MappedIds } from "./idMap";
+import type { MatchCache, MatchOverrides } from "./repositories";
+import {
+  describeShow,
+  fromDetails,
+  fromSearch,
+  MAX_UNCHECKED,
+  MAX_UNKNOWN_SEASON,
+  rankCandidates,
+  relatedAnime,
+  scoreSeries,
+  type SeriesFacts,
+  type ShowFacts,
+  UNKNOWN_SEASON,
+} from "./scoring";
+import { SharedWork } from "./sharedWork";
+import { normalizeTitle, plainTitle } from "./titles";
+import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
+
+/**
+ * Identifies the rules below and in scoring.ts, titles.ts and airDates.ts.
+ * Change it with them, so that matches made by the old rules are not used.
+ */
+export const MATCHER_VERSION = "1";
+
+const CONFIDENCE = {
+  override: 100,
+  mapping: 95,
+  /** The mapping gives another season than the dates on TheTVDB. */
+  corrected: 90,
+};
+
+/**
+ * How a show can belong to another one, whose series is then a candidate. Most
+ * sequels are part of the series of their prequel: 66 of 71 in a sample of the
+ * mapping. A spin-off hardly ever is, except as one of its specials.
+ */
+const RELATIONS = [
+  { type: "PREQUEL", points: 72, verb: "continues" },
+  { type: "PARENT", points: 45, verb: "belongs to" },
+];
+
+/** How far the dates of a mapped season may be from those of the show. */
+const MAX_DAYS_OFF = 31;
+
+/** Failed shows in a row after which TheTVDB counts as unavailable. */
+const MAX_FAILURES = 3;
+/** Searches for one show, which only the hardest ones need. */
+const MAX_QUERIES = 5;
+/** Only to see whether it has a series of its own, or what else it may be. */
+const MAX_QUERIES_WITH_KNOWN = 2;
+/** The same titles in a plainer form, for those that TheTVDB may not find. */
+const MAX_PLAIN_QUERIES = 2;
+/** The candidates of a search whose episodes are looked at. */
+const MAX_DETAILS = 2;
+/** More of them, one by one, while the best one has not been looked at. */
+const MAX_MORE_DETAILS = 3;
+const MAX_CANDIDATES = 5;
+/** The same title, so other titles won't find anything better. */
+const GOOD_ENOUGH = 70;
+/** A candidate below this can't become a match, whatever its episodes say. */
+const MIN_FOR_DETAILS = 35;
+/** An unmatched search result this far below the best one can't win. */
+const WITHIN_REACH = 15;
+
+export interface MatcherServices {
+  tvdb: TVDB;
+  idMap: IdMap;
+  overrides: MatchOverrides;
+  cache: MatchCache;
+}
+
+export class Matcher {
+  private readonly matching = new SharedWork<ShowMatch[]>();
+
+  /** @param threshold Matches with a lower confidence need to be reviewed. */
+  constructor(
+    private readonly services: MatcherServices,
+    readonly threshold: number
+  ) {}
+
+  /**
+   * Match every show of a season. A show that can't be looked up gets an error
+   * of its own, and the others are not affected.
+   *
+   * @throws If the signal is aborted, or if the user's decisions can't be read.
+   */
+  async matchAll(shows: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+    await this.services.idMap.ready();
+    const decided = new Map<number, ShowMatch>();
+    for (const { id } of shows) {
+      const override = this.services.overrides.get(id);
+      if (override) decided.set(id, fromOverride(override));
+    }
+    // The decisions are not shared, so a new one counts from the next load on.
+    const others = shows.filter(({ id }) => !decided.has(id));
+    const key = others.map((show) => `${show.id}:${this.inputsOf(show)}`).join();
+    const found = await this.matching.run(key, (shared) => this.findAll(others, shared), signal);
+    let next = 0;
+    return shows.map(({ id }) => decided.get(id) ?? found[next++]);
+  }
+
+  private findAll(shows: AnichartMedia[], signal: AbortSignal): Promise<ShowMatch[]> {
+    const outage = new Outage(signal);
+    return Promise.all(
+      shows.map(async (show) => {
+        try {
+          return this.toShowMatch(await this.findOrRecall(show, outage));
+        } catch (error) {
+          if (!(error instanceof UpstreamError)) throw error;
+          return { status: "error", target: null, message: error.message };
+        }
+      })
+    );
+  }
+
+  private toShowMatch(match: CachedMatch): ShowMatch {
+    const { result, confidence, method, reasons, candidates } = match;
+    const details = { confidence, method, reasons, candidates };
+    if (!result) return { ...details, status: "unmatched", target: null };
+    return {
+      ...details,
+      status: confidence >= this.threshold ? "matched" : "needs-review",
+      target: result,
+      title: candidates.at(0)?.title ?? null,
+    };
+  }
+
+  private async findOrRecall(
+    show: AnichartMedia,
+    outage: Outage
+  ): Promise<CachedMatch> {
+    const { cache } = this.services;
+    const inputs = this.inputsOf(show);
+    const known = cache.get(show.id, inputs);
+    if (known) return known;
+    const { match, isChecked } = await this.find(show, outage);
+    if (isChecked) cache.set(show.id, inputs, match, this.lifetimeOf(show, match));
+    return match;
+  }
+
+  /** A short text that changes whenever the match might. */
+  private inputsOf(show: AnichartMedia): string {
+    const { idMap } = this.services;
+    const related = RELATIONS.flatMap(({ type }) => relatedAnime(show, type));
+    const inputs = [
+      [show.title, show.synonyms, show.startDate, show.format, show.countryOfOrigin],
+      idMap.get(show.id),
+      related.map(({ id, title }) => [id, title, idMap.get(id)]),
+    ];
+    return createHash("sha256").update(JSON.stringify(inputs)).digest("base64url").slice(0, 22);
+  }
+
+  private lifetimeOf(show: AnichartMedia, { result, confidence }: CachedMatch): number {
+    const { from } = describeShow(show).start ?? {};
+    const age = from === undefined ? 0 : (Date.now() - from) / DAY_MS;
+    const isConfident = confidence >= this.threshold;
+    if (isConfident && age > 14 && result?.kind === "series" && result.season !== null) {
+      return 30 * DAY_MS;
+    }
+    // Little is still added to TheTVDB for a show that is over a year old.
+    return isConfident || age > 365 ? 7 * DAY_MS : DAY_MS;
+  }
+
+  /** @returns The match, and whether TheTVDB has been asked about it. */
+  private async find(
+    show: AnichartMedia,
+    outage: Outage
+  ): Promise<{ match: CachedMatch; isChecked: boolean }> {
+    const lookUp = new LookUp(this.services.tvdb, outage);
+    const facts = describeShow(show);
+    const notes: string[] = [];
+
+    const ids = this.services.idMap.get(show.id);
+    if (ids?.tvdbId !== undefined) {
+      let series: TVDBSeriesDetails | undefined;
+      try {
+        series = await lookUp.series(ids.tvdbId);
+      } catch (error) {
+        if (!(error instanceof UpstreamError)) throw error;
+        return { match: uncheckedMapping(ids.tvdbId, ids.season, error), isChecked: false };
+      }
+      if (series) return this.withOthers(fromMapping(facts, ids, series), facts, lookUp);
+      notes.push("The community mapping has a series that no longer exists on TheTVDB.");
+    }
+
+    const related = await this.findByRelation(show, facts, lookUp);
+    // Confirmed by the date of the season, which a search can't improve on.
+    const isConfirmed = related !== undefined && related.confidence > MAX_UNKNOWN_SEASON;
+    const found = isConfirmed
+      ? []
+      : await search(facts, lookUp, related ? MAX_QUERIES_WITH_KNOWN : MAX_QUERIES);
+    const ranked = rankCandidates([
+      ...(related ? [related] : []),
+      ...found.filter(({ target }) => !isSameSeries(target, related?.target)),
+    ]).slice(0, MAX_CANDIDATES);
+
+    const best = ranked.at(0);
+    const isInherited = best !== undefined && isSameSeries(best.target, related?.target);
+    return {
+      match: {
+        result: best?.target ?? null,
+        method: isInherited ? "relation" : "search",
+        confidence: best?.confidence ?? 0,
+        reasons: [...(best?.reasons ?? ["Nothing similar was found on TheTVDB."]), ...notes],
+        candidates: ranked,
+      },
+      isChecked: true,
+    };
+  }
+
+  /** If the mapping is doubtful, also search for what else the show may be. */
+  private async withOthers(
+    match: CachedMatch,
+    facts: ShowFacts,
+    lookUp: LookUp
+  ): Promise<{ match: CachedMatch; isChecked: boolean }> {
+    if (match.confidence > MAX_UNKNOWN_SEASON) return { match, isChecked: true };
+    try {
+      const others = rankCandidates(await search(facts, lookUp, MAX_QUERIES_WITH_KNOWN))
+        .filter(({ target }) => !isSameSeries(target, match.result ?? undefined))
+        // Two sources that disagree are no reason to be certain.
+        .map((other) => ({ ...other, confidence: Math.min(other.confidence, match.confidence) }));
+      const candidates = [...match.candidates, ...others].slice(0, MAX_CANDIDATES);
+      return { match: { ...match, candidates }, isChecked: true };
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      return { match, isChecked: false };
+    }
+  }
+
+  /** See whether it is part of the series of a show that it belongs to. */
+  private async findByRelation(
+    show: AnichartMedia,
+    facts: ShowFacts,
+    lookUp: LookUp
+  ): Promise<MatchCandidate | undefined> {
+    for (const { type, points, verb } of RELATIONS) {
+      for (const { id, title } of relatedAnime(show, type)) {
+        const ids = this.services.idMap.get(id);
+        if (ids?.tvdbId === undefined) continue;
+        const series = await lookUp.series(ids.tvdbId);
+        if (!series) continue;
+        const name = title?.english ?? title?.romaji ?? title?.native;
+        const reason = `It ${verb} ${name ? `"${name}"` : "a show"}, which is part of this series.`;
+        return scoreSeries(facts, fromDetails(series), {
+          evidence: { points, reason, isPartial: false, isSpinOff: type === "PARENT" },
+        });
+      }
+    }
+    return undefined;
+  }
+}
+
+/**
+ * Stops asking TheTVDB once it is clear that it doesn't answer, including the
+ * requests that are still waiting for their turn.
+ */
+class Outage {
+  private failures = 0;
+  private error?: UpstreamError;
+  private readonly over = new AbortController();
+  private readonly signal: AbortSignal;
+
+  constructor(private readonly closed?: AbortSignal) {
+    this.signal = closed ? AbortSignal.any([closed, this.over.signal]) : this.over.signal;
+  }
+
+  async guard<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    this.throwIfOver();
+    try {
+      const result = await work(this.signal);
+      this.failures = 0;
+      return result;
+    } catch (error) {
+      this.closed?.throwIfAborted();
+      this.throwIfOver();
+      if (error instanceof UpstreamError) {
+        this.failures++;
+        if (error instanceof TVDBLoginError || this.failures >= MAX_FAILURES) {
+          this.error = error;
+          this.over.abort(error);
+        }
+      }
+      throw error;
+    }
+  }
+
+  private throwIfOver(): void {
+    if (this.error) throw this.error;
+  }
+}
+
+/** The requests to TheTVDB for one show. */
+class LookUp {
+  constructor(
+    private readonly tvdb: TVDB,
+    private readonly outage: Outage
+  ) {}
+
+  series(tvdbId: number): Promise<TVDBSeriesDetails | undefined> {
+    return this.outage.guard((signal) => this.tvdb.getSeries(tvdbId, signal));
+  }
+
+  async search(query: string, year?: number): Promise<SeriesFacts[]> {
+    const results = await this.outage.guard((signal) =>
+      this.tvdb.searchSeries(query, year, signal)
+    );
+    return results.map(fromSearch);
+  }
+}
+
+function isSameSeries(a: MatchCandidate["target"], b?: MatchCandidate["target"]): boolean {
+  return a.kind === "series" && b?.kind === "series" && a.tvdbId === b.tvdbId;
+}
+
+function fromOverride(override: MatchOverride): ShowMatch {
+  const details = { confidence: CONFIDENCE.override, method: "override" as const, candidates: [] };
+  switch (override.state) {
+    case "matched":
+      return {
+        ...details,
+        status: "matched",
+        target: override.target,
+        title: null,
+        reasons: ["You chose this match."],
+      };
+    case "not-listed":
+      return { ...details, status: "not-listed", target: null, reasons: ["You marked it as not listed."] };
+    case "hidden":
+      return { ...details, status: "hidden", target: null, reasons: ["You hid this show."] };
+  }
+}
+
+const MAPPED = "The community mapping links this show to the series.";
+
+/** The mapping has ids that TheTVDB has deleted, so this has to be confirmed. */
+function uncheckedMapping(tvdbId: number, season: number | undefined, error: UpstreamError): CachedMatch {
+  return {
+    result: { kind: "series", tvdbId, season: season ?? null },
+    method: "mapping",
+    confidence: MAX_UNCHECKED,
+    reasons: [MAPPED, `It could not be checked: ${error.message}`],
+    candidates: [],
+  };
+}
+
+/** Compare what the mapping says with the seasons that TheTVDB has. */
+export function fromMapping(
+  show: ShowFacts,
+  ids: Pick<MappedIds, "season">,
+  details: TVDBSeriesDetails
+): CachedMatch {
+  const series = fromDetails(details);
+  const seasons = seasonsOf(details);
+  const start = show.start;
+  const period = start ?? (show.year === undefined ? undefined : wholeYear(show.year));
+  const byDate = start && seasons ? findSeason(seasons, start) : undefined;
+  const listed = seasons?.find(({ number }) => number === ids.season);
+
+  const reasons = [MAPPED];
+  let confidence = CONFIDENCE.mapping;
+  let season = ids.season ?? null;
+  if (byDate && byDate.season > 0 && byDate.season !== ids.season) {
+    season = byDate.season;
+    if (ids.season === undefined) {
+      reasons.push(`Season ${season} starts on the same date.`);
+    } else {
+      // TheTVDB numbers the seasons, and has changed them or added others since.
+      confidence = CONFIDENCE.corrected;
+      reasons.push(`It says season ${ids.season}, but season ${season} starts on the same date.`);
+    }
+  } else if (byDate && byDate.season === ids.season) {
+    reasons.push("The dates on TheTVDB confirm the season.");
+  } else if (ids.season !== undefined && seasons && !listed) {
+    season = null;
+    // A new series may not have any seasons yet.
+    if (seasons.length > 0 || ids.season === 0) confidence = MAX_UNKNOWN_SEASON;
+    reasons.push(`It says season ${ids.season}, which TheTVDB does not have.`);
+  } else if (period && seasons) {
+    // Without a season, it can be any of them.
+    const aired = listed ? listed.aired : seasons.flatMap((one) => one.aired);
+    const isNear = aired.some((time) => daysApart(period, time) <= MAX_DAYS_OFF);
+    // A lack of dates only says something once the show has aired.
+    const hasDates = aired.length > 0 || period.to < Date.now() - MAX_DAYS_OFF * DAY_MS;
+    if (hasDates && !isNear) {
+      confidence = MAX_UNKNOWN_SEASON;
+      const what = listed ? `season ${listed.number}` : "the series";
+      reasons.push(`But ${what} has no episode around the start of this show.`);
+    }
+  }
+
+  if (season === 0) {
+    confidence = MAX_UNKNOWN_SEASON;
+    reasons.push("It is one of the specials of this series.");
+  } else if (season === null) {
+    if (show.isSequel) confidence = MAX_UNKNOWN_SEASON;
+    reasons.push(UNKNOWN_SEASON);
+  }
+  const target = { kind: "series" as const, tvdbId: details.id, season };
+  return {
+    result: target,
+    method: "mapping",
+    confidence,
+    reasons,
+    candidates: [{ target, title: series.title, year: series.year ?? null, confidence, reasons }],
+  };
+}
+
+/** Search by one title after another, until one finds a convincing series. */
+async function search(
+  show: ShowFacts,
+  lookUp: LookUp,
+  maxQueries: number
+): Promise<MatchCandidate[]> {
+  const found = new Map<number, { series: SeriesFacts; candidate: MatchCandidate }>();
+  const add = (results: SeriesFacts[]) => {
+    for (const series of results) {
+      found.set(series.tvdbId, { series, candidate: scoreSeries(show, series) });
+    }
+  };
+  const ranked = () => [...found.values()].sort((a, b) => b.candidate.confidence - a.candidate.confidence);
+  const best = () => ranked().at(0)?.candidate.confidence ?? 0;
+
+  const queries = queriesFor(show).slice(0, maxQueries);
+  for (const query of [...queries, ...plainQueriesFor(show, queries)]) {
+    const results = await lookUp.search(query);
+    add(results);
+    if (best() >= GOOD_ENOUGH) break;
+    // Too many series have these words, so the right one may not be among them.
+    if (results.length >= SEARCH_LIMIT && show.start && !show.isSequel) {
+      add(await lookUp.search(query, new Date(show.start.from).getUTCFullYear()));
+      if (best() >= GOOD_ENOUGH) break;
+    }
+  }
+
+  const checked = new Set<number>();
+  const check = async ({ series }: { series: SeriesFacts }) => {
+    checked.add(series.tvdbId);
+    const details = await lookUp.series(series.tvdbId);
+    if (!details) found.delete(series.tvdbId);
+    else add([fromDetails(details, series)]);
+  };
+  const lowest = Math.max(MIN_FOR_DETAILS, best() - WITHIN_REACH);
+  await Promise.all(
+    ranked()
+      .slice(0, MAX_DETAILS)
+      .filter(({ candidate }) => candidate.confidence >= lowest)
+      .map(check)
+  );
+  // Those may have been ruled out, which makes another one the best.
+  for (let count = 0; count < MAX_MORE_DETAILS; count++) {
+    const top = ranked().at(0);
+    if (!top || checked.has(top.series.tvdbId) || top.candidate.confidence < MIN_FOR_DETAILS) break;
+    await check(top);
+  }
+  return ranked().map(({ series, candidate }) =>
+    checked.has(series.tvdbId) || candidate.confidence <= MAX_UNCHECKED
+      ? candidate
+      : {
+          ...candidate,
+          confidence: MAX_UNCHECKED,
+          reasons: [...candidate.reasons, "Its episodes were not looked at."],
+        }
+  );
+}
+
+/** The first titles as they are searched for if they were not found as they are. */
+function plainQueriesFor(show: ShowFacts, tried: string[]): string[] {
+  const isTried = new Set(tried.map((query) => query.toLowerCase()));
+  const plain = show.titles
+    .filter(({ kind, isShortened }) => !isShortened && ["english", "romaji", "native"].includes(kind))
+    .flatMap(({ text }) => plainTitle(text) ?? [])
+    .filter((query) => query !== "" && !isTried.has(query));
+  return [...new Set(plain)].slice(0, MAX_PLAIN_QUERIES);
+}
+
+/** The titles to search for, the most promising ones first. */
+export function queriesFor(show: ShowFacts): string[] {
+  // The title without the season finds the series. With it, it finds nothing.
+  const numbered = new Set(show.titles.filter((t) => t.isShortened).map((t) => t.kind));
+  const own = show.titles.filter(
+    ({ kind, isShortened }) => isShortened || !numbered.has(kind)
+  );
+  const ofKind = (kind: string, count = 1) =>
+    own.filter((title) => title.kind === kind).slice(0, count);
+  const queries = [
+    ...ofKind("english"),
+    ...ofKind("native"),
+    ...ofKind("common", 2),
+    ...ofKind("prequel"),
+    ...ofKind("romaji"),
+    ...ofKind("synonym"),
+    ...ofKind("main"),
+  ].map(({ text }) => text);
+  const seen = new Set<string>();
+  return queries.filter((query) => {
+    const key = normalizeTitle(query);
+    return !seen.has(key) && seen.add(key);
+  });
+}

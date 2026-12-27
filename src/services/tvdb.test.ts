@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { anichartMediaSchema, Season } from "../models";
-import { anilistShow } from "../testing/anilistShow";
 import { type ReceivedRequest, type StubReply, stubService } from "../testing/stubServer";
-import { matchSeriesTitle, TVDB } from "./tvdb";
+import { TVDB } from "./tvdb";
 
 const token = (value: string): StubReply => ({ json: { status: "success", data: { token: value } } });
 const results = (...data: unknown[]): StubReply => ({ json: { status: "success", data } });
@@ -35,10 +33,6 @@ async function setUp(
     searches: () => stub.requests.filter((request) => !isLogin(request)),
   };
 }
-
-const show = anichartMediaSchema.parse(anilistShow(1, "x", { description: "<b>From</b> AniList" }));
-const match = (tvdb: TVDB, title: string, year = 2023) =>
-  matchSeriesTitle(tvdb, title, year, Season.fall, show);
 
 beforeEach(() => {
   vi.spyOn(console, "warn").mockReturnValue();
@@ -91,7 +85,7 @@ describe("TVDB login", () => {
 
   it("is not renewed again when the new one is rejected too", async () => {
     const { tvdb, logins, searches } = await setUp({ search: () => unauthorized });
-    await expect(match(tvdb, "A Long Title")).rejects.toThrow("keeps rejecting the login");
+    await expect(tvdb.searchSeries("a")).rejects.toThrow("keeps rejecting the login");
     expect(logins()).toHaveLength(2);
     expect(searches()).toHaveLength(2);
   });
@@ -103,9 +97,9 @@ describe("TVDB login", () => {
     ["a page that is not JSON", { text: "<html>" }, "not valid JSON"],
     ["a server error", { status: 500, json: {} }, "HTTP 500", 2],
     ["no answer", "stall", "did not answer"],
-  ])("fails without trying shorter titles after %s", async (_case, reply, message, attempts = 1) => {
+  ])("fails without searching after %s", async (_case, reply, message, attempts = 1) => {
     const { tvdb, logins, searches } = await setUp({ login: () => reply });
-    await expect(match(tvdb, "A Long Title")).rejects.toThrow(message);
+    await expect(tvdb.searchSeries("a")).rejects.toThrow(message);
     expect(logins()).toHaveLength(attempts);
     expect(searches()).toHaveLength(0);
   });
@@ -115,53 +109,69 @@ describe("TVDB login", () => {
       login: (count) => (count === 1 ? token("") : token("token")),
     });
     await expect(tvdb.searchSeries("a")).rejects.toThrow();
-    await expect(tvdb.searchSeries("a")).resolves.toMatchObject({ tvdb_id: 424536 });
+    await expect(tvdb.searchSeries("a")).resolves.toMatchObject([{ tvdb_id: 424536 }]);
   });
 });
 
-describe("matchSeriesTitle", () => {
-  it("drops words, and the year, only while there are no results", async () => {
-    const { tvdb, searches } = await setUp({
-      search: (r) => (r.url.includes("query=Frieren&") ? results(frieren) : results()),
-    });
-    const series = await match(tvdb, "Frieren Beyond Season 2", 2026);
-    expect(searches().map((r) => r.url)).toEqual([
-      "/search?query=Frieren+Beyond+Season+2&type=series&year=2026",
-      "/search?query=Frieren+Beyond&type=series",
-      "/search?query=Frieren&type=series",
+describe("searchSeries", () => {
+  it("sends the title and the year, and leaves out what is not needed", async () => {
+    const { tvdb, searches } = await setUp({});
+    const found = await tvdb.searchSeries("Fool & Night", 2026);
+    await tvdb.searchSeries("フールナイト");
+    expect(searches().map((r) => new URL(r.url, "http://x").searchParams.toString())).toEqual([
+      "query=Fool+%26+Night&type=series&limit=50&year=2026",
+      `query=${encodeURIComponent("フールナイト")}&type=series&limit=50`,
     ]);
-    expect(series).toMatchObject({
-      tvdbId: 424536,
-      title: "Frieren",
-      originalTitle: "Frieren Beyond Season 2",
-      matchedQuery: "Frieren",
-      season: Season.fall,
-      queryYear: 2023,
+    expect(found).toEqual([
+      {
+        tvdb_id: 424536,
+        name: "葬送のフリーレン",
+        translations: { eng: "Frieren" },
+        aliases: [],
+        first_air_time: "2023-09-29",
+      },
+    ]);
+  });
+
+  it("tells no results from an error", async () => {
+    const { tvdb } = await setUp({
+      search: (r) =>
+        r.url.includes("none")
+          ? { json: { status: "success", data: null } }
+          : { status: 500, json: {} },
     });
-  });
-
-  it("returns undefined when nothing is found", async () => {
-    const { tvdb } = await setUp({ search: () => ({ json: { status: "success", data: null } }) });
-    await expect(match(tvdb, "Two Words")).resolves.toBeUndefined();
-  });
-
-  it("does not take an error for no results", async () => {
-    const { tvdb, searches } = await setUp({ search: () => ({ status: 500, json: {} }) });
-    await expect(match(tvdb, "Two Words")).rejects.toThrow("HTTP 500");
-    // The same title both times.
-    expect(new Set(searches().map((r) => r.url)).size).toBe(1);
+    await expect(tvdb.searchSeries("none")).resolves.toEqual([]);
+    await expect(tvdb.searchSeries("other")).rejects.toThrow("HTTP 500");
   });
 
   it("copes with a result that has almost no data", async () => {
     const { tvdb } = await setUp({
-      search: () => results({ tvdb_id: 7, name: "Native", aliases: null, translations: [] }),
+      search: () => results({ tvdb_id: 7, aliases: null, translations: [] }, { name: "no id" }),
     });
-    await expect(match(tvdb, "Title")).resolves.toMatchObject({
-      title: "Native",
-      aliases: [],
-      airdate: undefined,
-      season: Season.fall,
-      queryYear: 2023,
+    await expect(tvdb.searchSeries("a")).resolves.toMatchObject([{ tvdb_id: 7, aliases: [] }]);
+  });
+});
+
+describe("getSeries", () => {
+  it("gets the seasons and episodes, and nothing for a series that is gone", async () => {
+    const episodes = [{ seasonNumber: 1, aired: "2023-09-29", name: "x" }, { seasonNumber: null }];
+    const { tvdb, searches } = await setUp({
+      search: (r) =>
+        r.url.startsWith("/series/1/")
+          ? { json: { status: "success", data: { id: 1, name: "A", episodes, seasons: null } } }
+          : { status: 404, json: { status: "failure" } },
     });
+    await expect(tvdb.getSeries(1)).resolves.toMatchObject({
+      id: 1,
+      seasons: [],
+      episodes: [{ seasonNumber: 1, aired: "2023-09-29" }],
+    });
+    expect(searches()[0].url).toBe("/series/1/extended?meta=episodes&short=true");
+    await expect(tvdb.getSeries(2)).resolves.toBeUndefined();
+  });
+
+  it("fails for a reply of another form", async () => {
+    const { tvdb } = await setUp({ search: () => results() });
+    await expect(tvdb.getSeries(1)).rejects.toThrow("unexpected reply");
   });
 });

@@ -2,11 +2,15 @@
 // refuses a list of ports (10080, 6000 and others) that Sonarr may well use.
 import { type IncomingMessage, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { buffer } from "node:stream/consumers";
 import { promisify } from "node:util";
-import { brotliDecompress, unzip } from "node:zlib";
+import { brotliDecompress, unzip, type ZlibOptions } from "node:zlib";
+
+const unpackBrotli = promisify<Buffer, ZlibOptions, Buffer>(brotliDecompress);
+const unpack = promisify<Buffer, ZlibOptions, Buffer>(unzip);
 
 const MAX_REDIRECTS = 20;
+/** More than any reply that is expected, so that a wrong one can't fill the memory. */
+const MAX_BYTES = 64 * 1024 * 1024;
 
 export interface HttpRequest {
   method: "GET" | "POST";
@@ -19,6 +23,7 @@ export interface HttpRequest {
 export interface HttpReply {
   status: number;
   retryAfter?: string;
+  etag?: string;
   body: string;
 }
 
@@ -33,7 +38,7 @@ export async function sendRequest(address: string, request: HttpRequest): Promis
   let url = new URL(address);
   for (let redirects = 0; ; redirects++) {
     const response = await open(url, request);
-    const data = await buffer(response);
+    const data = await readAll(response);
     const status = response.statusCode ?? 0;
     const next = redirectTarget(url, status, response.headers.location, request.method);
     if (next && redirects < MAX_REDIRECTS) {
@@ -43,6 +48,7 @@ export async function sendRequest(address: string, request: HttpRequest): Promis
     return {
       status,
       retryAfter: response.headers["retry-after"],
+      etag: response.headers.etag,
       body: await decode(data, response.headers["content-encoding"]),
     };
   }
@@ -65,6 +71,19 @@ function open(url: URL, { method, headers, body, signal }: HttpRequest): Promise
   });
 }
 
+async function readAll(response: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of response) {
+    if (!(chunk instanceof Buffer)) continue;
+    size += chunk.length;
+    // Leaving the loop also closes the connection.
+    if (size > MAX_BYTES) throw new Error("The reply is too large.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function redirectTarget(
   from: URL,
   status: number,
@@ -82,14 +101,16 @@ function redirectTarget(
 
 async function decode(data: Buffer, encoding = ""): Promise<string> {
   if (data.length === 0) return "";
+  // Also what a small compressed reply may unpack to.
+  const options = { maxOutputLength: MAX_BYTES };
   try {
     switch (encoding.toLowerCase()) {
       case "br":
-        return (await promisify(brotliDecompress)(data)).toString();
+        return (await unpackBrotli(data, options)).toString();
       case "gzip":
       case "x-gzip":
       case "deflate":
-        return (await promisify(unzip)(data)).toString();
+        return (await unpack(data, options)).toString();
     }
   } catch {
     // Not compressed as claimed; the caller finds out that it isn't JSON.

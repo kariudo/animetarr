@@ -8,6 +8,9 @@ import { loadEnvFile } from "./envFile";
 import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
 import { StorageError } from "./services/db";
+import { IdMap } from "./services/idMap";
+import { Matcher, MATCHER_VERSION } from "./services/matcher";
+import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sonarr } from "./services/sonarr";
 import { openStorage, type Storage } from "./services/storage";
 import { TVDB } from "./services/tvdb";
@@ -62,18 +65,35 @@ if (config.sonarr.qualityProfileId === undefined) {
   );
 }
 const storage = readStorage(config);
+const kv = new KeyValueStore(storage.db);
+const idMap = new IdMap(kv);
 const server = createServer(
   createApp({
     password: config.password,
     uiPath: findUiPath(),
     anilist: new AniList(),
-    tvdb: new TVDB(config.tvdb),
+    matcher: new Matcher(
+      {
+        tvdb: new TVDB(config.tvdb),
+        idMap,
+        overrides: new MatchOverrides(storage.db),
+        cache: new MatchCache(storage.db, MATCHER_VERSION),
+      },
+      config.matchThreshold
+    ),
     sonarr: new Sonarr(config.sonarr),
+    kv,
   })
 );
 server.on("error", (error) => {
   storage.db.close();
   fail(`Unable to listen on port ${config.port} (${errorCode(error) ?? error.name}).`);
 });
-shutDownOnSignal(server, () => storage.db.close());
-server.listen(config.port, () => logStartup(config, storage));
+shutDownOnSignal(server, () => {
+  idMap.stop();
+  storage.db.close();
+});
+server.listen(config.port, () => {
+  logStartup(config, storage);
+  idMap.start();
+});

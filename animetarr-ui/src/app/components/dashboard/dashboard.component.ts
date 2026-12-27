@@ -49,7 +49,14 @@ export class DashboardComponent implements OnInit {
         console.debug(seriesData);
         this.shows = seriesData;
         this.isLoading = false;
-        if (this.libraryError) {
+        const failed = seriesData.filter((s) => s.matchStatus === 'error');
+        if (failed.length > 0) {
+          this.snackBar.open(
+            `${failed.length} of ${seriesData.length} shows could not be looked up: ` +
+              failed[0].matchReasons.join(' '),
+            'Dismiss'
+          );
+        } else if (this.libraryError) {
           this.showLibraryError();
         } else {
           this.snackBar.open('Season loaded.', 'Dismiss', { duration: 3000 });

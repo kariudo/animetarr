@@ -33,6 +33,7 @@ describe("parseConfig", () => {
         rootFolderPath: "/downloads/anime/",
       },
       tvdb: { apiKey: "custom", pin: "1234" },
+      matchThreshold: 85,
       data: { dir: "data", isDefault: true, inImage: false },
     });
   });
@@ -75,6 +76,14 @@ describe("parseConfig", () => {
     expect(sonarr.qualityProfileId).toBeUndefined();
   });
 
+  it.each([
+    ["70", 70],
+    ['"100"', 100],
+    [" ", 85],
+  ])("reads MATCH_THRESHOLD=%s", (value, expected) => {
+    expect(parseConfig({ ...valid, MATCH_THRESHOLD: value }).matchThreshold).toBe(expected);
+  });
+
   it("names every missing setting", () => {
     expect(problemsOf({ PASSWORD: "" })).toEqual([
       "PASSWORD is missing",
@@ -88,6 +97,9 @@ describe("parseConfig", () => {
   it.each([
     ["API_PORT", "s3cret"],
     ["API_PORT", "70000"],
+    ["MATCH_THRESHOLD", "s3cret"],
+    ["MATCH_THRESHOLD", "0"],
+    ["MATCH_THRESHOLD", "101"],
     ["SONARR_API_BASE_URL", "\"http://s3cret'"],
     ["SONARR_API_BASE_URL", "http://user:s3cret@sonarr.test"],
     ["SONARR_API_BASE_URL", "s3cret:8989"],

@@ -93,6 +93,7 @@ const json = z.string().transform((text, context): unknown => {
 const cacheRow = cachedMatchSchema
   .extend({
     result: json.pipe(cachedMatchSchema.shape.result),
+    reasons: json.pipe(cachedMatchSchema.shape.reasons),
     candidates: json.pipe(cachedMatchSchema.shape.candidates),
     resolved_at: time,
   })
@@ -113,27 +114,31 @@ export class MatchCache {
     private readonly matcher: string
   ) {}
 
-  get(anilistId: number): (CachedMatch & { resolvedAt: number }) | undefined {
+  /** @param inputs What the match would be made from now. Another one is out of date. */
+  get(anilistId: number, inputs: string): (CachedMatch & { resolvedAt: number }) | undefined {
     return this.tolerate(() =>
       read(cacheRow, `match_cache ${anilistId}`, () =>
         this.db
           .prepare(
-            "SELECT * FROM match_cache WHERE anilist_id = ? AND matcher = ? AND expires_at > ?"
+            `SELECT * FROM match_cache
+             WHERE anilist_id = ? AND matcher = ? AND inputs = ? AND expires_at > ?`
           )
-          .get(anilistId, this.matcher, Date.now())
+          .get(anilistId, this.matcher, inputs, Date.now())
       )
     );
   }
 
-  set(anilistId: number, match: CachedMatch, lifetimeMs: number): void {
-    const { result, method, confidence, candidates } = cachedMatchSchema.parse(match);
+  set(anilistId: number, inputs: string, match: CachedMatch, lifetimeMs: number): void {
+    const { result, method, confidence, reasons, candidates } = cachedMatchSchema.parse(match);
     const now = Date.now();
     const values = [
       id.parse(anilistId),
       this.matcher,
+      inputs,
       JSON.stringify(result),
       method,
       confidence,
+      JSON.stringify(reasons),
       JSON.stringify(candidates),
       now,
       now + lifetimeMs,
@@ -143,8 +148,9 @@ export class MatchCache {
         this.db
           .prepare(
             `INSERT OR REPLACE INTO match_cache
-               (anilist_id, matcher, result, method, confidence, candidates, resolved_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+               (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
+                resolved_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(...values)
       )
@@ -188,6 +194,7 @@ export class KeyValueStore {
   /** @param lifetimeMs Forget the value after this time. By default it is kept. */
   set(key: string, value: unknown, lifetimeMs?: number): void {
     const now = Date.now();
+    access(() => this.db.prepare("DELETE FROM kv WHERE expires_at <= ?").run(now));
     const expiresAt = lifetimeMs === undefined ? null : now + lifetimeMs;
     access(() =>
       this.db

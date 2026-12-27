@@ -36,6 +36,9 @@ const relation = z.object({
     id: z.number(),
     title: title.nullable(),
     siteUrl: z.string().nullable(),
+    /** ANIME or MANGA. A novel is also a MANGA, with its own format. */
+    type: z.string().nullable(),
+    format: z.string().nullable(),
   }),
 });
 

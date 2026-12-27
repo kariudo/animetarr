@@ -1,21 +1,25 @@
 import express, { type Express } from "express";
 
-import { auth, errorHandler, notFound, root, schedule, series, version } from "./controllers";
-import type { AniList } from "./services/anichart";
+import {
+  auth,
+  errorHandler,
+  notFound,
+  root,
+  schedule,
+  seasons,
+  series,
+  version,
+} from "./controllers";
 import { isAuthorized } from "./services/auth";
-import type { Sonarr } from "./services/sonarr";
-import type { TVDB } from "./services/tvdb";
+import type { ScheduleServices } from "./services/schedule";
 
-export interface AppOptions {
+export interface AppOptions extends ScheduleServices {
   password: string;
   /** Directory of the built UI. */
   uiPath: string;
-  anilist: AniList;
-  tvdb: TVDB;
-  sonarr: Sonarr;
 }
 
-export function createApp({ password, uiPath, anilist, tvdb, sonarr }: AppOptions): Express {
+export function createApp({ password, uiPath, ...services }: AppOptions): Express {
   const app = express();
   const authorized = isAuthorized(password);
 
@@ -27,8 +31,9 @@ export function createApp({ password, uiPath, anilist, tvdb, sonarr }: AppOption
   app.use("/", root(uiPath));
   app.use("/auth", auth(password));
   app.use("/version", version);
-  app.use("/series", authorized, series(sonarr));
-  app.use("/schedule", authorized, schedule({ anilist, tvdb }));
+  app.use("/series", authorized, series(services.sonarr));
+  app.use("/seasons", authorized, seasons(services));
+  app.use("/schedule", authorized, schedule(services));
 
   app.use(notFound);
   app.use(errorHandler);

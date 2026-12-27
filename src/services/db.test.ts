@@ -41,6 +41,19 @@ describe("openDatabase", () => {
     expect(pragma(db, "busy_timeout")).toEqual([5000]);
   });
 
+  it("upgrades a database of the first version, keeping the user's decisions", () => {
+    const path = newFile();
+    const first = open(path, MIGRATIONS.slice(0, 1));
+    first.exec(`
+      INSERT INTO match_override VALUES (1, 'series', 'matched', 9, 2, NULL, 0);
+      INSERT INTO match_cache VALUES (1, '1', 'null', 'search', 0, '[]', 0, 9e15);
+    `);
+    first.close();
+    const db = open(path);
+    expect(db.prepare("SELECT tvdb_id FROM match_override").all()).toHaveLength(1);
+    expect(db.prepare("SELECT reasons, inputs FROM match_cache").all()).toEqual([]);
+  });
+
   it("runs only the missing migrations and keeps the data", () => {
     const file = newFile();
     open(file, v1).close();

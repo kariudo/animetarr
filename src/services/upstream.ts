@@ -50,6 +50,29 @@ export class UpstreamClient {
 
   /** @throws UpstreamError unless the reply has a 2xx status and valid JSON. */
   async request(path: string, request: UpstreamRequest = {}): Promise<unknown> {
+    return (await this.exchange(path, request)).body;
+  }
+
+  /**
+   * Get something only if it is not the version that is already there.
+   *
+   * @returns Undefined if it has not changed.
+   */
+  async requestIfChanged(
+    path: string,
+    etag: string | undefined,
+    signal?: AbortSignal
+  ): Promise<{ body: unknown; etag?: string } | undefined> {
+    const headers: Record<string, string> = etag === undefined ? {} : { "If-None-Match": etag };
+    const reply = await this.exchange(path, { headers, signal }, etag !== undefined);
+    return reply.status === 304 ? undefined : { body: reply.body, etag: reply.etag };
+  }
+
+  private async exchange(
+    path: string,
+    request: UpstreamRequest,
+    allowUnchanged = false
+  ): Promise<Reply> {
     const { retryDelayMs = RETRY_DELAY_MS, maxRetryAfterMs = 60_000 } = this.options;
     for (let attempt = 1; ; attempt++) {
       let reply: Reply;
@@ -69,13 +92,14 @@ export class UpstreamClient {
         if (attempt < MAX_ATTEMPTS && wait <= maxRetryAfterMs) continue;
         throw this.error("rate-limited", "is limiting requests. Try again in a minute", reply);
       }
+      if (reply.status === 304 && allowUnchanged) return reply;
       if (reply.status < 200 || reply.status > 299) {
         throw this.error("status", `answered with an error (HTTP ${reply.status})`, reply);
       }
       if (!reply.isJson) {
         throw this.error("invalid-response", "sent a reply that is not valid JSON", reply);
       }
-      return reply.body;
+      return reply;
     }
   }
 
@@ -152,6 +176,7 @@ export class UpstreamClient {
       return {
         status: reply.status,
         retryAfterMs: parseRetryAfter(reply.retryAfter),
+        etag: reply.etag,
         ...parseJson(reply.body),
       };
     } catch (error) {
@@ -177,6 +202,7 @@ export class UpstreamClient {
 interface Reply {
   status: number;
   retryAfterMs?: number;
+  etag?: string;
   isJson: boolean;
   body: unknown;
 }

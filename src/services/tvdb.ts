@@ -1,11 +1,10 @@
 import { UpstreamError } from "../errors";
 import {
-  type AnichartMedia,
-  Season,
-  type SeriesData,
   type TVDBSeries,
+  type TVDBSeriesDetails,
   tvdbLoginSchema,
   tvdbSearchSchema,
+  tvdbSeriesReplySchema,
   tvdbSeriesSchema,
 } from "../models";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
@@ -17,7 +16,10 @@ import { UpstreamClient, type UpstreamOptions } from "./upstream";
  */
 const DEFAULT_TVDB_API_KEY = "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb";
 
-/** TheTVDB can't be used at all, so there is no point in trying other titles. */
+/** The most results that a search returns. */
+export const SEARCH_LIMIT = 50;
+
+/** TheTVDB can't be used at all, so there is no point in looking up other shows. */
 export class TVDBLoginError extends UpstreamError {}
 
 export class TVDB {
@@ -44,23 +46,33 @@ export class TVDB {
   }
 
   /**
-   * Search for a series.
+   * Search for series, by any of their titles.
    *
-   * @returns The first result, or undefined if there are none.
+   * @returns Up to `SEARCH_LIMIT` results, in an order that means little.
    */
-  async searchSeries(
-    query: string,
-    year?: number,
-    signal?: AbortSignal
-  ): Promise<TVDBSeries | undefined> {
+  async searchSeries(query: string, year?: number, signal?: AbortSignal): Promise<TVDBSeries[]> {
     console.debug(`Search: "${query}"${year ? ` (${year})` : ""}`);
-    // TODO: Series should be cached
-    const params = new URLSearchParams({ query, type: "series" });
+    const params = new URLSearchParams({ query, type: "series", limit: String(SEARCH_LIMIT) });
     if (year !== undefined) params.set("year", String(year));
 
     const reply = await this.authorizedGet(`/search?${params.toString()}`, signal);
     const { data } = this.client.parse(tvdbSearchSchema, reply);
-    return this.client.parseItems(tvdbSeriesSchema, data ?? [], "search result").at(0);
+    return this.client.parseItems(tvdbSeriesSchema, data ?? [], "search result");
+  }
+
+  /** @returns The series with its episodes, or undefined if it does not exist. */
+  async getSeries(tvdbId: number, signal?: AbortSignal): Promise<TVDBSeriesDetails | undefined> {
+    let reply: unknown;
+    try {
+      reply = await this.authorizedGet(
+        `/series/${tvdbId}/extended?meta=episodes&short=true`,
+        signal
+      );
+    } catch (error) {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
+      throw error;
+    }
+    return this.client.parse(tvdbSeriesReplySchema, reply).data;
   }
 
   /** Send a GET request, logging in again once if the login has expired. */
@@ -147,111 +159,4 @@ function loginError(cause: UpstreamError, message: string): TVDBLoginError {
   return new TVDBLoginError(cause.service, cause.kind, message, {
     upstreamStatus: cause.upstreamStatus,
   });
-}
-
-/**
- * Look up a TVDB entry based on series title. While there are no results, the
- * search is repeated with a shorter title.
- *
- * @param title Title to search for.
- * @returns The match, or undefined if no version of the title has results.
- * @throws UpstreamError if TheTVDB can't answer; that is never "no results".
- */
-export async function matchSeriesTitle(
-  tvdb: TVDB,
-  title: string,
-  year: number,
-  season: Season,
-  show: AnichartMedia,
-  signal?: AbortSignal
-): Promise<SeriesData | undefined> {
-  let query = title;
-  let queryYear: number | undefined = year;
-  while (query) {
-    const series = await tvdb.searchSeries(query, queryYear, signal);
-    if (series) return toSeriesData(series, { title, query, queryYear, season, show });
-    query = removeLastWord(query);
-    // Do not include year in truncated searches, since it is most likely continuing.
-    queryYear = undefined;
-  }
-  return undefined;
-}
-
-function toSeriesData(
-  series: TVDBSeries,
-  match: {
-    title: string;
-    query: string;
-    queryYear?: number;
-    season: Season;
-    show: AnichartMedia;
-  }
-): SeriesData {
-  const airdate = parseDate(series.first_air_time);
-  const seriesData: SeriesData = {
-    tvdbId: series.tvdb_id,
-    title: series.translations?.eng ?? series.name ?? match.title,
-    queryYear: match.queryYear,
-    originalTitle: match.title,
-    matchedQuery: match.query,
-    status: series.status ?? "",
-    season: match.season,
-    description:
-      series.overviews?.eng ?? "No overview available. [Consider contributing to the TVDB.]",
-    imageUrl: series.image_url ?? "",
-    airdate,
-    posterUrl: series.image_url ?? "",
-    aliases: series.aliases,
-    tags: match.show.genres,
-    data: match.show,
-  };
-  // Correct the season if it is not from this year or not provided by direct match.
-  if (airdate && airdate.getFullYear() !== match.queryYear) {
-    seriesData.season = seasonOfMonth(airdate.getMonth());
-    // Backfill the year for rendering.
-    seriesData.queryYear = airdate.getFullYear();
-  }
-  console.debug(`Found: ${seriesData.title} (${seriesData.season} ${seriesData.queryYear ?? "?"})`);
-  return seriesData;
-}
-
-function parseDate(value: string | null | undefined): Date | undefined {
-  const date = new Date(value ?? "");
-  return Number.isNaN(date.getTime()) ? undefined : date;
-}
-
-function seasonOfMonth(month: number): Season {
-  switch (month) {
-    case 11:
-    case 0:
-    case 1:
-      return Season.winter;
-    case 2:
-    case 3:
-    case 4:
-      return Season.spring;
-    case 5:
-    case 6:
-    case 7:
-      return Season.summer;
-    default:
-      return Season.fall;
-  }
-}
-
-/**
- * Removes the last word from a string.
- *
- * Also removes trailing ':', and the words "season", "cour",  or "part".
- *
- * @returns Shorter string.
- */
-function removeLastWord(str: string): string {
-  return str
-    .substring(0, str.lastIndexOf(" "))
-    .trim()
-    .replace(/(season|cour|part)\s(\d+)\s*[:].*?\s*$/i, "") // Remove everything that seems to be season specific.
-    .replace(/(season|cour|part)\s*(\d+)?\s*[:]?\s*$/i, "") // Remove any other trailing season bits.
-    .replace(/[:-]$/, "") // Remove trailing special title characters.
-    .trim();
 }
