@@ -8,7 +8,7 @@ const FALL = "/seasons/2026/fall";
 
 async function openSeason() {
   const app = await openApp("/dashboard/2026/fall");
-  app.http.expectOne(FALL).flush(season([show(1, "Frieren"), show(2, "Other", doubtful(2))]));
+  (await app.requestOf(FALL)).flush(season([show(1, "Frieren"), show(2, "Other", doubtful(2))]));
   await settle();
   return app;
 }
@@ -16,7 +16,7 @@ async function openSeason() {
 /** The page once the server has said that it is time to ask. */
 async function openWhenDue() {
   const app = await openSeason();
-  const visit = app.http.expectOne("/support/visits");
+  const visit = await app.requestOf("/support/visits");
   expect(visit.request.body).toEqual({ day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) as unknown });
   visit.flush({ show: true });
   await settle();
@@ -25,7 +25,7 @@ async function openWhenDue() {
 
 async function openPrompt() {
   const app = await openWhenDue();
-  app.http.expectOne("/support/prompt").flush({ show: true });
+  (await app.requestOf("/support/prompt")).flush({ show: true });
   await settle();
   expect(app.text()).toContain(TITLE);
   return app;
@@ -34,7 +34,7 @@ async function openPrompt() {
 describe("the support prompt", () => {
   it("does not appear before it is due", async () => {
     const app = await openSeason();
-    app.http.expectOne("/support/visits").flush({ show: false });
+    (await app.requestOf("/support/visits")).flush({ show: false });
     await settle();
     app.http.expectNone("/support/prompt");
     expect(app.text()).not.toContain(TITLE);
@@ -42,7 +42,7 @@ describe("the support prompt", () => {
 
   it("does not appear if another browser was first", async () => {
     const app = await openWhenDue();
-    app.http.expectOne("/support/prompt").flush({ show: false });
+    (await app.requestOf("/support/prompt")).flush({ show: false });
     await settle();
     expect(app.text()).not.toContain(TITLE);
   });
@@ -53,7 +53,7 @@ describe("the support prompt", () => {
     await app.click(name);
     expect(app.text()).not.toContain(TITLE);
     await app.click("Previous season: Summer 2026");
-    app.http.expectOne("/seasons/2026/summer").flush(season([show(1, "Frieren")]));
+    (await app.requestOf("/seasons/2026/summer")).flush(season([show(1, "Frieren")]));
     await settle();
     app.http.expectNone("/support/visits");
     expect(app.text()).not.toContain(TITLE);
@@ -67,11 +67,11 @@ describe("the support prompt", () => {
   it("waits until a dialog is closed", async () => {
     const app = await openSeason();
     await app.click("Add Other");
-    app.http.expectOne("/support/visits").flush({ show: true });
+    (await app.requestOf("/support/visits")).flush({ show: true });
     await settle();
     app.http.expectNone("/support/prompt");
     await app.click("Cancel");
-    app.http.expectOne("/support/prompt").flush({ show: true });
+    (await app.requestOf("/support/prompt")).flush({ show: true });
     await settle();
     expect(app.text()).toContain(TITLE);
   });
@@ -80,7 +80,7 @@ describe("the support prompt", () => {
     const app = await openPrompt();
     await app.click("Add Frieren");
     expect(app.text()).not.toContain(TITLE);
-    app.http.expectOne("/series").flush({ message: "No." }, { status: 422, statusText: "" });
+    (await app.requestOf("/series")).flush({ message: "No." }, { status: 422, statusText: "" });
     await settle();
     expect(app.text()).not.toContain(TITLE);
     await app.click("Dismiss");
@@ -92,7 +92,7 @@ describe("the support prompt", () => {
     expect(sessionStorage.getItem("support-prompt")).toBe("open");
     await app.click("Main menu");
     await app.click("Sign out");
-    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).flush(null);
+    (await app.requestOf({ url: "/auth/session", method: "DELETE" })).flush(null);
     await settle();
     expect(sessionStorage.getItem("support-prompt")).toBeNull();
     expect(localStorage.getItem("support-prompt")).toBe("done");

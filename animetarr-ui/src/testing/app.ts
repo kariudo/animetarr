@@ -1,5 +1,5 @@
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
-import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { HttpTestingController, provideHttpClientTesting, type TestRequest } from "@angular/common/http/testing";
 import { provideAppInitializer } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { MATERIAL_ANIMATIONS } from "@angular/material/core";
@@ -35,13 +35,33 @@ export async function settle(): Promise<void> {
   }
 }
 
+/**
+ * Wait until something is there. A part that is loaded on demand can take any
+ * time, so nothing in it may be expected after a fixed number of steps.
+ */
+export async function until<T>(what: string, find: () => T | undefined): Promise<T> {
+  const deadline = performance.now() + 4000;
+  for (;;) {
+    await settle();
+    const found = find();
+    if (found !== undefined) return found;
+    if (performance.now() > deadline) throw new Error(`There is no ${what}.`);
+  }
+}
+
 /** The whole app at an address, with a server that says who is signed in. */
 export async function openApp(url: string, signedIn = true) {
   const http = configureApp();
   const harness = await RouterTestingHarness.create();
   const opening = harness.navigateByUrl(url);
   await settle();
-  http.expectOne("/auth/session").flush({ signedIn });
+  const requestOf = (match: Parameters<HttpTestingController["match"]>[0]): Promise<TestRequest> =>
+    until(`single request for ${JSON.stringify(match)}`, () => {
+      const [first, ...others] = http.match(match);
+      if (others.length > 0) throw new Error("There is more than one request.");
+      return first;
+    });
+  (await requestOf("/auth/session")).flush({ signedIn });
   await opening;
   await settle();
   const element = harness.routeNativeElement?.ownerDocument.body;
@@ -50,7 +70,13 @@ export async function openApp(url: string, signedIn = true) {
   return {
     http,
     harness,
+    /** The one request like this, once it was sent. */
+    requestOf,
     text: () => element.textContent.replace(/\s+/g, " "),
+    /** Wait for a text that a request or a part that is still loading brings. */
+    async shows(text: string): Promise<void> {
+      await until(`"${text}" in: ${this.text()}`, () => this.text().includes(text) || undefined);
+    },
     /** The element with this role and accessible name. Buttons and links only. */
     find: (name: string): HTMLElement | undefined =>
       [...element.querySelectorAll<HTMLElement>("button, a")].find(
@@ -58,8 +84,7 @@ export async function openApp(url: string, signedIn = true) {
       ),
     query: (selector: string) => element.querySelector<HTMLElement>(selector),
     async click(name: string): Promise<void> {
-      const target = this.find(name);
-      if (!target) throw new Error(`There is no "${name}" in: ${this.text()}`);
+      const target = await until(`"${name}" in: ${this.text()}`, () => this.find(name));
       target.click();
       await settle();
     },
