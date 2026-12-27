@@ -71,26 +71,33 @@ $ sudo chown 1000:1000 animetarr-data
             - ./animetarr-data:/data
 ```
 
-If you set `user:`, give the directory to that user instead. On a host where SELinux applies to containers, such as Fedora with Podman, write `:/data:Z`. Use a local disk rather than a network share, which SQLite can't rely on. A read-only container (`read_only: true`) works as long as `/data` is mounted.
+If you set `user:`, give the directory to that user instead. Use a local disk rather than a network share, which SQLite can't rely on. A read-only container (`read_only: true`) works as long as `/data` is mounted.
+
+With rootless Podman, uid 1000 in the container is another user on the host, so use `podman unshare chown 1000:1000 animetarr-data` instead of `sudo chown`. If SELinux applies to your containers, as it does with Podman on Fedora, also write `:/data:Z`.
 
 `DATA_DIR` changes the directory. You only need it when running without Docker, where the default is `data` in the current directory.
 
 #### Backing up
 
-Don't copy `animetarr.db` by itself while Animetarr is running: recent changes may still be in `animetarr.db-wal`. This makes a complete copy at any time, then copies it out of the container:
+Don't copy `animetarr.db` by itself while Animetarr is running: recent changes may still be in `animetarr.db-wal`. This saves a complete copy as `/data/backup.db` at any time, then copies it out of the container. Keep that copy somewhere else, in case the volume is lost:
 
 ```shell
-$ docker exec animetarr node -e "const { backup, Database } = require('node:sqlite'); backup(new Database('/data/animetarr.db', { readOnly: true, timeout: 5000 }), '/data/backup.db')"
+$ docker exec animetarr node dist/data.js backup
 $ docker cp animetarr:/data/backup.db .
 ```
 
-Or stop the container and copy the whole directory. To restore `/data/backup.db`:
+To restore it, stop Animetarr first. Leave out the `docker cp` line if you want to use the `backup.db` that is still in `/data`:
 
 ```shell
 $ docker stop animetarr
-$ docker run --rm --volumes-from animetarr kariudo/animetarr:latest sh -c "cd /data && rm -f animetarr.db-wal animetarr.db-shm && cp backup.db animetarr.db"
+$ docker cp backup.db animetarr:/data/backup.db
+$ docker run --rm --user 0 --volumes-from animetarr kariudo/animetarr:latest node dist/data.js restore
 $ docker start animetarr
 ```
+
+The backup is checked before anything is replaced, and the replaced database is kept as `/data/before-restore.db`. Use the same image as your container. If you changed `DATA_DIR`, add `-e DATA_DIR=…` to `docker run`. If SELinux applies to your containers, add `--security-opt label=disable`.
+
+If the volume or the container was lost, first create them again and let Animetarr start once, so that there is a database that belongs to the right user. Then restore as above.
 
 An older version of Animetarr refuses to open a database that a newer one has changed, so make a backup before you upgrade if you may want to go back.
 

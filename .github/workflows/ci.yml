@@ -91,6 +91,22 @@ jobs:
           docker stop volume-2
           docker logs volume-2 2>&1 | grep 'shutting down'
           [ "$(docker inspect -f '{{.State.ExitCode}}' volume-2)" = 0 ]
+      - name: Check the backup and restore commands of the README
+        run: |
+          docker start volume-2
+          bash -e "$RUNNER_TEMP/check.sh" volume-2 3002
+          docker exec volume-2 node dist/data.js backup
+          docker cp volume-2:/data/backup.db .
+          # As if it was lost, and created again for another user.
+          docker rm -f volume-2 && docker volume rm animetarr-ci
+          docker run -d --name restored -p 3003:3000 --env-file "$RUNNER_TEMP/test.env" \
+            --user 1234:1234 -v animetarr-ci:/data animetarr:ci
+          bash -e "$RUNNER_TEMP/check.sh" restored 3003
+          docker stop restored
+          docker cp backup.db restored:/data/backup.db
+          docker run --rm --user 0 --volumes-from restored animetarr:ci node dist/data.js restore
+          docker start restored
+          docker exec restored node -p "JSON.stringify(new (require('node:sqlite').Database)('/data/animetarr.db', { timeout: 5000 }).prepare('SELECT value FROM kv').all())" | grep kept
       - name: Check that a directory it can't write to is refused with advice
         run: |
           sudo install -d -o root -m 755 "$RUNNER_TEMP/root-data"
