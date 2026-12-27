@@ -1,12 +1,24 @@
-// Finds out what a movie is on TMDB. Without a key for TMDB, its ids from the
-// community mapping are compared with what TheTVDB has under the same id.
+// Finds out what a movie is on TMDB. Its ids from the community mapping are
+// compared with what TheTVDB has under the same id. What that doesn't settle is
+// looked up on TMDB by way of Radarr, if it is set up, since that needs no key.
 import { UpstreamError } from "../errors";
-import type { AnichartMedia, CachedMatch, MatchCandidate, TVDBMovie } from "../models";
+import type {
+  AnichartMedia,
+  CachedMatch,
+  MatchCandidate,
+  MatchTarget,
+  RadarrMovie,
+  TVDBMovie,
+} from "../models";
+import { movieQueries, scoreMovie } from "./movieScoring";
+import { rankCandidates } from "./scoring";
 import { compareTitles } from "./titles";
 
 const CONFIRMED = 95;
 /** It is probably right, but only the mapping says so. */
 const UNCONFIRMED = 80;
+/** The title and the date agree, so other titles won't find anything better. */
+const GOOD_ENOUGH = 85;
 const MAX_CANDIDATES = 5;
 
 const MAPPED = "The community mapping links this movie to TMDB.";
@@ -19,16 +31,120 @@ const NOT_MAPPED: CachedMatch = {
   candidates: [],
 };
 
+/** Where movies are looked up. */
+export interface MovieSources {
+  /** Asks TheTVDB for the movies with a TMDB id. */
+  find: (tmdbId: number) => Promise<TVDBMovie[]>;
+  /** Asks TMDB, by way of Radarr. Undefined if Radarr is not set up. */
+  radarr?: {
+    get: (tmdbId: number) => Promise<RadarrMovie | undefined>;
+    search: (title: string) => Promise<RadarrMovie[]>;
+  };
+}
+
+interface Outcome {
+  match: CachedMatch;
+  /** Whether everything that was needed could be asked. */
+  isChecked: boolean;
+}
+
 /**
- * @param find Asks TheTVDB for the movies with a TMDB id.
- * @returns The match, and whether TheTVDB has been asked about it.
+ * @throws UpstreamError if the mapping doesn't have the movie, and Radarr can't
+ * be asked about it.
  */
 export async function matchMovie(
   show: AnichartMedia,
   tmdbIds: number[],
-  find: (tmdbId: number) => Promise<TVDBMovie[]>
-): Promise<{ match: CachedMatch; isChecked: boolean }> {
-  if (tmdbIds.length === 0) return { match: NOT_MAPPED, isChecked: true };
+  { find, radarr }: MovieSources
+): Promise<Outcome> {
+  const mapped = tmdbIds.length > 0 ? await matchMapped(show, tmdbIds, find) : undefined;
+  if (!radarr) return mapped ?? { match: NOT_MAPPED, isChecked: true };
+  if (!mapped) return { match: await searchMovie(show, radarr.search), isChecked: true };
+  if (mapped.match.confidence >= CONFIRMED) return mapped;
+  try {
+    return { match: await confirmMapped(show, mapped.match, radarr), isChecked: true };
+  } catch (error) {
+    if (!(error instanceof UpstreamError)) throw error;
+    // The mapping is probably right, so that is still the answer.
+    return { ...mapped, isChecked: false };
+  }
+}
+
+async function searchMovie(
+  show: AnichartMedia,
+  search: (title: string) => Promise<RadarrMovie[]>
+): Promise<CachedMatch> {
+  const found = new Map<number, MatchCandidate>();
+  for (const query of movieQueries(show)) {
+    for (const movie of await search(query)) found.set(movie.tmdbId, scoreMovie(show, movie));
+    if ([...found.values()].some(({ confidence }) => confidence >= GOOD_ENOUGH)) break;
+  }
+  const candidates = rankCandidates([...found.values()]).slice(0, MAX_CANDIDATES);
+  const best = candidates.at(0);
+  return {
+    result: best?.target ?? null,
+    method: "search",
+    confidence: best?.confidence ?? 0,
+    reasons: best?.reasons ?? ["Nothing similar was found on TMDB."],
+    candidates,
+  };
+}
+
+/** Compare what the mapping has with TMDB, and look for others if it doesn't fit. */
+async function confirmMapped(
+  show: AnichartMedia,
+  mapped: CachedMatch,
+  { get, search }: NonNullable<MovieSources["radarr"]>
+): Promise<CachedMatch> {
+  const checked = await Promise.all(
+    mapped.candidates.map(async (one) => {
+      const movie = one.target.kind === "movie" ? await get(one.target.tmdbId) : undefined;
+      // The mapping has ids that TMDB has deleted.
+      if (!movie) return [];
+      const scored = scoreMovie(show, movie);
+      const isConfirmed = scored.confidence >= GOOD_ENOUGH;
+      return [
+        {
+          ...scored,
+          confidence: isConfirmed ? CONFIRMED : UNCONFIRMED,
+          reasons: [MAPPED, ...(isConfirmed ? [] : ["TMDB does not confirm it."]), ...scored.reasons],
+        },
+      ];
+    })
+  );
+  const own = rankCandidates(checked.flat());
+  const best = own.at(0);
+  if (best && best.confidence >= CONFIRMED) return { ...mapped, ...toResult(best), candidates: own };
+
+  const other = await searchMovie(show, search);
+  if (!best) return other;
+  const others = other.candidates
+    .filter(({ target }) => !own.some((one) => isSameMovie(one.target, target)))
+    // Two sources that disagree are no reason to be certain.
+    .map((one) => ({ ...one, confidence: Math.min(one.confidence, UNCONFIRMED) }));
+  return {
+    ...mapped,
+    ...toResult(best),
+    candidates: [...own, ...others].slice(0, MAX_CANDIDATES),
+  };
+}
+
+const toResult = ({ target, confidence, reasons }: MatchCandidate) => ({
+  result: target,
+  confidence,
+  reasons,
+});
+
+function isSameMovie(a: MatchTarget, b: MatchTarget): boolean {
+  return a.kind === "movie" && b.kind === "movie" && a.tmdbId === b.tmdbId;
+}
+
+/** Compare the ids of the mapping with what TheTVDB has under them. */
+async function matchMapped(
+  show: AnichartMedia,
+  tmdbIds: number[],
+  find: MovieSources["find"]
+): Promise<Outcome> {
   const ids = tmdbIds.slice(0, MAX_CANDIDATES);
   let isChecked = true;
   const candidates = await Promise.all(
