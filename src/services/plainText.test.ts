@@ -11,6 +11,7 @@ it.each([
   ["3 < 5 and 7 > 2", "3 < 5 and 7 > 2"],
   // Not even a tag that was hidden, cut off or put together from others.
   ["&lt;img src=x onerror=alert(1)&gt;", "img src=x onerror=alert(1)>"],
+  ["&lt;&lt;b>x", "b>x"],
   ["Text <script", "Text script"],
   ["<<b>script>", "script>"],
   ["&#99999999;", "&#99999999;"],

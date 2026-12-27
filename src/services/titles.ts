@@ -90,6 +90,8 @@ export interface ParsedTitle {
   part?: number;
   /** It names a season, part or "final", so it continues something. */
   isNumbered: boolean;
+  /** It names a later season or part than the first, or the final one. */
+  isLater: boolean;
 }
 
 /**
@@ -121,7 +123,9 @@ export function parseTitle(title: string, isSequel = false): ParsedTitle {
 
   let season = take(SEASON_MARKERS);
   const part = take(PART_MARKERS);
+  const unmarked = base;
   if (season === undefined) take([OTHER_MARKER]);
+  const isFinal = base !== unmarked;
   if (isSequel && season === undefined) {
     const match = BARE_NUMBER.exec(base);
     const number = match && (match[1] === "伍" ? 5 : toNumber(match[1]));
@@ -131,7 +135,8 @@ export function parseTitle(title: string, isSequel = false): ParsedTitle {
       isNumbered = true;
     }
   }
-  return { base, season, part, isNumbered };
+  const isLater = isFinal || (season ?? 1) > 1 || (part ?? 1) > 1;
+  return { base, season, part, isNumbered, isLater };
 }
 
 /** The part of a title before its subtitle, if it has one. */
