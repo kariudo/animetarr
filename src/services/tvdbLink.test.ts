@@ -10,16 +10,12 @@ describe("parseQuery", () => {
     }
   );
 
-  it("reads an id", () => {
-    expect(parseQuery(" 81189 ")).toEqual({
-      type: "reference",
-      kind: "id",
-      reference: { type: "id", tvdbId: 81189 },
-    });
+  it("takes a number as an id or as a title", () => {
+    expect(parseQuery(" 86 ")).toEqual({ type: "number", tvdbId: 86, text: "86" });
   });
 
-  it.each(["0", "00", "2147483648", "9999999999"])("refuses the id %s", (text) => {
-    expect(parseQuery(text)).toBeUndefined();
+  it.each(["0", "00", "2147483648", "9999999999"])("takes %s as a title, not as an id", (text) => {
+    expect(parseQuery(text)).toEqual({ type: "text", text });
   });
 
   it.each([
@@ -31,7 +27,11 @@ describe("parseQuery", () => {
     ["https://thetvdb.com/series/frieren/seasons/aired/0", { type: "slug", slug: "frieren", season: 0 }],
     ["https://thetvdb.com/series/frieren/seasons/default/2?x=1", { type: "slug", slug: "frieren", season: 2 }],
     ["https://thetvdb.com/series/frieren/allseasons/official", { type: "slug", slug: "frieren" }],
-    ["https://thetvdb.com/series/81189", { type: "id", tvdbId: 81189 }],
+    // A slug first, since it can be a number as well.
+    ["https://thetvdb.com/series/24", { type: "slug", slug: "24", orId: 24 }],
+    ["https://thetvdb.com/series/0", { type: "slug", slug: "0" }],
+    ["https://thetvdb.com/series/99999999999", { type: "slug", slug: "99999999999" }],
+    ["https://thetvdb.com/series/24/seasons/official/2", { type: "slug", slug: "24", orId: 24, season: 2 }],
     ["https://thetvdb.com/dereferrer/series/81189", { type: "id", tvdbId: 81189 }],
     ["https://thetvdb.com/?tab=series&id=81189", { type: "id", tvdbId: 81189 }],
     ["https://thetvdb.com/index.php?tab=series&id=81189&lid=7", { type: "id", tvdbId: 81189 }],

@@ -83,7 +83,7 @@ const server = createServer(
     anilist,
     matcher,
     sonarr,
-    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr }),
+    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr, kv }),
     kv,
   })
 );

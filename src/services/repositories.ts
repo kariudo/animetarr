@@ -8,6 +8,7 @@ import {
   cachedMatchSchema,
   type MatchDecision,
   type MatchOverride,
+  type PreviousDecision,
   matchTargetSchema,
 } from "../models";
 import { type Database, explain, StorageError } from "./db";
@@ -23,6 +24,7 @@ const overrideRow = z
     tvdb_id: id.nullable(),
     tvdb_season: z.int().nullable(),
     tmdb_id: id.nullable(),
+    previous_state: z.literal("not-listed").nullable(),
     updated_at: time,
   })
   .transform((row, context): MatchOverride => {
@@ -33,14 +35,14 @@ const overrideRow = z
         : { kind: row.kind, tmdbId: row.tmdb_id }
     );
     if (row.state === "not-listed") return { ...common, state: row.state, kind: row.kind };
-    // A hidden entry keeps the match it had, so that showing it restores it.
+    // A hidden entry keeps what it was, so that showing it restores that.
     if (row.state === "hidden") {
-      return {
-        ...common,
-        state: row.state,
-        kind: row.kind,
-        ...(target.success ? { previous: target.data } : {}),
-      };
+      const previous: PreviousDecision | undefined = target.success
+        ? { state: "matched", target: target.data }
+        : row.previous_state === "not-listed"
+          ? { state: "not-listed" }
+          : undefined;
+      return { ...common, state: row.state, kind: row.kind, ...(previous ? { previous } : {}) };
     }
     if (target.success) return { ...common, state: row.state, target: target.data };
     context.addIssue({ code: "custom", message: `Not a valid ${row.kind} match` });
@@ -59,11 +61,12 @@ export class MatchOverrides {
 
   /** Save a decision, replacing the earlier one for this AniList entry. */
   set(anilistId: number, decision: MatchDecision): void {
+    const previous = decision.state === "hidden" ? decision.previous : undefined;
     const target =
       decision.state === "matched"
         ? decision.target
-        : decision.state === "hidden"
-          ? decision.previous
+        : previous?.state === "matched"
+          ? previous.target
           : undefined;
     const row = {
       anilist_id: anilistId,
@@ -72,6 +75,7 @@ export class MatchOverrides {
       tvdb_id: target?.kind === "series" ? target.tvdbId : null,
       tvdb_season: target?.kind === "series" ? target.season : null,
       tmdb_id: target?.kind === "movie" ? target.tmdbId : null,
+      previous_state: previous?.state === "not-listed" ? previous.state : null,
       updated_at: Date.now(),
     };
     // Never store what could not be read back.
@@ -80,9 +84,10 @@ export class MatchOverrides {
       this.db
         .prepare(
           `INSERT OR REPLACE INTO match_override
-             (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at)
+             (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, previous_state, updated_at)
            VALUES
-             (:anilist_id, :kind, :state, :tvdb_id, :tvdb_season, :tmdb_id, :updated_at)`
+             (:anilist_id, :kind, :state, :tvdb_id, :tvdb_season, :tmdb_id, :previous_state,
+              :updated_at)`
         )
         .run(row)
     );
@@ -203,6 +208,23 @@ export class KeyValueStore {
     // Neither the key nor where the value is wrong, since both can hold secrets.
     console.warn("Ignoring a stored kv entry: its value does not have the expected form.");
     return undefined;
+  }
+
+  /** Every stored value whose key starts with the prefix, as far as it has the expected form. */
+  getAll<T>(prefix: string, schema: z.ZodType<T>): T[] {
+    const rows = access(() =>
+      this.db
+        .prepare(
+          `SELECT value FROM kv
+           WHERE substr(key, 1, length(?1)) = ?1 AND (expires_at IS NULL OR expires_at > ?2)`
+        )
+        .all(prefix, Date.now())
+    );
+    return rows.flatMap((row) => {
+      const stored = z.object({ value: z.string() }).safeParse(row);
+      const value = stored.success ? json.pipe(schema).safeParse(stored.data.value) : undefined;
+      return value?.success ? [value.data] : [];
+    });
   }
 
   /** @param lifetimeMs Forget the value after this time. By default it is kept. */

@@ -197,7 +197,12 @@ Matches are kept in the database: for a day while a show is unmatched or uncerta
 
 A match that is wrong can be corrected, and the correction is kept in the database (so keep the `/data` volume), takes precedence over everything above, and applies to the next load of a season. The API is for signed-in users: send the password as the UI does, base64-encoded in an `Authorization: Basic` header.
 
-- `GET /matches/<anilist id>/candidates?q=<search>` returns the current match with its reasons, the other series that were found, and, if `q` is given, what a search on TheTVDB finds. `q` is a title, an id of TheTVDB, or the address of a series (and season) on thetvdb.com, such as `https://thetvdb.com/series/frieren/seasons/official/2`. Each series has its title, year, poster, status, a link, its seasons and whether it is in your library. At most 8 results are returned and `q` can have 200 characters. A search for a movie says that it is not available yet: movies need Radarr, which is not supported yet.
+- `GET /matches/<anilist id>/candidates?q=<search>` returns:
+  - `current`, the current match with its reasons, and `currentSeries`, the series it points to (title, year, poster, status, link, seasons, whether it is in your library);
+  - `candidates`, the series that the matcher itself found, best first. They are given also when you chose the match, or hid the show or marked it as not listed, so that the dialog is useful when it is opened again;
+  - `restores`, for a hidden show, what showing it again brings back;
+  - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, or the address of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
+  - Every series has a `kind`, so that movies can be added later. At most 8 results are returned and `q` can have 200 characters. For a movie, only an id or an address can be used for now, as PUT does: a title can't be searched for until Radarr is supported.
 - `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it, so that one card can be updated. The body is one of:
   - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. The id is stored as it is, since TMDB is not asked yet.
@@ -205,7 +210,7 @@ A match that is wrong can be corrected, and the correction is kept in the databa
   - `{"state": "unhide"}` shows a hidden show again.
 - `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
 
-Hiding a show keeps the match that you chose for it, as `restores` in the answer, and `unhide` brings it back. Marking it as not listed, or choosing another match, forgets it.
+Hiding a show keeps what you had decided for it (a match, or that it is not listed), as `restores` in the answer, and `unhide` brings it back. Choosing another match forgets it.
 
 ```sh
 AUTH="Authorization: Basic $(printf %s 'YOUR_PASSWORD' | base64)"

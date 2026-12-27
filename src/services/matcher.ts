@@ -100,19 +100,35 @@ export class Matcher {
    *
    * @throws If the signal is aborted, or if the user's decisions can't be read.
    */
-  async matchAll(shows: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+  async matchAll(shows: AnichartMedia[], signal?: AbortSignal, retries = 2): Promise<ShowMatch[]> {
     await this.services.idMap.ready();
-    const decided = new Map<number, ShowMatch>();
-    for (const { id } of shows) {
-      const override = this.services.overrides.get(id);
-      if (override) decided.set(id, fromOverride(override));
-    }
-    // The decisions are not shared, so a new one counts from the next load on.
-    const others = shows.filter(({ id }) => !decided.has(id));
-    const key = others.map((show) => `${show.id}:${this.inputsOf(show)}`).join();
-    const found = await this.matching.run(key, (shared) => this.findAll(others, shared), signal);
+    const { overrides } = this.services;
+    const decisions = shows.map(({ id }) => overrides.get(id));
+    const others = shows.filter((_, index) => !decisions[index]);
+    const found = await this.matchUndecided(others, signal);
+    // A decision may have been saved or removed while the others were found.
+    const isCurrent = shows.every(
+      ({ id }, index) => JSON.stringify(overrides.get(id)) === JSON.stringify(decisions[index])
+    );
+    if (!isCurrent && retries > 0) return this.matchAll(shows, signal, retries - 1);
     let next = 0;
-    return shows.map(({ id }) => decided.get(id) ?? found[next++]);
+    return decisions.map((decision) => (decision ? fromOverride(decision) : found[next++]));
+  }
+
+  /**
+   * What the matcher finds on its own, whatever the user has decided.
+   *
+   * @throws If the signal is aborted.
+   */
+  async automatic(show: AnichartMedia, signal?: AbortSignal): Promise<ShowMatch> {
+    await this.services.idMap.ready();
+    const [match] = await this.matchUndecided([show], signal);
+    return match;
+  }
+
+  private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+    const key = others.map((show) => `${show.id}:${this.inputsOf(show)}`).join();
+    return this.matching.run(key, (shared) => this.findAll(others, shared), signal);
   }
 
   private findAll(shows: AnichartMedia[], signal: AbortSignal): Promise<ShowMatch[]> {

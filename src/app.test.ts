@@ -130,6 +130,8 @@ async function start(
         matcher,
         overrides,
         sonarr: sonarrClient,
+        kv,
+        libraryWaitMs: 100,
       }),
     })
   );

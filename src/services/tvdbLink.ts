@@ -2,10 +2,13 @@
 
 export type SeriesReference =
   | { type: "id"; tvdbId: number; season?: number; note?: string }
-  | { type: "slug"; slug: string; season?: number; note?: string };
+  /** `orId`: a slug can be a number, so if there is no such slug, it is an id. */
+  | { type: "slug"; slug: string; orId?: number; season?: number; note?: string };
 
 export type Query =
   | { type: "text"; text: string }
+  /** Either the id of a series or part of a title, such as "86". */
+  | { type: "number"; tvdbId: number; text: string }
   | { type: "reference"; kind: "id" | "url"; reference: SeriesReference };
 
 /** More than this is not a title or an address. */
@@ -23,9 +26,7 @@ export function parseQuery(input: string): Query | undefined {
   const text = input.trim();
   if (/^\d{1,10}$/.test(text)) {
     const tvdbId = Number(text);
-    return tvdbId >= 1 && tvdbId <= MAX_ID
-      ? { type: "reference", kind: "id", reference: { type: "id", tvdbId } }
-      : undefined;
+    return tvdbId >= 1 && tvdbId <= MAX_ID ? { type: "number", tvdbId, text } : { type: "text", text };
   }
   const url = toUrl(text);
   if (url === "not-an-address") return { type: "text", text };
@@ -63,9 +64,9 @@ function referenceOf(url: URL): SeriesReference | undefined {
 
   const season = seasonOf(parts.slice(2));
   const rest = { ...(season.number === undefined ? {} : { season: season.number }), note: season.note };
-  if (/^\d{1,10}$/.test(parts[1])) {
-    const reference = idReference(Number(parts[1]));
-    return reference && { ...reference, ...rest };
+  // thetvdb.com/series/24 is the page of a series whose slug is "24".
+  if (/^\d{1,10}$/.test(parts[1]) && Number(parts[1]) >= 1 && Number(parts[1]) <= MAX_ID) {
+    return { type: "slug", slug: parts[1], orId: Number(parts[1]), ...rest };
   }
   return SLUG.test(parts[1]) ? { type: "slug", slug: parts[1].toLowerCase(), ...rest } : undefined;
 }

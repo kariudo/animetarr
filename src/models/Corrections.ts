@@ -9,6 +9,7 @@ type SeriesTarget = Extract<MatchTarget, { kind: "series" }>;
 
 /** A series on TheTVDB, with what a person needs to recognise it. */
 export interface PickerSeries {
+  kind: "series";
   tvdbId: number;
   title: string;
   year: number | null;
@@ -25,7 +26,7 @@ export interface PickerSeries {
 }
 
 /** A series that the show may be, and what choosing it would save. */
-export interface PickerCandidate extends PickerSeries {
+export interface SeriesCandidate extends PickerSeries {
   /** The season is the suggested one, null if it is not known. */
   target: SeriesTarget;
   /** How well it fits the show, from 0 to 100. Null if that was not worked out. */
@@ -33,23 +34,43 @@ export interface PickerCandidate extends PickerSeries {
   reasons: string[];
 }
 
+/**
+ * Something that the show may be. Switch on `kind`: movies (TMDB) will be
+ * added as another kind, next to the series.
+ */
+export type PickerCandidate = SeriesCandidate;
+
 export interface CandidateSearch {
   /** What was searched for. */
   query: string;
-  /** A title, an id of TheTVDB, or the address of one of its pages. */
-  type: "text" | "id" | "url";
+  /**
+   * A title, an id of TheTVDB, the address of one of its pages, or a number,
+   * which may be either of the first two.
+   */
+  type: "text" | "id" | "url" | "number";
   results: PickerCandidate[];
   /** Why there are no results, or something to know about them. */
   message: string | null;
 }
 
+export type RestoredChoice =
+  | { state: "matched"; target: MatchTarget; series: PickerSeries | null }
+  | { state: "not-listed" };
+
 export interface CandidatesResult {
   anilistId: number;
   /** Movies have their match on TMDB, and can't be searched for yet. */
   kind: "series" | "movie";
-  /** What the show is matched to now. */
+  /** What the show is matched to now. Its `title` is filled in if the target is known. */
   current: ShowMatch;
-  /** The others that the matcher found, the best first. */
+  /** The series that `current` is matched to, if it is one. */
+  currentSeries: PickerSeries | null;
+  /** What showing a hidden entry again brings back. */
+  restores: RestoredChoice | null;
+  /**
+   * What the matcher itself found, the best first. Also given if the match was
+   * chosen by the user, or if the entry is hidden or not listed.
+   */
   candidates: PickerCandidate[];
   /** Null unless `q` was given. */
   search: CandidateSearch | null;

@@ -9,18 +9,24 @@ import {
   Format,
   type MatchChange,
   type MatchDecision,
+  type MatchOverride,
   type MatchCandidate,
   type MatchTarget,
   type PickerCandidate,
   type PickerSeries,
+  type RestoredChoice,
+  type PreviousDecision,
+  type ShowMatch,
   type ShowResult,
   type TVDBSeries,
   type TVDBSeriesDetails,
 } from "../models";
 import type { AniList } from "./anichart";
 import type { Matcher } from "./matcher";
-import type { MatchOverrides } from "./repositories";
+import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { readLibrary, toShowResult } from "./schedule";
+import { SharedWork } from "./sharedWork";
+import { ShowLookup } from "./showLookup";
 import {
   describeShow,
   fromDetails,
@@ -38,6 +44,8 @@ export const MAX_RESULTS = 8;
 /** How long what TheTVDB said about a series is used again. */
 const SERIES_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_CACHED_SERIES = 100;
+/** The library is only a detail, so a slow Sonarr is not waited for for long. */
+const LIBRARY_WAIT_MS = 1500;
 
 export interface CorrectionServices {
   anilist: AniList;
@@ -45,6 +53,10 @@ export interface CorrectionServices {
   matcher: Matcher;
   overrides: MatchOverrides;
   sonarr: Sonarr;
+  /** Where the stored seasons are, which have the shows. */
+  kv: KeyValueStore;
+  /** How long to wait for the library. */
+  libraryWaitMs?: number;
 }
 
 type SeriesTarget = Extract<MatchTarget, { kind: "series" }>;
@@ -52,10 +64,14 @@ type Series = { facts: SeriesFacts; picker: Omit<PickerSeries, "inLibrary"> };
 
 export class Corrections {
   /** What TheTVDB said about a series, for the pickers only. */
-  private readonly known = new Map<number, { expires: number; series: Promise<Series | undefined> }>();
+  private readonly known = new Map<number, { expires: number; details: TVDBSeriesDetails | undefined }>();
+  private readonly looking = new SharedWork<TVDBSeriesDetails | undefined>();
   private readonly editing = new Map<number, Promise<unknown>>();
+  private readonly shows: ShowLookup;
 
-  constructor(private readonly services: CorrectionServices) {}
+  constructor(private readonly services: CorrectionServices) {
+    this.shows = new ShowLookup(services.anilist, services.kv);
+  }
 
   /**
    * The current match, the alternatives that the matcher found, and what a
@@ -77,21 +93,70 @@ export class Corrections {
     }
     const media = await this.getMedia(anilistId, signal);
     const kind = kindOf(media);
-    if (query !== undefined && kind === "movie") {
+    // A movie can be given a series by its id or address, like PUT allows.
+    if (kind === "movie" && parsed?.type === "text") {
       throw new HttpError(
         501,
-        "Searching for a movie is not available yet. It needs Radarr, which is not supported yet."
+        "Searching for a movie by its title is not available yet. It needs Radarr, which is not supported yet. An id or an address of TheTVDB can be used."
       );
     }
-    const [current] = await this.services.matcher.matchAll([media], signal);
-    const { ids } = await readLibrary(this.services.sonarr);
+    const [current, ids] = await Promise.all([
+      this.services.matcher.matchAll([media], signal),
+      this.library(),
+    ]).then(([matches, library]) => [matches[0], library] as const);
     const show = describeShow(media);
 
-    const stored = current.status === "error" ? [] : current.candidates;
-    const candidates = await this.enrich(stored, ids, signal);
+    // What the user chose says nothing about what else the show may be.
+    const isChosen = current.status !== "error" && current.method === "override";
+    const automatic = isChosen ? await this.services.matcher.automatic(media, signal) : current;
+    const stored = automatic.status === "error" ? [] : automatic.candidates;
+    const [candidates, currentSeries, restores] = await Promise.all([
+      this.enrich(stored, ids, signal),
+      this.pickerOf(current.target, ids, signal),
+      current.status === "hidden" ? this.restoredChoice(current.restores, ids, signal) : null,
+    ]);
     const search =
-      query === undefined || !parsed ? null : await this.search(query, parsed, show, ids, signal);
-    return { anilistId, kind, current, candidates, search };
+      query === undefined || !parsed
+        ? null
+        : await this.search(query, parsed, kind, show, ids, signal);
+    return {
+      anilistId,
+      kind,
+      current:
+        currentSeries && "title" in current && current.title === null
+          ? { ...current, title: currentSeries.title }
+          : current,
+      currentSeries,
+      restores,
+      candidates,
+      search,
+    };
+  }
+
+  private async pickerOf(
+    target: MatchTarget | null,
+    ids: Set<number> | undefined,
+    signal: AbortSignal
+  ): Promise<PickerSeries | null> {
+    if (target?.kind !== "series") return null;
+    try {
+      const series = await this.lookUp(target.tvdbId, signal);
+      return series ? withLibrary(series.picker, ids) : null;
+    } catch (error) {
+      // The rest is still useful without the details.
+      if (!(error instanceof UpstreamError) || signal.aborted) throw error;
+      return null;
+    }
+  }
+
+  private async restoredChoice(
+    previous: PreviousDecision | null,
+    ids: Set<number> | undefined,
+    signal: AbortSignal
+  ): Promise<RestoredChoice | null> {
+    if (!previous) return null;
+    if (previous.state === "not-listed") return previous;
+    return { ...previous, series: await this.pickerOf(previous.target, ids, signal) };
   }
 
   /**
@@ -101,23 +166,26 @@ export class Corrections {
    * nothing to show again, 422 if the series has no such season, and an
    * UpstreamError if TheTVDB can't say whether the series exists.
    */
-  change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<ShowResult> {
-    return this.exclusively(anilistId, async () => {
+  async change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<ShowResult> {
+    const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       const decision = await this.decide(media, change, signal);
       if (decision === "automatic") this.services.overrides.delete(anilistId);
       else this.services.overrides.set(anilistId, decision);
       return this.show(media, signal);
     });
+    // Another edit does not wait for the library.
+    return toShowResult(shown, await this.library());
   }
 
   /** Go back to matching automatically. @returns The show with its new match. */
-  reset(anilistId: number, signal: AbortSignal): Promise<ShowResult> {
-    return this.exclusively(anilistId, async () => {
+  async reset(anilistId: number, signal: AbortSignal): Promise<ShowResult> {
+    const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       this.services.overrides.delete(anilistId);
       return this.show(media, signal);
     });
+    return toShowResult(shown, await this.library());
   }
 
   private async decide(
@@ -143,19 +211,16 @@ export class Corrections {
       case "not-listed":
         return { state: "not-listed", kind };
       case "hidden":
-        // Hiding twice must not forget the match that was kept the first time.
+        // Hiding twice must not forget what was kept the first time.
         return current?.state === "hidden"
           ? current
-          : {
-              state: "hidden",
-              kind,
-              ...(current?.state === "matched" ? { previous: current.target } : {}),
-            };
+          : { state: "hidden", kind, ...previousOf(current) };
       case "unhide":
         if (current?.state !== "hidden") throw new HttpError(409, "This show is not hidden.");
-        return current.previous
-          ? { state: "matched", target: current.previous }
-          : "automatic";
+        if (current.previous?.state === "matched") {
+          return { state: "matched", target: current.previous.target };
+        }
+        return current.previous ? { state: "not-listed", kind } : "automatic";
     }
   }
 
@@ -169,19 +234,39 @@ export class Corrections {
       const has = seasons.length > 0 ? `It has ${describeSeasons(seasons)}.` : "It has no seasons yet.";
       throw new HttpError(
         422,
-        `The series ${tvdbId} has no season ${season} on TheTVDB. ${has} If it is not known, leave the season out.`
+        `The series ${tvdbId} has no season ${season} on TheTVDB. ${has} If the season is not known, send null as the season.`
       );
     }
   }
 
-  private async show(media: AnichartMedia, signal: AbortSignal): Promise<ShowResult> {
+  private async show(
+    media: AnichartMedia,
+    signal: AbortSignal
+  ): Promise<{ media: AnichartMedia; match: ShowMatch }> {
     const [match] = await this.services.matcher.matchAll([media], signal);
-    const { ids } = await readLibrary(this.services.sonarr);
-    return toShowResult({ media, match }, ids);
+    return { media, match };
+  }
+
+  /** What the library has, or undefined if it is not known (soon enough). */
+  private async library(): Promise<Set<number> | undefined> {
+    const { sonarr, libraryWaitMs = LIBRARY_WAIT_MS } = this.services;
+    const read = readLibrary(sonarr).then(
+      ({ ids }) => ids,
+      () => undefined
+    );
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), libraryWaitMs);
+    });
+    try {
+      return await Promise.race([read, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async getMedia(anilistId: number, signal: AbortSignal): Promise<AnichartMedia> {
-    const media = await this.services.anilist.getMedia(anilistId, signal);
+    const media = await this.shows.get(anilistId, signal);
     if (!media) throw new HttpError(404, `AniList has no show with the id ${anilistId}.`);
     return media;
   }
@@ -202,21 +287,48 @@ export class Corrections {
   private async search(
     query: string,
     parsed: Query,
+    kind: "series" | "movie",
     show: ShowFacts,
     ids: Set<number> | undefined,
     signal: AbortSignal
   ): Promise<CandidateSearch> {
-    if (parsed.type === "text") {
-      const results = await this.searchByText(parsed.text, show, ids, signal);
-      const message = results.length === 0 ? "TheTVDB found no series with this title." : null;
-      return { query, type: "text", results, message };
+    switch (parsed.type) {
+      case "text": {
+        const results = await this.searchByText(parsed.text, show, ids, signal);
+        const message = results.length === 0 ? "TheTVDB found no series with this title." : null;
+        return { query, type: "text", results, message };
+      }
+      case "number": {
+        // "86" is the id of a series and also the title of another.
+        const idReference: SeriesReference = { type: "id", tvdbId: parsed.tvdbId };
+        const [byId, byTitle] = await Promise.all([
+          this.byReference(idReference, show, ids, signal),
+          // A movie can't be searched for by title yet, but an id is accepted.
+          kind === "movie" ? [] : this.searchByText(parsed.text, show, ids, signal),
+        ]);
+        const results = [
+          ...byId.results,
+          ...byTitle.filter(({ tvdbId }) => !byId.results.some((one) => one.tvdbId === tvdbId)),
+        ];
+        const message = results.length === 0 ? "TheTVDB found no series with this id or title." : null;
+        return { query, type: "number", results, message };
+      }
+      case "reference": {
+        const { results, message } = await this.byReference(parsed.reference, show, ids, signal);
+        return { query, type: parsed.kind, results, message };
+      }
     }
-    const { reference, kind } = parsed;
+  }
+
+  private async byReference(
+    reference: SeriesReference,
+    show: ShowFacts,
+    ids: Set<number> | undefined,
+    signal: AbortSignal
+  ): Promise<{ results: PickerCandidate[]; message: string | null }> {
     const tvdbId = await this.resolve(reference, signal);
     const series = tvdbId === undefined ? undefined : await this.lookUp(tvdbId, signal);
-    if (!series) {
-      return { query, type: kind, results: [], message: "TheTVDB has no such series." };
-    }
+    if (!series) return { results: [], message: "TheTVDB has no such series." };
     let message = reference.note ?? null;
     let season: number | undefined = reference.season;
     if (season !== undefined && !series.picker.seasons?.includes(season)) {
@@ -224,13 +336,13 @@ export class Corrections {
       season = undefined;
     }
     const result = toCandidate(series.picker, { ...rate(show, series.facts), pinned: season }, ids);
-    return { query, type: kind, results: [result], message };
+    return { results: [result], message };
   }
 
   private async resolve(reference: SeriesReference, signal: AbortSignal): Promise<number | undefined> {
-    return reference.type === "id"
-      ? reference.tvdbId
-      : this.services.tvdb.getSeriesIdBySlug(reference.slug, signal);
+    if (reference.type === "id") return reference.tvdbId;
+    const found = await this.services.tvdb.getSeriesIdBySlug(reference.slug, signal);
+    return found ?? reference.orId;
   }
 
   private async searchByText(
@@ -299,25 +411,48 @@ export class Corrections {
   }
 
   /** @returns Undefined if TheTVDB has no such series. */
-  private lookUp(tvdbId: number, signal: AbortSignal, found?: TVDBSeries): Promise<Series | undefined> {
-    const now = Date.now();
+  private async lookUp(
+    tvdbId: number,
+    signal: AbortSignal,
+    found?: TVDBSeries
+  ): Promise<Series | undefined> {
+    const details = await this.detailsOf(tvdbId, signal);
+    return details && toSeries(details, found);
+  }
+
+  /**
+   * Requests for the same series share one request, which goes on as long as
+   * somebody waits for it. Only answers are kept, never failures.
+   */
+  private async detailsOf(tvdbId: number, signal: AbortSignal): Promise<TVDBSeriesDetails | undefined> {
     const cached = this.known.get(tvdbId);
-    if (cached && cached.expires > now) return cached.series;
-    const series = this.services.tvdb.getSeries(tvdbId, signal).then((details) =>
-      details && toSeries(details, found)
+    if (cached && cached.expires > Date.now()) return cached.details;
+    const details = await this.looking.run(
+      String(tvdbId),
+      (shared) => this.services.tvdb.getSeries(tvdbId, shared),
+      signal
     );
-    this.known.set(tvdbId, { expires: now + SERIES_LIFETIME_MS, series });
-    // A failure is not remembered, nor is a request that was given up on.
-    series.catch(() => {
-      if (this.known.get(tvdbId)?.series === series) this.known.delete(tvdbId);
-    });
+    const now = Date.now();
+    this.known.set(tvdbId, { expires: now + SERIES_LIFETIME_MS, details });
     if (this.known.size > MAX_CACHED_SERIES) {
       for (const [key, { expires }] of this.known) if (expires <= now) this.known.delete(key);
       const oldest = this.known.keys().next();
       if (this.known.size > MAX_CACHED_SERIES && !oldest.done) this.known.delete(oldest.value);
     }
-    return series;
+    return details;
   }
+}
+
+/** What to keep of the decision that is replaced by hiding. */
+function previousOf(current: MatchOverride | undefined): { previous?: PreviousDecision } {
+  if (current?.state === "matched") {
+    return { previous: { state: "matched", target: current.target } };
+  }
+  return current?.state === "not-listed" ? { previous: { state: "not-listed" } } : {};
+}
+
+function withLibrary(series: Omit<PickerSeries, "inLibrary">, ids: Set<number> | undefined): PickerSeries {
+  return { ...series, inLibrary: ids ? ids.has(series.tvdbId) : null };
 }
 
 export function kindOf(media: Pick<AnichartMedia, "format">): "series" | "movie" {
@@ -355,8 +490,7 @@ function toCandidate(
 ): PickerCandidate {
   const season = rated.pinned ?? rated.target.season;
   return {
-    ...series,
-    inLibrary: ids ? ids.has(series.tvdbId) : null,
+    ...withLibrary(series, ids),
     target: { kind: "series", tvdbId: series.tvdbId, season },
     confidence: rated.confidence,
     reasons: rated.pinned === undefined ? rated.reasons : [`You named season ${rated.pinned}.`, ...rated.reasons],
@@ -382,6 +516,7 @@ function toSeries(details: TVDBSeriesDetails, found?: TVDBSeries): Series {
   return {
     facts,
     picker: {
+      kind: "series",
       tvdbId: details.id,
       title: facts.title,
       year: toYear(details.year, facts.year),
@@ -396,6 +531,7 @@ function toSeries(details: TVDBSeriesDetails, found?: TVDBSeries): Series {
 function searchSeries(series: TVDBSeries): Omit<PickerSeries, "inLibrary"> {
   const facts = fromSearch(series);
   return {
+    kind: "series",
     tvdbId: series.tvdb_id,
     title: facts.title,
     year: facts.year ?? null,
@@ -408,6 +544,7 @@ function searchSeries(series: TVDBSeries): Omit<PickerSeries, "inLibrary"> {
 
 function unknownSeries(tvdbId: number): Omit<PickerSeries, "inLibrary"> {
   return {
+    kind: "series",
     tvdbId,
     title: `TheTVDB ${tvdbId}`,
     year: null,
