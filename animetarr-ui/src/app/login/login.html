@@ -1,0 +1,48 @@
+<main>
+  <form (ngSubmit)="signIn()" novalidate>
+    <h1><app-wordmark /></h1>
+    <p class="intro">Browse the anime of every season and send it to Sonarr.</p>
+
+    @if (notice()) {
+      <p class="notice" role="status">{{ notice() }}</p>
+    }
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Password</mat-label>
+      <input
+        #field
+        matInput
+        name="password"
+        autocomplete="current-password"
+        required
+        cdkFocusInitial
+        [type]="isVisible() ? 'text' : 'password'"
+        [ngModel]="password()"
+        (ngModelChange)="password.set($event)"
+        [attr.aria-invalid]="error() ? true : null"
+        aria-describedby="sign-in-error sign-in-hint"
+      />
+      <button
+        matIconSuffix
+        mat-icon-button
+        type="button"
+        [attr.aria-label]="isVisible() ? 'Hide the password' : 'Show the password'"
+        (click)="isVisible.set(!isVisible())"
+      >
+        <mat-icon [svgIcon]="isVisible() ? 'visibility-off' : 'visibility'" />
+      </button>
+    </mat-form-field>
+    <p class="hint" id="sign-in-hint">It is the <code>PASSWORD</code> setting of your server.</p>
+    <!-- Always there, so that screen readers announce what appears in it. -->
+    <p class="error" id="sign-in-error" role="alert">{{ error() }}</p>
+
+    <mat-checkbox name="remember" [ngModel]="remember()" (ngModelChange)="remember.set($event)">
+      Stay signed in on this device
+    </mat-checkbox>
+
+    <button mat-flat-button type="submit" [disabled]="isBusy()" disabledInteractive>
+      {{ isBusy() ? "Signing in…" : "Sign in" }}
+    </button>
+    <!-- Signing in with a passkey belongs here (PR 13). -->
+  </form>
+</main>

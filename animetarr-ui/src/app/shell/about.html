@@ -1,0 +1,46 @@
+<h2 mat-dialog-title>About Animetarr</h2>
+
+<mat-dialog-content>
+  <p class="version">Version {{ version() ?? "…" }}</p>
+  <p>
+    Animetarr lists the anime of every season, finds each show on TheTVDB and adds it to Sonarr.
+  </p>
+
+  <ul class="links">
+    <li><a target="_blank" rel="noopener" [href]="links.project">Project on GitHub</a></li>
+    <li><a target="_blank" rel="noopener" [href]="links.issues">Report a problem</a></li>
+    <li><a target="_blank" rel="noopener" [href]="links.license">License (ISC)</a></li>
+    <li><a target="_blank" rel="noopener" href="/licenses.txt">Licenses of bundled software, fonts and icons</a></li>
+  </ul>
+
+  <a class="coffee" mat-stroked-button target="_blank" rel="noopener" [href]="links.coffee">
+    <mat-icon svgIcon="coffee" />Buy me a coffee
+  </a>
+
+  <h3>Where the data comes from</h3>
+  <dl>
+    <dt>TheTVDB</dt>
+    <dd>
+      Metadata provided by <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>. Please
+      consider adding missing information or
+      <a target="_blank" rel="noopener" [href]="links.tvdbSubscribe">subscribing</a>.
+    </dd>
+    <dt>AniList</dt>
+    <dd>
+      The shows of each season, their descriptions and their artwork come from
+      <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>. Animetarr is not made or
+      endorsed by AniList.
+    </dd>
+    <dt>anime-lists</dt>
+    <dd>
+      Contains information from
+      <a target="_blank" rel="noopener" [href]="links.mapping">anime-lists</a> by Fribb, which is
+      made available here under the
+      <a target="_blank" rel="noopener" [href]="links.odbl">Open Database License (ODbL)</a>.
+    </dd>
+  </dl>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close type="button">Close</button>
+</mat-dialog-actions>

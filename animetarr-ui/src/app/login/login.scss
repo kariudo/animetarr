@@ -1,0 +1,62 @@
+main {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--app-glow);
+}
+
+form {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 380px);
+  padding: 36px 32px 32px;
+  border: 1px solid var(--app-line);
+  border-radius: 24px;
+  background: var(--app-card);
+  box-shadow: var(--app-shadow);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+p {
+  margin: 0;
+}
+
+.intro {
+  margin-bottom: 8px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.notice {
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--app-warn);
+  background: var(--app-warn-surface);
+}
+
+.hint {
+  margin-top: -8px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.error {
+  color: var(--mat-sys-error);
+  font-weight: 500;
+
+  &:empty {
+    display: none;
+  }
+}
+
+mat-checkbox {
+  margin-left: -11px;
+}
+
+button[type="submit"] {
+  height: 48px;
+}

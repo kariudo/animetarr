@@ -1,0 +1,65 @@
+import { inject } from "@angular/core";
+import { MatIconRegistry } from "@angular/material/icon";
+import { DomSanitizer } from "@angular/platform-browser";
+
+import add from "../../icons/add.svg" with { loader: "text" };
+import brightnessAuto from "../../icons/brightness_auto.svg" with { loader: "text" };
+import checkCircle from "../../icons/check_circle.svg" with { loader: "text" };
+import chevronLeft from "../../icons/chevron_left.svg" with { loader: "text" };
+import chevronRight from "../../icons/chevron_right.svg" with { loader: "text" };
+import close from "../../icons/close.svg" with { loader: "text" };
+import cloudOff from "../../icons/cloud_off.svg" with { loader: "text" };
+import darkMode from "../../icons/dark_mode.svg" with { loader: "text" };
+import event from "../../icons/event.svg" with { loader: "text" };
+import favorite from "../../icons/favorite.svg" with { loader: "text" };
+import github from "../../icons/github.svg" with { loader: "text" };
+import help from "../../icons/help.svg" with { loader: "text" };
+import info from "../../icons/info.svg" with { loader: "text" };
+import lightMode from "../../icons/light_mode.svg" with { loader: "text" };
+import coffee from "../../icons/local_cafe.svg" with { loader: "text" };
+import logout from "../../icons/logout.svg" with { loader: "text" };
+import menu from "../../icons/menu.svg" with { loader: "text" };
+import openInNew from "../../icons/open_in_new.svg" with { loader: "text" };
+import refresh from "../../icons/refresh.svg" with { loader: "text" };
+import searchOff from "../../icons/search_off.svg" with { loader: "text" };
+import trailer from "../../icons/smart_display.svg" with { loader: "text" };
+import visibility from "../../icons/visibility.svg" with { loader: "text" };
+import visibilityOff from "../../icons/visibility_off.svg" with { loader: "text" };
+import warning from "../../icons/warning.svg" with { loader: "text" };
+
+/** By the name to use in `<mat-icon svgIcon="…">`. */
+const ICONS = {
+  add,
+  "check-circle": checkCircle,
+  "chevron-left": chevronLeft,
+  "chevron-right": chevronRight,
+  close,
+  "cloud-off": cloudOff,
+  coffee,
+  event,
+  favorite,
+  github,
+  help,
+  info,
+  logout,
+  menu,
+  "open-in-new": openInNew,
+  refresh,
+  "search-off": searchOff,
+  "theme-dark": darkMode,
+  "theme-light": lightMode,
+  "theme-system": brightnessAuto,
+  trailer,
+  visibility,
+  "visibility-off": visibilityOff,
+  warning,
+};
+
+/** The icons are part of the bundle, so nothing has to be loaded for them. */
+export function registerIcons(): void {
+  const registry = inject(MatIconRegistry);
+  const sanitizer = inject(DomSanitizer);
+  for (const [name, svg] of Object.entries(ICONS)) {
+    registry.addSvgIconLiteral(name, sanitizer.bypassSecurityTrustHtml(svg));
+  }
+}

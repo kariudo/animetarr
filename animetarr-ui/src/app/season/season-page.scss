@@ -1,0 +1,142 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+}
+
+main {
+  box-sizing: border-box;
+  max-width: 2200px;
+  margin: 0 auto;
+  padding: 28px var(--app-gutter) 64px;
+}
+
+p {
+  margin: 0;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  margin-bottom: 20px;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+
+.counts {
+  font-weight: 600;
+}
+
+.detail {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.sources {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  @media (max-width: 899px) {
+    margin-left: 0;
+  }
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  color: var(--mat-sys-on-surface-variant);
+  background: var(--app-quiet-surface);
+
+  mat-icon {
+    flex: none;
+  }
+
+  p {
+    flex: 1;
+  }
+
+  &.warn {
+    color: var(--mat-sys-on-surface);
+    background: var(--app-warn-surface);
+
+    mat-icon {
+      color: var(--app-warn);
+    }
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  gap: 16px;
+
+  @media (max-width: 1099px) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 12px;
+  }
+}
+
+.patience {
+  margin: 12px 0 20px;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.placeholder {
+  height: 284px;
+  border-radius: 20px;
+  background: linear-gradient(
+    to right,
+    var(--mat-sys-surface-container-highest) 190px,
+    var(--app-card) 190px
+  );
+  opacity: 0.7;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pulse 1.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.message {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 460px;
+  margin: 12vh auto 0;
+  text-align: center;
+
+  > mat-icon {
+    width: 48px;
+    height: 48px;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  p {
+    margin-bottom: 8px;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}

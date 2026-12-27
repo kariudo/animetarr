@@ -1,0 +1,73 @@
+<app-toolbar [season]="current()" (seasonChange)="show($event)" />
+
+<main [attr.aria-busy]="store.state() === 'loading'">
+  <p class="cdk-visually-hidden" role="status">{{ announcement() }}</p>
+
+  <div class="heading">
+    <h1>{{ label() }}</h1>
+    @if (store.state() === "ready") {
+      <p class="counts">
+        {{ shows().length === 1 ? "1 show" : shows().length + " shows" }}
+        <span class="detail">{{ counts() }}</span>
+      </p>
+      <!-- TheTVDB asks for a link where its data is shown. -->
+      <p class="sources">
+        Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>, shows from
+        <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>
+      </p>
+    }
+  </div>
+
+  @if (isFarAhead()) {
+    <p class="banner">
+      <mat-icon svgIcon="event" aria-hidden="true" />
+      This season is still far away. Shows are missing, and dates and matches may be wrong.
+    </p>
+  }
+  @if (libraryError(); as message) {
+    <div class="banner warn" role="alert">
+      <mat-icon svgIcon="warning" aria-hidden="true" />
+      <p>It is not known which of these shows are already in Sonarr. {{ message }}</p>
+      <button mat-button type="button" (click)="store.reload()">Check again</button>
+    </div>
+  }
+
+  @switch (store.state()) {
+    @case ("loading") {
+      <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Loading ' + label()" />
+      <p class="patience">Finding the shows on TheTVDB. The first time, this can take a minute.</p>
+      <div class="grid" aria-hidden="true">
+        @for (item of placeholders; track item) {
+          <div class="placeholder"></div>
+        }
+      </div>
+    }
+    @case ("error") {
+      <div class="message" role="alert">
+        <mat-icon svgIcon="cloud-off" aria-hidden="true" />
+        <h2>{{ label() }} could not be loaded</h2>
+        <p>{{ store.error() }}</p>
+        <button mat-flat-button type="button" (click)="store.reload()">
+          <mat-icon svgIcon="refresh" />Try again
+        </button>
+      </div>
+    }
+    @case ("empty") {
+      <div class="message" role="status">
+        <mat-icon svgIcon="event" aria-hidden="true" />
+        <h2>No shows yet</h2>
+        <p>AniList doesn't list any shows for {{ label() }}.</p>
+      </div>
+    }
+    @case ("ready") {
+      <!-- The search and the filters belong here (PR 11). -->
+      <div class="grid">
+        @for (show of shows(); track show.media.id) {
+          <app-show-card [show]="show" />
+        }
+      </div>
+    }
+  }
+</main>
+
+<app-support-prompt />

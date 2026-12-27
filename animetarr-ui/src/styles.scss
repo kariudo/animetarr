@@ -1,27 +1,102 @@
-/* You can add global styles to this file, and also import other style files */
-@import url("https://fonts.googleapis.com/css2?family=Major+Mono+Display&display=swap");
+@use "@angular/cdk";
+@use "@angular/material" as mat;
 
-html,
-body {
-  height: 100%;
-  background: linear-gradient(
-    320deg,
-    #0d2b2e 0%,
-    rgb(9, 87, 88) 60%,
-    rgb(30, 168, 127) 100%
+@include cdk.a11y-visually-hidden();
+
+html {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$spring-green-palette,
+        tertiary: mat.$orange-palette,
+      ),
+      typography: "Figtree Variable, system-ui, sans-serif",
+      density: 0,
+    )
   );
-  overflow: hidden;
+
+  // Every color below has a value for each theme, and this selects one.
+  color-scheme: light dark;
+
+  &[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  &[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  // Quieter than Material's own, so that the covers have the strongest colors.
+  @include mat.theme-overrides(
+    (
+      surface: light-dark(#f6f8f6, #0c1211),
+      background: light-dark(#f6f8f6, #0c1211),
+      on-surface: light-dark(#14201c, #e6edea),
+      on-surface-variant: light-dark(#4d5a55, #a3b1ac),
+      surface-container: light-dark(#ffffff, #1a2422),
+      surface-container-high: light-dark(#ffffff, #1c2725),
+      surface-container-highest: light-dark(#e6ece8, #25312e),
+      primary: light-dark(#006c4a, #5fe3ab),
+    )
+  );
+
+  --app-card: light-dark(#ffffff, #141c1a);
+  --app-line: light-dark(#dbe3de, #25302d);
+  --app-quiet-surface: light-dark(#edf1ee, #1d2725);
+  --app-warn: light-dark(#8a4b00, #ffb95c);
+  --app-warn-surface: light-dark(#fff0da, #33260f);
+  --app-error-surface: light-dark(#ffe9e6, #3a1b18);
+  --app-shadow: 0 12px 40px light-dark(rgb(20 50 40 / 14%), rgb(0 0 0 / 55%));
+  --app-glow: radial-gradient(
+      90% 70% at 50% 0%,
+      light-dark(#d5f1e3, #10362b),
+      transparent
+    )
+    var(--mat-sys-surface);
+  --app-gutter: clamp(16px, 3vw, 48px);
 }
+
 body {
   margin: 0;
-  font-family: Roboto, "Helvetica Neue", sans-serif;
-  background-color: #1b4f54;
+  font: 400 1rem/1.5 "Figtree Variable", system-ui, sans-serif;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface);
 }
 
-.mat-toolbar {
-  background-color: #000a;
+a:not([mat-icon-button], .mdc-button, .home) {
+  color: var(--mat-sys-primary);
+  text-underline-offset: 2px;
 }
 
-.mat-card {
-  background-color: #0006;
+:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+
+// A link and a button would otherwise have their icon at different heights.
+.mat-mdc-icon-button.mat-mdc-button-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mat-mdc-dialog-container {
+  --mat-dialog-container-color: var(--mat-sys-surface-container-high);
+}
+
+// Icons are drawn in the color of the text.
+.mat-icon svg {
+  display: block;
+  fill: currentColor;
+}
+
+.mat-mdc-menu-item.chosen {
+  font-weight: 700;
+  background: var(--app-quiet-surface);
+}
+
+.mat-mdc-snack-bar-container.error-notice {
+  --mat-snack-bar-container-color: light-dark(#7a1d16, #ffdad5);
+  --mat-snack-bar-supporting-text-color: light-dark(#ffffff, #410e0a);
+  --mat-snack-bar-button-color: light-dark(#ffffff, #410e0a);
 }

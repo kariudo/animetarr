@@ -1,0 +1,79 @@
+import { Component, computed, type ElementRef, inject, input, signal, viewChild } from "@angular/core";
+import { FormsModule } from "@angular/forms";
+import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatIconModule } from "@angular/material/icon";
+import { MatInputModule } from "@angular/material/input";
+import { Router } from "@angular/router";
+
+import { describeError } from "../core/api-error";
+import { Session } from "../core/session";
+import { Wordmark } from "../shell/wordmark";
+
+@Component({
+  selector: "app-login",
+  imports: [
+    FormsModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    Wordmark,
+  ],
+  templateUrl: "./login.html",
+  styleUrl: "./login.scss",
+})
+export class Login {
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+
+  /** From the URL: where to go afterwards. */
+  readonly returnUrl = input<string>();
+
+  protected readonly password = signal("");
+  protected readonly remember = signal(false);
+  protected readonly isVisible = signal(false);
+  protected readonly isBusy = signal(false);
+  protected readonly error = signal("");
+  protected readonly notice = computed(() =>
+    this.session.hasExpired() && !this.error() ? "Your session has ended. Sign in again." : ""
+  );
+
+  private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
+
+  protected async signIn(): Promise<void> {
+    if (this.isBusy()) return;
+    if (!this.password()) {
+      this.fail("Enter the password.");
+      return;
+    }
+    this.isBusy.set(true);
+    this.error.set("");
+    try {
+      if (await this.session.signIn(this.password(), this.remember())) {
+        await this.router.navigateByUrl(this.destination());
+      } else {
+        this.fail("The password is right, but your browser did not keep the sign-in cookie. Allow cookies for this address.");
+      }
+    } catch (error) {
+      this.fail(describeError(error).message);
+    } finally {
+      this.isBusy.set(false);
+    }
+  }
+
+  private fail(message: string): void {
+    this.error.set(message);
+    const field = this.field().nativeElement;
+    field.focus();
+    field.select();
+  }
+
+  /** Only a path in this app. The router can't leave it, but could fail. */
+  private destination(): string {
+    const url = this.returnUrl();
+    return url !== undefined && /^\/dashboard\//.test(url) ? url : "/";
+  }
+}

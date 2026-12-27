@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import { openApp, settle } from "../../testing/app";
+
+const SESSION = "/auth/session";
+
+async function openLogin(url = "/dashboard/2026/fall") {
+  const app = await openApp(url, false);
+  const submit = async (password: string) => {
+    const field = app.query("input[name=password]");
+    if (!(field instanceof HTMLInputElement)) throw new Error("There is no field.");
+    field.value = password;
+    field.dispatchEvent(new Event("input"));
+    await settle();
+    await app.click("Sign in");
+  };
+  return { ...app, submit };
+}
+
+describe("signing in", () => {
+  it("returns to the page that was asked for", async () => {
+    const app = await openLogin();
+    await app.submit("secret");
+    const request = app.http.expectOne({ url: SESSION, method: "POST" });
+    expect(request.request.body).toEqual({ password: "secret", remember: false });
+    request.flush(null, { status: 204, statusText: "" });
+    await settle();
+    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: true });
+    await settle();
+    app.http.expectOne("/seasons/2026/fall");
+  });
+
+  it.each([
+    [401, "That password is not right."],
+    [429, "Too many failed attempts. Try again in 15 minutes."],
+  ])("shows the reason for %i", async (status, message) => {
+    const app = await openLogin();
+    await app.submit("guess");
+    app.http.expectOne({ url: SESSION, method: "POST" }).flush({ message }, { status, statusText: "" });
+    await settle();
+    expect(app.query("[role=alert]")?.textContent).toBe(message);
+    expect(app.find("Sign in")?.getAttribute("aria-disabled")).not.toBe("true");
+    expect(app.text()).not.toContain("Your session has ended.");
+  });
+
+  it("says when the server can't be reached", async () => {
+    const app = await openLogin();
+    await app.submit("secret");
+    app.http.expectOne({ url: SESSION, method: "POST" }).error(new ProgressEvent("error"));
+    await settle();
+    expect(app.query("[role=alert]")?.textContent).toContain("can't be reached");
+  });
+
+  it("says when the browser refuses the cookie", async () => {
+    const app = await openLogin();
+    await app.submit("secret");
+    app.http.expectOne({ url: SESSION, method: "POST" }).flush(null);
+    await settle();
+    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: false });
+    await settle();
+    expect(app.query("[role=alert]")?.textContent).toContain("cookie");
+  });
+
+  it("needs a password", async () => {
+    const app = await openLogin();
+    await app.submit("");
+    app.http.expectNone(SESSION);
+    expect(app.query("[role=alert]")?.textContent).toBe("Enter the password.");
+  });
+});

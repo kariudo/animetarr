@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import { openApp, settle } from "../../testing/app";
+import { season, show } from "../../testing/shows";
+
+async function openMenu() {
+  const app = await openApp("/dashboard/2026/fall");
+  app.http.expectOne("/seasons/2026/fall").flush(season([show(1, "Frieren")]));
+  await settle();
+  await app.click("Main menu");
+  return app;
+}
+
+describe("the toolbar", () => {
+  it("links to the project and to Buy Me a Coffee", async () => {
+    const app = await openMenu();
+    expect(app.find("Buy me a coffee")?.getAttribute("href")).toBe("https://www.buymeacoffee.com/kariudo");
+    expect(app.find("Animetarr on GitHub")?.getAttribute("href")).toBe("https://github.com/kariudo/animetarr");
+  });
+
+  it("changes the theme and remembers it", async () => {
+    const app = await openMenu();
+    await app.click("Theme");
+    const items = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    items[2].click();
+    await settle();
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(localStorage.getItem("theme")).toBe("dark");
+  });
+
+  it("shows the version and the sources of the data", async () => {
+    const app = await openMenu();
+    await app.click("About Animetarr");
+    app.http.expectOne("/version").flush("3.0.0");
+    await settle();
+    expect(app.text()).toContain("Version 3.0.0");
+    expect(app.text()).toContain("Metadata provided by TheTVDB.");
+    expect(app.text()).toContain("Open Database License (ODbL)");
+    expect(app.find("Licenses of bundled software, fonts and icons")?.getAttribute("href")).toBe("/licenses.txt");
+  });
+
+  it("signs out", async () => {
+    const app = await openMenu();
+    await app.click("Sign out");
+    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).flush(null);
+    await settle();
+    expect(app.query("input[name=password]")).not.toBeNull();
+    expect(app.text()).not.toContain("Your session has ended.");
+  });
+
+  it("does not pretend to be signed out when that failed", async () => {
+    const app = await openMenu();
+    await app.click("Sign out");
+    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).error(new ProgressEvent("error"));
+    await settle();
+    expect(app.text()).toContain("You are still signed in.");
+    expect(app.query("app-show-card")).not.toBeNull();
+  });
+});
