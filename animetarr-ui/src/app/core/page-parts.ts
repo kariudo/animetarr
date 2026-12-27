@@ -51,13 +51,15 @@ export class PageParts {
     try {
       // Without the server, reloading would lose the page too.
       await firstValueFrom(this.api.version());
-      if (this.mayReload()) this.open(url);
-      else this.notices.error("A part of Animetarr could not be loaded. Reload the page to try again.");
+      if (this.mayReload()) return this.open(url);
+      this.notices.error("A part of Animetarr could not be loaded. Reload the page to try again.");
     } catch (error) {
       this.notices.error(`A part of Animetarr could not be loaded. ${describeError(error).message}`);
     } finally {
       this.isRecovering = false;
     }
+    // The router has gone back, but the user will reload to get to this page.
+    if (this.location.path() !== url) this.location.replaceState(url);
   }
 
   /** Not twice in a row, or it would go on forever if the part is really gone. */

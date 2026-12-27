@@ -10,9 +10,10 @@ import { apiInterceptor } from "../app/core/api-interceptor";
 import { registerIcons } from "../app/core/icons";
 // Loaded on demand by the app, but here at once so that tests need not wait.
 import "../app/login/login";
-import "../app/season/confirm-match";
+import "../app/season/match-dialog";
 import "../app/season/season-page";
 import "../app/shell/about";
+import "../app/shell/connections-dialog";
 
 export function configureApp(): HttpTestingController {
   TestBed.configureTestingModule({

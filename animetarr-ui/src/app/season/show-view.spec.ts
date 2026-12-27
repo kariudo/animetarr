@@ -1,7 +1,20 @@
+import type { ShowMatch, ShowResult } from "@api";
 import { describe, expect, it } from "vitest";
 
-import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
-import { countMatches, descriptionOf, factsOf, matchTitleOf, noteOn, startOf, titleOf, trailerLinkOf, unsupportedReason } from "./show-view";
+import { doubtful, hidden, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
+import { arrange, type ListOptions, parseView } from "./show-list";
+import {
+  descriptionOf,
+  factsOf,
+  type ListedShow,
+  missingSeason,
+  noteOn,
+  REPORTED,
+  startOf,
+  titleOf,
+  trailerLinkOf,
+  unsupportedReason,
+} from "./show-view";
 
 describe("the words on a card", () => {
   it("name a show by its first known title", () => {
@@ -49,25 +62,45 @@ describe("the words on a card", () => {
 });
 
 describe("the note on a match", () => {
-  it("is only there when it is doubtful", () => {
-    expect(noteOn(matched(1))).toBeUndefined();
-    expect(noteOn(doubtful(1))).toMatchObject({ tone: "warn", confidence: 62 });
-    expect(noteOn(unmatched)).toMatchObject({ label: "Not found on TheTVDB" });
-    expect(noteOn({ status: "error", target: null, message: "Down." })).toMatchObject({
+  const note = (match: ShowMatch, overrides: Partial<ListedShow> = {}) =>
+    noteOn({ media: media(1, "A"), match, isReported: false, ...overrides });
+
+  it("says what the show is matched to, and what is doubtful", () => {
+    expect(note(matched(1))).toEqual({
+      tone: "quiet",
+      label: "Matched to",
+      link: {
+        title: "On TheTVDB",
+        url: "https://www.thetvdb.com/dereferrer/series/1",
+        site: "TheTVDB",
+        season: "season 1",
+      },
+      reasons: [],
+    });
+    expect(note(doubtful(1))).toMatchObject({ tone: "warn", label: "Maybe", confidence: 62, link: { season: "" } });
+    expect(note(matched(1, "A", 0)).link?.season).toBe("specials");
+    expect(note(unmatched)).toMatchObject({ label: "Not found on TheTVDB" });
+    expect(note({ status: "error", target: null, message: "Down." })).toMatchObject({
       tone: "error",
       reasons: ["Down."],
     });
   });
 
-  it("names the series by its id if nothing else is known", () => {
-    expect(matchTitleOf(doubtful(9, null))).toBe("TheTVDB 9");
+  it("links a movie to TMDB", () => {
+    const shown = movie(1, "A", matchedMovie("matched"));
+    expect(note(shown.match).link).toMatchObject({ site: "TMDB", url: "https://www.themoviedb.org/movie/5" });
+    expect(note(unmatched, { media: shown.media }).label).toBe("Not found on TMDB");
+    expect(note(unmatched, { media: music(1, "A").media }).label).toBe("Not looked up");
   });
 
-  it("is counted for the whole season", () => {
-    const shows = [show(1, "A"), show(2, "B"), show(3, "C", doubtful(3)), show(4, "D", unmatched)];
-    expect(countMatches(shows)).toBe("2 matched, 1 uncertain, 1 not found");
-    const others = [movie(5, "E"), movie(6, "F"), music(7, "G")];
-    expect(countMatches([...shows, ...others])).toBe("2 matched, 1 uncertain, 1 not found, 2 movies, 1 music video");
+  it("names the series by its id if nothing else is known", () => {
+    expect(note(doubtful(9, null)).link?.title).toBe("TheTVDB 9");
+  });
+
+  it("doubts what the user had marked as wrong, without a confidence", () => {
+    const shown = note(matched(1), { isReported: true });
+    expect(shown).toMatchObject({ tone: "warn", label: "Maybe not", reasons: [REPORTED] });
+    expect(shown.confidence).toBeUndefined();
   });
 
   it("says what can't be added, unless it is a series after all", () => {
@@ -76,5 +109,43 @@ describe("the note on a match", () => {
     expect(unsupportedReason(music(1, "A"))).toBe("Music videos can't be added");
     expect(unsupportedReason(movie(1, "A", matched(1)))).toBeUndefined();
     expect(unsupportedReason(show(1, "A", unmatched))).toBeUndefined();
+  });
+
+  it("tells a series without this season from one with it", () => {
+    const target = { kind: "series", tvdbId: 1, season: 2 } as const;
+    expect(missingSeason(target, "not-listed")).toBe("season 2 not listed there yet");
+    expect(missingSeason(target, "not-monitored")).toBe("season 2 not monitored");
+    expect(missingSeason({ ...target, season: 0 }, "not-monitored")).toBe("specials not monitored");
+    expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
+  });
+});
+
+describe("the views of a season", () => {
+  const list = (one: ShowResult, isReported = false): ListedShow => ({ ...one, isReported });
+  const shows = [
+    list(show(1, "Certain")),
+    list(show(2, "Doubtful", doubtful(2))),
+    list(show(3, "Reported"), true),
+    list(show(4, "Missing", unmatched)),
+    list(show(5, "Hidden", hidden)),
+    list(show(6, "Failed", { status: "error", target: null, message: "" })),
+    list(music(7, "Song")),
+    list({ ...music(8, "Hidden song"), match: hidden }),
+  ];
+  const ids = (options: ListOptions) => arrange(shows, options).map(({ media: { id } }) => id);
+
+  it("have every show that isn't hidden, or only some", () => {
+    expect(ids({ showMusic: false })).toEqual([1, 2, 3, 4, 6]);
+    expect(ids({ showMusic: true })).toEqual([1, 2, 3, 4, 6, 7]);
+    expect(ids({ showMusic: false, view: "review" })).toEqual([2, 3]);
+    expect(ids({ showMusic: false, view: "missing" })).toEqual([4]);
+    expect(ids({ showMusic: true, view: "missing" })).toEqual([4, 7]);
+    expect(ids({ showMusic: false, view: "failed" })).toEqual([6]);
+    // Also music, or it could not be found again.
+    expect(ids({ showMusic: false, view: "hidden" })).toEqual([5, 8]);
+  });
+
+  it("are named in the address", () => {
+    expect([parseView("review"), parseView("nonsense"), parseView(undefined)]).toEqual(["review", undefined, undefined]);
   });
 });

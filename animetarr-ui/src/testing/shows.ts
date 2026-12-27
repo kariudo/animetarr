@@ -1,4 +1,4 @@
-import type { Media, SeasonResult, ShowMatch, ShowResult } from "@api";
+import type { CandidatesResult, LibrarySeason, Media, PickerSeries, SeasonResult, ShowMatch, ShowResult, Status } from "@api";
 
 export function media(id: number, english: string, overrides: Partial<Media> = {}): Media {
   return {
@@ -39,9 +39,15 @@ export function media(id: number, english: string, overrides: Partial<Media> = {
 
 const details = { confidence: 95, method: "mapping", reasons: ["A reason."], candidates: [] } as const;
 
-export function matched(tvdbId: number, title = "On TheTVDB"): ShowMatch {
-  const target = { kind: "series", tvdbId, season: 1 } as const;
+export function matched(tvdbId: number, title = "On TheTVDB", season: number | null = 1): ShowMatch {
+  const target = { kind: "series", tvdbId, season } as const;
   return { ...details, reasons: [], candidates: [], status: "matched", target, title };
+}
+
+/** A match that the user chose. */
+export function chosen(tvdbId: number, title = "On TheTVDB"): ShowMatch {
+  const target = { kind: "series", tvdbId, season: 1 } as const;
+  return { status: "matched", target, title, confidence: 100, method: "override", reasons: [], candidates: [] };
 }
 
 export function doubtful(tvdbId: number, title: string | null = "Perhaps This"): ShowMatch {
@@ -57,22 +63,36 @@ export function doubtful(tvdbId: number, title: string | null = "Perhaps This"):
   };
 }
 
-export const unmatched: ShowMatch = {
-  status: "unmatched",
+const nothing = {
   target: null,
   confidence: 0,
   method: "search",
   reasons: ["Nothing was found."],
   candidates: [],
+} as const;
+
+export const unmatched: ShowMatch = { ...nothing, reasons: [...nothing.reasons], candidates: [], status: "unmatched" };
+
+/** The user said so. */
+export const notListed: ShowMatch = { ...nothing, method: "override", reasons: [], candidates: [], status: "not-listed" };
+
+export const hidden: ShowMatch = {
+  ...nothing,
+  method: "override",
+  reasons: ["You chose to hide it."],
+  candidates: [],
+  status: "hidden",
+  restores: null,
 };
 
 export function show(
   id: number,
   title: string,
   match: ShowMatch = matched(id),
-  inLibrary: boolean | null = false
+  inLibrary: boolean | null = false,
+  librarySeason: LibrarySeason | null = null
 ): ShowResult {
-  return { media: media(id, title), match, inLibrary, isContinuing: false };
+  return { media: media(id, title), match, inLibrary, librarySeason, isContinuing: false };
 }
 
 /** What is not looked for: music, and movies that the mapping doesn't have. */
@@ -111,4 +131,45 @@ export function season(shows: ShowResult[], overrides: Partial<SeasonResult> = {
     shows,
     ...overrides,
   };
+}
+
+export function pickerSeries(tvdbId: number, title: string, overrides: Partial<PickerSeries> = {}): PickerSeries {
+  return {
+    kind: "series",
+    tvdbId,
+    title,
+    year: 2023,
+    image: null,
+    status: "Continuing",
+    link: `https://thetvdb.com/dereferrer/series/${tvdbId}`,
+    seasons: [0, 1, 2],
+    inLibrary: false,
+    ...overrides,
+  };
+}
+
+/** A series that a show may be, with a season that is suggested. */
+export function candidate(tvdbId: number, title: string, season: number | null, overrides: Partial<PickerSeries> = {}) {
+  const target = { kind: "series", tvdbId, season } as const;
+  return { ...pickerSeries(tvdbId, title, overrides), target, confidence: 61.7, reasons: ["The titles differ."] };
+}
+
+export function candidates(current: ShowMatch, overrides: Partial<CandidatesResult> = {}): CandidatesResult {
+  return {
+    anilistId: 1,
+    kind: "series",
+    current,
+    currentSeries: null,
+    restores: null,
+    candidates: [],
+    search: null,
+    ...overrides,
+  };
+}
+
+const fine = { state: "connected", reason: null, lastChecked: "2026-12-27T12:00:00.000Z" } as const;
+
+export function connections(overrides: Partial<Status> = {}): Status {
+  const radarr = { state: "not-configured", reason: "Not supported yet.", lastChecked: null } as const;
+  return { sonarr: { ...fine, version: "4.0.1" }, radarr, tvdb: fine, anilist: fine, ...overrides };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
-import { doubtful, matched, matchedMovie, movie, music, season, show, unmatched } from "../../testing/shows";
+import { matched, matchedMovie, movie, music, season, show, unmatched } from "../../testing/shows";
 
 const FALL = "/seasons/2026/fall";
 
@@ -22,7 +22,7 @@ describe("loading a season", () => {
     request.flush(season([show(1, "Frieren"), show(2, "Other", unmatched)]));
     await settle();
     expect(app.query("mat-progress-bar")).toBeNull();
-    expect(app.text()).toContain("Fall 2026 2 shows 1 matched, 1 not found");
+    expect(app.text()).toContain("Fall 2026 2 shows Not found 1");
     expect(document.title).toBe("Fall 2026 · Animetarr");
   });
 
@@ -76,7 +76,7 @@ describe("loading a season", () => {
 
   it("hides music videos until they are asked for", async () => {
     const app = await openSeason([show(1, "Frieren"), music(2, "A Song"), movie(3, "A Movie")]);
-    expect(app.text()).toContain("2 shows 1 matched, 1 movie");
+    expect(app.text()).toContain("2 shows Not found 1");
     expect(app.text()).not.toContain("A Song");
     await app.click("Show 1 music video");
     expect(app.text()).toContain("A Song");
@@ -123,6 +123,43 @@ describe("loading a season", () => {
   });
 });
 
+describe("a card", () => {
+  it("tells a season that is in Sonarr from a show that is there without it", async () => {
+    const app = await openSeason([
+      show(1, "Whole", matched(1), true, "monitored"),
+      show(2, "Listed", matched(2, "B", 2), true, "not-monitored"),
+      show(3, "New", matched(3, "C", 3), true, "not-listed"),
+      show(4, "Unknown", matched(4, "D", null), true),
+    ]);
+    const states = [...document.querySelectorAll("footer")].map((footer) => footer.textContent.replace(/\s+/g, " "));
+    expect(states[0]).toContain("In Sonarr");
+    expect(states[0]).not.toContain("but");
+    expect(states[1]).toContain("In Sonarr, but season 2 not monitored");
+    expect(states[2]).toContain("In Sonarr, but season 3 not listed there yet");
+    expect(states[3]).not.toContain("but");
+    expect(app.text()).not.toContain("Adding");
+  });
+
+  it("links to what it is matched to", async () => {
+    const app = await openSeason([show(1, "Frieren", matched(9))]);
+    const link = app.find("On TheTVDB on TheTVDB");
+    expect(link?.getAttribute("href")).toBe("https://www.thetvdb.com/dereferrer/series/9");
+  });
+
+  it("tries a cover again that failed to load", async () => {
+    const timers = vi.spyOn(window, "setTimeout");
+    const app = await openSeason([show(1, "Frieren")]);
+    app.query(".cover img")?.dispatchEvent(new Event("error"));
+    await settle();
+    expect(app.query(".cover img")).toBeNull();
+    const retry = timers.mock.calls.find(([, delay]) => delay === 3000)?.[0];
+    if (typeof retry !== "function") throw new Error("There is no timer.");
+    Reflect.apply(retry, undefined, []);
+    await settle();
+    expect(app.query(".cover img")).not.toBeNull();
+  });
+});
+
 describe("adding a show", () => {
   it("adds a certain match at once", async () => {
     const app = await openSeason([show(1, "Frieren", matched(9)), show(2, "Its other part", matched(9))]);
@@ -134,19 +171,6 @@ describe("adding a show", () => {
     await settle();
     expect(document.querySelectorAll(".in-library")).toHaveLength(2);
     expect(app.text()).toContain("Added “Frieren” to Sonarr.");
-  });
-
-  it("asks about a doubtful match first", async () => {
-    const app = await openSeason([show(1, "Frieren", doubtful(9))]);
-    await app.click("Add Frieren");
-    expect(app.text()).toContain("Animetarr is 62% sure");
-    expect(app.text()).toContain("The titles differ.");
-    await app.click("Cancel");
-    app.http.expectNone("/series");
-
-    await app.click("Add Frieren");
-    await app.click("Yes, add it");
-    (await app.requestOf("/series")).flush({ tvdbId: 9 });
   });
 
   it("is not possible without a match", async () => {
@@ -163,7 +187,7 @@ describe("adding a show", () => {
     const app = await openSeason([movie(1, "A Movie", match)]);
     expect(app.text()).toContain("Movies can't be added yet");
     expect(app.find("Add A Movie")).toBeUndefined();
-    expect(app.query(".note")).toBeNull();
+    expect(app.find("Fix match of A Movie")).toBeDefined();
   });
 
   it("says why it failed, and can be tried again", async () => {

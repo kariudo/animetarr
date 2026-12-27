@@ -1,14 +1,17 @@
 import { httpResource } from "@angular/common/http";
-import { computed, Injectable, signal } from "@angular/core";
-import type { SeasonResult } from "@api";
+import { computed, effect, inject, Injectable, signal, untracked } from "@angular/core";
+import type { CorrectedShow, SeasonResult } from "@api";
 
 import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
+import { isDecided, Mismatches } from "./mismatches";
+import type { ListedShow } from "./show-view";
 
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()
 export class SeasonStore {
+  private readonly mismatches = inject(Mismatches);
   readonly season = signal<Season | undefined>(undefined);
 
   /**
@@ -23,7 +26,14 @@ export class SeasonStore {
   private readonly result = computed(() =>
     this.resource.hasValue() ? this.resource.value() : undefined
   );
-  readonly shows = computed(() => this.result()?.shows ?? []);
+  readonly shows = computed(() =>
+    (this.result()?.shows ?? []).map(
+      (show): ListedShow => ({
+        ...show,
+        isReported: !isDecided(show.match) && this.mismatches.has(show.media),
+      })
+    )
+  );
   readonly library = computed(() => this.result()?.library);
   /** Why the music videos are missing, or empty. */
   readonly musicError = computed(() => {
@@ -42,6 +52,28 @@ export class SeasonStore {
     if (!this.result()) return "loading";
     return this.shows().length > 0 ? "ready" : "empty";
   });
+
+  constructor() {
+    // Those may have been decided in another browser.
+    effect(() => {
+      const decided = (this.result()?.shows ?? []).filter(({ match }) => isDecided(match));
+      untracked(() => this.mismatches.forget(decided));
+    });
+  }
+
+  /** Show what became of a show after its match was changed. */
+  apply(corrected: CorrectedShow): void {
+    this.mismatches.forget([corrected]);
+    this.resource.update(
+      (season) =>
+        season && {
+          ...season,
+          shows: season.shows.map((show) =>
+            show.media.id === corrected.media.id ? { ...show, ...corrected } : show
+          ),
+        }
+    );
+  }
 
   /** Load the season again, e.g. after an error. */
   reload(): void {

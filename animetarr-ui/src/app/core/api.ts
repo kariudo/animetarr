@@ -1,9 +1,12 @@
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, type HttpResourceRequest } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import type {
   AddSeriesRequest,
+  CorrectedShow,
+  MatchChange,
   SessionInfo,
   SignInRequest,
+  Status,
   SupportPromptAnswer,
   SupportVisitRequest,
 } from "@api";
@@ -30,6 +33,15 @@ export class Api {
     return `/seasons/${year}/${name}`;
   }
 
+  /** For a resource: what a show may be, and what a search finds. */
+  static candidatesRequest(anilistId: number, query?: string): HttpResourceRequest {
+    return {
+      url: `/matches/${anilistId}/candidates`,
+      params: query === undefined ? {} : { q: query },
+      timeout: TIMEOUT_MS,
+    };
+  }
+
   session(): Observable<SessionInfo> {
     return this.http.get<SessionInfo>("/auth/session");
   }
@@ -44,6 +56,20 @@ export class Api {
 
   addSeries(request: AddSeriesRequest): Observable<unknown> {
     return this.http.post("/series", request, { timeout: TIMEOUT_MS });
+  }
+
+  changeMatch(anilistId: number, change: MatchChange): Observable<CorrectedShow> {
+    return this.http.put<CorrectedShow>(`/matches/${anilistId}`, change, { timeout: TIMEOUT_MS });
+  }
+
+  /** Go back to the automatic match. */
+  resetMatch(anilistId: number): Observable<CorrectedShow> {
+    return this.http.delete<CorrectedShow>(`/matches/${anilistId}`, { timeout: TIMEOUT_MS });
+  }
+
+  /** @param refresh Check again, instead of using a recent result. */
+  status(refresh: boolean): Observable<Status> {
+    return this.http.get<Status>("/status", { params: { refresh }, timeout: TIMEOUT_MS });
   }
 
   version(): Observable<string> {

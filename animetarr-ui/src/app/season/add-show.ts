@@ -1,13 +1,12 @@
 import { computed, inject, Injectable, signal } from "@angular/core";
-import { MatDialog } from "@angular/material/dialog";
-import type { ShowResult } from "@api";
+import type { CorrectedShow } from "@api";
 import { firstValueFrom } from "rxjs";
 
 import { Api } from "../core/api";
 import { describeError, isOutcomeUnknown } from "../core/api-error";
+import { Connections } from "../core/connections";
 import { Notices } from "../core/notices";
-import { PageParts } from "../core/page-parts";
-import { seriesOf, titleOf } from "./show-view";
+import { missingSeason, seriesOf, titleOf } from "./show-view";
 
 /**
  * Adds shows to the library. It outlives the page, since adding takes a while
@@ -16,9 +15,8 @@ import { seriesOf, titleOf } from "./show-view";
 @Injectable({ providedIn: "root" })
 export class AddShow {
   private readonly api = inject(Api);
-  private readonly dialog = inject(MatDialog);
+  private readonly connections = inject(Connections);
   private readonly notices = inject(Notices);
-  private readonly parts = inject(PageParts);
 
   /** By TheTVDB id. Two shows can be seasons of the same series. */
   private readonly adding = signal<ReadonlySet<number>>(new Set());
@@ -27,24 +25,31 @@ export class AddShow {
   /** Whether any show is being added. */
   readonly isAdding = computed(() => this.adding().size > 0);
 
-  stateOf({ match, inLibrary }: ShowResult): "impossible" | "possible" | "adding" | "in-library" {
+  /** Why nothing can be added now, or empty. */
+  readonly problem = this.connections.sonarrProblem;
+
+  /** `other-seasons`: the library has the series, but doesn't get this season of it. */
+  stateOf({
+    match,
+    inLibrary,
+    librarySeason,
+  }: CorrectedShow): "impossible" | "possible" | "adding" | "in-library" | "other-seasons" {
     const series = seriesOf(match);
     // Movies need Radarr, which is not supported yet.
     if (!series || (match.status !== "matched" && match.status !== "needs-review")) {
       return "impossible";
     }
     // What was added since the season was loaded counts too.
-    if (inLibrary || this.added().has(series.tvdbId)) return "in-library";
+    if (this.added().has(series.tvdbId)) return "in-library";
+    if (inLibrary) return missingSeason(series, librarySeason) ? "other-seasons" : "in-library";
     return this.adding().has(series.tvdbId) ? "adding" : "possible";
   }
 
-  /** Add a show, after asking about it if the match is doubtful. */
-  async add(show: ShowResult): Promise<void> {
+  /** Add a show whose match is certain, or was confirmed by the user. */
+  async add(show: CorrectedShow): Promise<void> {
     const series = seriesOf(show.match);
-    if (!series || this.stateOf(show) !== "possible") return;
-    if (show.match.status !== "matched" && !(await this.confirm(show))) return;
-    // It may have been added from another card meanwhile.
-    if (this.stateOf(show) !== "possible") return;
+    if (!series || show.match.status !== "matched") return;
+    if (this.problem() || this.stateOf(show) !== "possible") return;
 
     const { main: title } = titleOf(show.media);
     this.adding.update((ids) => new Set(ids).add(series.tvdbId));
@@ -65,6 +70,8 @@ export class AddShow {
       } else if (status !== 401) {
         this.notices.error(`“${title}” was not added. ${message}`);
       }
+      // Sonarr may be the problem, which then concerns the other shows too.
+      if (status === 0 || status >= 500) void this.connections.load(true);
     } finally {
       this.adding.update((ids) => new Set([...ids].filter((id) => id !== series.tvdbId)));
     }
@@ -72,17 +79,5 @@ export class AddShow {
 
   private remember(tvdbId: number): void {
     this.added.update((ids) => new Set(ids).add(tvdbId));
-  }
-
-  /** To let the user correct the match, open another dialog here instead. */
-  private async confirm(show: ShowResult): Promise<boolean> {
-    const part = await this.parts.load(() => import("./confirm-match"));
-    if (!part) return false;
-    const dialog = this.dialog.open<unknown, ShowResult, boolean>(part.ConfirmMatch, {
-      data: show,
-      width: "520px",
-      autoFocus: "dialog",
-    });
-    return (await firstValueFrom(dialog.afterClosed())) === true;
   }
 }

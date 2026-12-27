@@ -1,0 +1,123 @@
+<h2 mat-dialog-title>{{ data.isAdding ? "Is this the same show?" : "Fix match" }}</h2>
+
+<mat-dialog-content>
+  <div class="show">
+    @if (cover) {
+      <img alt="" referrerpolicy="no-referrer" [src]="cover" />
+    }
+    <div>
+      <p class="title">{{ title.main }}</p>
+      @if (title.original) {
+        <p lang="ja-Latn">{{ title.original }}</p>
+      }
+      <p>{{ facts.join(" · ") }}</p>
+    </div>
+  </div>
+
+  @if (reported) {
+    <p class="message">{{ reported }}</p>
+  }
+  @if (status() === "hidden") {
+    <div class="message">
+      <p>You have hidden this show. Showing it again brings back {{ restored() }}.</p>
+      <button mat-stroked-button type="button" [disabled]="isSaving()" (click)="change({ state: 'unhide' })">
+        <mat-icon svgIcon="visibility" />Show it again
+      </button>
+    </div>
+  } @else if (status() === "not-listed") {
+    <p class="message">You have marked this show as not on {{ site }} yet.</p>
+  } @else if (status() === "unmatched") {
+    <p class="message">{{ result()?.kind === "movie" ? "No movie" : "No series" }} was found for it.</p>
+  }
+  @if (lookupError(); as message) {
+    <p class="message warn" role="alert">It could not be looked up. {{ message }}</p>
+  }
+
+  @if (known.isLoading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Looking for what it may be" />
+  }
+  @if (loadError(); as message) {
+    <div class="message warn" role="alert">
+      <p>What it may be could not be loaded. {{ message }}</p>
+      <button mat-button type="button" (click)="known.reload()">Try again</button>
+    </div>
+  }
+
+  <fieldset>
+    <legend class="cdk-visually-hidden">What is it on {{ site }}?</legend>
+    @for (option of suggestions(); track option.id) {
+      <app-match-option
+        [option]="option"
+        [isChosen]="option.id === chosenId()"
+        [disabled]="isSaving()"
+        [(season)]="season"
+        (choose)="chosenId.set(option.id)"
+      />
+    }
+
+    <form role="search" (submit)="$event.preventDefault(); searchFor(query.value)">
+      <label for="match-query">
+        {{ isMovie ? "Find it by an id or address of TheTVDB" : "Find another series on TheTVDB" }}
+      </label>
+      <div class="search">
+        <input
+          #query
+          id="match-query"
+          type="search"
+          autocomplete="off"
+          enterkeyhint="search"
+          [attr.maxlength]="maxLength"
+          [placeholder]="isMovie ? 'Id or address' : 'Title, id or address'"
+        />
+        <button mat-stroked-button type="submit" [disabled]="found.isLoading()">Search</button>
+      </div>
+      @if (isMovie) {
+        <p class="hint">Movies can't be searched for by title yet.</p>
+      }
+    </form>
+    @if (searchError(); as message) {
+      <p class="message warn" role="alert">The search did not work. {{ message }}</p>
+    }
+    <p class="results" role="status">{{ searchMessage() }}</p>
+    @for (option of results(); track option.id) {
+      <app-match-option
+        [option]="option"
+        [isChosen]="option.id === chosenId()"
+        [disabled]="isSaving()"
+        [(season)]="season"
+        (choose)="chosenId.set(option.id)"
+      />
+    }
+  </fieldset>
+
+  <div class="others" role="group" aria-label="Other choices">
+    @if (status() !== "not-listed") {
+      <button mat-button type="button" [disabled]="isSaving()" (click)="change({ state: 'not-listed' })">
+        <mat-icon svgIcon="search-off" />Not on {{ site }} yet
+      </button>
+    }
+    @if (status() !== "hidden") {
+      <button mat-button type="button" [disabled]="isSaving()" (click)="change({ state: 'hidden' })">
+        <mat-icon svgIcon="visibility-off" />Hide this show
+      </button>
+    }
+    @if (isChosenByUser()) {
+      <button mat-button type="button" [disabled]="isSaving()" (click)="change('automatic')">
+        <mat-icon svgIcon="refresh" />Back to automatic
+      </button>
+    }
+  </div>
+</mat-dialog-content>
+
+@if (saveError(); as message) {
+  <p class="message warn failed" role="alert">This was not saved. {{ message }}</p>
+}
+@if (willAdd()) {
+  <p class="hint adds">Every season of the series is added, except the specials.</p>
+}
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close type="button" [disabled]="isSaving()">Cancel</button>
+  <button mat-flat-button type="button" disabledInteractive [disabled]="!canSave()" (click)="save()">
+    {{ isSaving() ? "Saving…" : saveLabel() }}
+  </button>
+</mat-dialog-actions>
