@@ -176,6 +176,9 @@ export interface Similarity {
 const withoutSuffix = (title: string) =>
   title.normalize("NFKC").replace(/ ?\((?:(?:19|20)\d\d|TV|ONA|OVA)\)$/i, "");
 
+/** "X (OVA)" belongs to "X", but isn't the same: that is the show it was made after. */
+const isOva = (title: string) => /\(OVA\)$/i.test(title.normalize("NFKC").trim());
+
 /**
  * What TheTVDB's search trips over: full-width letters and digits, brackets,
  * symbols such as ♪ and ★, and other rare punctuation.
@@ -191,7 +194,10 @@ export function compareTitles(ourTitle: string, theirTitle: string): Similarity 
   const [ours, theirs] = [withoutSuffix(ourTitle), withoutSuffix(theirTitle)];
   const [a, b] = [fold(ours), fold(theirs)];
   if (a === "" || b === "") return { score: 0 };
-  if (a === b) return { score: 1 };
+  if (a === b) {
+    if (isOva(ourTitle) === isOva(theirTitle)) return { score: 1 };
+    return { score: 0, prefix: isOva(ourTitle) ? "theirs" : "ours" };
+  }
   const score = diceCoefficient(a, b);
   const [ourWords, theirWords] = [normalizeTitle(ours), normalizeTitle(theirs)];
   // Only whole words, but Japanese and Chinese titles have no spaces.

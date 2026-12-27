@@ -343,6 +343,156 @@ describe("a search", () => {
   });
 });
 
+describe("an OVA, a special or a short", () => {
+  const START = "2026-10-04";
+  /** Its season 1 is from 2025, and season 2 starts together with the show. */
+  const main = (specials: string | null = null) => {
+    const series = details(9, "A Show", ["2025-01-05"], [START]);
+    if (specials) series.episodes.push({ seasonNumber: 0, aired: specials });
+    return series;
+  };
+  const match = async (media: AnichartMedia, replies: Parameters<typeof stubMatcher>[0]) =>
+    (await stubMatcher(replies).matcher.matchAll([media]))[0];
+
+  describe.each(["OVA", "SPECIAL", "TV_SHORT", null])("(%s)", (format) => {
+    it.each(["PREQUEL", "PARENT"])("is not the season that starts with it, as %s says", async (type) => {
+      const media = show(1, "A Show: Extra", { format, ...related(type, 2, "A Show") });
+      const mapping = { 2: { tvdbId: 9, season: 1 } };
+      // Without such a special, the series of a parent from last year is not even likely.
+      expect(await match(media, { mapping, series: () => main() })).toMatchObject(
+        type === "PARENT"
+          ? { status: "unmatched", target: null }
+          : { status: "needs-review", target: { tvdbId: 9, season: null } }
+      );
+      expect(await match(media, { mapping, series: () => main(START) })).toMatchObject({
+        status: "needs-review",
+        target: { tvdbId: 9, season: 0 },
+      });
+    });
+
+    it("stays a special if the mapping says so", async () => {
+      const media = show(1, "A Show: Extra", { format, ...related("PARENT", 2, "A Show") });
+      const mapping = { 1: { tvdbId: 9, season: 0 }, 2: { tvdbId: 9, season: 1 } };
+      expect(await match(media, { mapping, series: () => main(START) })).toMatchObject({
+        status: "needs-review",
+        target: { tvdbId: 9, season: 0 },
+      });
+    });
+
+    it("is not certain as a season that is the main show's", async () => {
+      const media = show(1, "A Show", { format, ...related("PARENT", 2, "A Show") });
+      const series = () => details(9, "A Show", [START]);
+      const mapping = { 1: { tvdbId: 9, season: 1 }, 2: { tvdbId: 9, season: 1 } };
+      expect(await match(media, { mapping, series })).toMatchObject({ status: "needs-review" });
+      // Nor if the mapping has neither of them.
+      expect(await match(media, { search: () => [found(9, "A Show")], series })).toMatchObject({
+        status: "needs-review",
+        target: { season: null },
+      });
+    });
+
+    it("can have a series of its own", async () => {
+      const media = show(1, "A Show: Extra", { format, ...related("PARENT", 2, "A Show") });
+      const replies = {
+        mapping: { 2: { tvdbId: 9, season: 1 } },
+        search: () => [found(9, "A Show", "2025-01-05"), found(10, "A Show: Extra")],
+        series: (id: number) => (id === 9 ? main() : details(10, "A Show: Extra", [START])),
+      };
+      expect(await match(media, replies)).toMatchObject({
+        status: "matched",
+        target: { tvdbId: 10, season: 1 },
+      });
+    });
+  });
+
+  it.each(["ONA", "TV_SHORT"])("does not take the main show's season after a special (%s)", async (format) => {
+    const media = show(1, "A Show Mini 2", { format, ...related("PREQUEL", 2, "A Show Mini") });
+    const mapping = { 2: { tvdbId: 9, season: 0 } };
+    expect(await match(media, { mapping, series: () => main() })).toMatchObject({
+      status: "needs-review",
+      target: { tvdbId: 9, season: null },
+    });
+  });
+
+  it("is not the show that it is named after", async () => {
+    const media = show(1, "A Show (OVA)", { format: "OVA" });
+    const series = () => details(9, "A Show", [START]);
+    expect(await match(media, { search: () => [found(9, "A Show")], series })).toMatchObject({
+      status: "needs-review",
+    });
+  });
+
+  it("needs a date to be certain, if it isn't a short", async () => {
+    const media = show(1, "An OVA", { format: "OVA", startDate: { year: 2026, month: 10, day: null } });
+    const series = () => details(9, "An OVA", [START]);
+    for (const mapping of [{ 1: { tvdbId: 9, season: 1 } }, undefined]) {
+      expect(await match(media, { mapping, search: () => [found(9, "An OVA")], series })).toMatchObject({
+        status: "needs-review",
+        target: { tvdbId: 9, season: 1 },
+      });
+    }
+  });
+});
+
+describe("a movie", () => {
+  const movie = (name: string, year?: string, english?: string) => ({
+    name,
+    year,
+    aliases: english ? [{ language: "eng", name: english }] : [],
+  });
+  const match = async (tmdbMovieIds: number[], movies: Parameters<typeof stubMatcher>[0]["movies"]) => {
+    const { matcher, requests } = stubMatcher({ mapping: { 1: { tvdbId: 9, season: 0, tmdbMovieIds } }, movies });
+    const [result] = await matcher.matchAll([show(1, "A Movie", { format: "MOVIE" })]);
+    return { result, requests };
+  };
+
+  it("has the id of the mapping, if TheTVDB confirms its title and year", async () => {
+    const { result, requests } = await match([7], () => [movie("映画", "2025"), movie("映画", "2027", "A Movie")]);
+    expect(result).toMatchObject({
+      status: "matched",
+      method: "mapping",
+      target: { kind: "movie", tmdbId: 7 },
+      title: "A Movie",
+      reasons: [expect.anything(), 'TheTVDB confirms it: it has "A Movie" (2027) for this id.'],
+    });
+    expect(requests).toEqual(["movie 7"]);
+  });
+
+  it.each([
+    ["does not know it", [], "TheTVDB does not know this TMDB id."],
+    ["has another title", [movie("Another", "2026")], 'TheTVDB has another title for this id, "Another" (2026).'],
+    ["has another year", [movie("A Movie", "2010")], 'TheTVDB has this id for one from another year, "A Movie" (2010).'],
+    ["has no year", [movie("A Movie")], 'TheTVDB does not say when "A Movie" is from.'],
+  ])("is not confirmed if TheTVDB %s", async (_case, movies, reason) => {
+    expect((await match([7], () => movies)).result).toMatchObject({
+      status: "needs-review",
+      confidence: 80,
+      target: { tmdbId: 7 },
+      reasons: [expect.anything(), `It is not confirmed: ${reason}`],
+    });
+  });
+
+  it("is not confirmed if TheTVDB does not answer or if there are several", async () => {
+    expect((await match([7], down)).result).toMatchObject({ status: "needs-review", target: { tmdbId: 7 } });
+    const several = (id: number) => (id === 8 ? [movie("A Movie", "2026")] : []);
+    expect((await match([7, 8], several)).result).toMatchObject({
+      status: "needs-review",
+      candidates: [{ confidence: 80 }, { confidence: 80 }],
+    });
+  });
+
+  it("costs no request without an id, and neither does music", async () => {
+    const { result, requests } = await match([], () => []);
+    expect(result).toMatchObject({ status: "unmatched", method: "none" });
+    expect(requests).toEqual([]);
+    const other = stubMatcher({});
+    expect(await other.matcher.matchAll([show(1, "A Song", { format: "MUSIC" })])).toMatchObject([
+      { status: "unmatched", method: "none", reasons: ["Music videos are not on TheTVDB."] },
+    ]);
+    expect(other.requests).toEqual([]);
+  });
+});
+
 describe("the cache", () => {
   const seriesOf = () => details(9, "A Show", ["2026-10-04"]);
   const replies = { search: () => [found(9, "A Show")], series: seriesOf };

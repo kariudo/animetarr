@@ -4,13 +4,14 @@
 import { createHash } from "node:crypto";
 
 import { UpstreamError } from "../errors";
-import type {
-  AnichartMedia,
-  CachedMatch,
-  MatchCandidate,
-  MatchOverride,
-  ShowMatch,
-  TVDBSeriesDetails,
+import {
+  type AnichartMedia,
+  type CachedMatch,
+  Format,
+  type MatchCandidate,
+  type MatchOverride,
+  type ShowMatch,
+  type TVDBSeriesDetails,
 } from "../models";
 import { DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
 import type { IdMap, MappedIds } from "./idMap";
@@ -19,24 +20,30 @@ import {
   describeShow,
   fromDetails,
   fromSearch,
+  hasMainShow,
+  isMainShow,
+  MAX_EXTRA,
   MAX_UNCHECKED,
   MAX_UNKNOWN_SEASON,
+  PART_OF_MAIN,
   rankCandidates,
   relatedAnime,
   scoreSeries,
   type SeriesFacts,
   type ShowFacts,
+  UNCONFIRMED_EXTRA,
   UNKNOWN_SEASON,
 } from "./scoring";
+import { matchMovie } from "./movies";
 import { SharedWork } from "./sharedWork";
 import { normalizeTitle, plainTitle } from "./titles";
 import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
 
 /**
- * Identifies the rules below and in scoring.ts, titles.ts and airDates.ts.
+ * Identifies the rules below and in scoring.ts, movies.ts, titles.ts and airDates.ts.
  * Change it with them, so that matches made by the old rules are not used.
  */
-export const MATCHER_VERSION = "1";
+export const MATCHER_VERSION = "2";
 
 const CONFIDENCE = {
   override: 100,
@@ -54,6 +61,8 @@ const RELATIONS = [
   { type: "PREQUEL", points: 72, verb: "continues" },
   { type: "PARENT", points: 45, verb: "belongs to" },
 ];
+/** An OVA or special can also come before the show, as a prologue. */
+const RELATIONS_OF_EXTRAS = [...RELATIONS, { type: "SEQUEL", points: 45, verb: "leads to" }];
 
 /** How far the dates of a mapped season may be from those of the show. */
 const MAX_DAYS_OFF = 31;
@@ -146,6 +155,7 @@ export class Matcher {
     outage: Outage
   ): Promise<CachedMatch> {
     const { cache } = this.services;
+    if (show.format === Format.MUSIC) return NOT_FOR_MUSIC;
     const inputs = this.inputsOf(show);
     const known = cache.get(show.id, inputs);
     if (known) return known;
@@ -157,7 +167,10 @@ export class Matcher {
   /** A short text that changes whenever the match might. */
   private inputsOf(show: AnichartMedia): string {
     const { idMap } = this.services;
-    const related = RELATIONS.flatMap(({ type }) => relatedAnime(show, type));
+    // The others also depend on the shows that they may belong to.
+    const related = isMainShow(show)
+      ? RELATIONS.flatMap(({ type }) => relatedAnime(show, type))
+      : (show.relations?.edges ?? []).map(({ node }) => node);
     const inputs = [
       [show.title, show.synonyms, show.startDate, show.format, show.countryOfOrigin],
       idMap.get(show.id),
@@ -182,11 +195,17 @@ export class Matcher {
     show: AnichartMedia,
     outage: Outage
   ): Promise<{ match: CachedMatch; isChecked: boolean }> {
-    const lookUp = new LookUp(this.services.tvdb, outage);
-    const facts = describeShow(show);
+    const { tvdb, idMap } = this.services;
+    const ids = idMap.get(show.id);
+    if (show.format === Format.MOVIE) {
+      return matchMovie(show, ids?.tmdbMovieIds ?? [], (tmdbId) =>
+        outage.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal))
+      );
+    }
+    const lookUp = new LookUp(tvdb, outage);
+    const facts = describeShow(show, (id) => idMap.get(id));
     const notes: string[] = [];
 
-    const ids = this.services.idMap.get(show.id);
     if (ids?.tvdbId !== undefined) {
       let series: TVDBSeriesDetails | undefined;
       try {
@@ -250,16 +269,26 @@ export class Matcher {
     facts: ShowFacts,
     lookUp: LookUp
   ): Promise<MatchCandidate | undefined> {
-    for (const { type, points, verb } of RELATIONS) {
-      for (const { id, title } of relatedAnime(show, type)) {
-        const ids = this.services.idMap.get(id);
+    const { idMap } = this.services;
+    for (const { type, points, verb } of facts.isExtra ? RELATIONS_OF_EXTRAS : RELATIONS) {
+      const others = relatedAnime(show, type);
+      for (const { id, title } of others) {
+        const ids = idMap.get(id);
         if (ids?.tvdbId === undefined) continue;
         const series = await lookUp.series(ids.tvdbId);
         if (!series) continue;
         const name = title?.english ?? title?.romaji ?? title?.native;
         const reason = `It ${verb} ${name ? `"${name}"` : "a show"}, which is part of this series.`;
+        // What continues a special is a special too, not the season that starts
+        // with it, unless it also continues a season. A TV show is a season.
+        const isSpecial =
+          show.format !== Format.TV &&
+          others.every((other) => {
+            const known = idMap.get(other.id);
+            return known?.tvdbId !== ids.tvdbId || known?.season === 0;
+          });
         return scoreSeries(facts, fromDetails(series), {
-          evidence: { points, reason, isPartial: false, isSpinOff: type === "PARENT" },
+          evidence: { points, reason, isPartial: false, isSpinOff: type !== "PREQUEL" || isSpecial },
         });
       }
     }
@@ -347,6 +376,15 @@ function fromOverride(override: MatchOverride): ShowMatch {
   }
 }
 
+/** TheTVDB has no music videos, so it isn't asked. */
+const NOT_FOR_MUSIC: CachedMatch = {
+  result: null,
+  method: "none",
+  confidence: 0,
+  reasons: ["Music videos are not on TheTVDB."],
+  candidates: [],
+};
+
 const MAPPED = "The community mapping links this show to the series.";
 
 /** The mapping has ids that TheTVDB has deleted, so this has to be confirmed. */
@@ -367,7 +405,12 @@ export function fromMapping(
   details: TVDBSeriesDetails
 ): CachedMatch {
   const series = fromDetails(details);
-  const seasons = seasonsOf(details);
+  // Its seasons are those of the main show, whatever starts on the same date.
+  const isPartOfMain = hasMainShow(show, series);
+  const isSpecial = ids.season === 0 && (show.isExtra || show.mainShows.length > 0);
+  const seasons = seasonsOf(details)?.filter(
+    ({ number }) => number === 0 || number === ids.season || !(isPartOfMain || isSpecial)
+  );
   const start = show.start;
   const period = start ?? (show.year === undefined ? undefined : wholeYear(show.year));
   const byDate = start && seasons ? findSeason(seasons, start) : undefined;
@@ -403,6 +446,22 @@ export function fromMapping(
       const what = listed ? `season ${listed.number}` : "the series";
       reasons.push(`But ${what} has no episode around the start of this show.`);
     }
+  }
+
+  const limit = (value: number) => {
+    confidence = Math.min(confidence, value);
+  };
+  const isOfMain = show.mainShows.some(
+    (main) =>
+      (main.season === undefined || main.season === season) &&
+      (main.tvdbId === details.id || (main.tvdbId === undefined && isPartOfMain))
+  );
+  if (season !== 0 && isPartOfMain && (season === null || isOfMain)) {
+    limit(MAX_EXTRA);
+    reasons.push(PART_OF_MAIN);
+  } else if (season !== 0 && show.isExtra && !(start?.isExact && byDate?.season === season)) {
+    limit(MAX_EXTRA);
+    reasons.push(UNCONFIRMED_EXTRA);
   }
 
   if (season === 0) {

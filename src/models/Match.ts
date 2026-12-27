@@ -45,9 +45,10 @@ export type MatchCandidate = z.infer<typeof matchCandidateSchema>;
 
 /**
  * How a match was found: by the user, in the community mapping, through a
- * show that it belongs to, or by searching.
+ * show that it belongs to, or by searching. With `none` it was not looked for,
+ * because it can't be found: music, or a movie that the mapping doesn't have.
  */
-export const matchMethodSchema = z.enum(["override", "mapping", "relation", "search"]);
+export const matchMethodSchema = z.enum(["override", "mapping", "relation", "search", "none"]);
 
 export type MatchMethod = z.infer<typeof matchMethodSchema>;
 

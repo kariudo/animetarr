@@ -62,6 +62,12 @@ describe("compareTitles", () => {
     expect(compareTitles(a, b).score).toBe(1);
   });
 
+  it("does not take an OVA for the show that it belongs to", () => {
+    expect(compareTitles("A Show (OVA)", "A Show")).toEqual({ score: 0, prefix: "theirs" });
+    expect(compareTitles("A Show", "A Show (OVA)")).toEqual({ score: 0, prefix: "ours" });
+    expect(compareTitles("A Show (OVA)", "A Show (OVA)").score).toBe(1);
+  });
+
   it("tells a longer title from a similar one", () => {
     expect(compareTitles("Mercedes", "Mercedes and the Waning Moon").prefix).toBe("ours");
     expect(compareTitles("鬼滅の刃 柱稽古編", "鬼滅の刃").prefix).toBe("theirs");
