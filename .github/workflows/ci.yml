@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build image (not pushed)
+        run: docker build -t animetarr:ci .
+      - name: Write test settings
+        run: |
+          cat > "$RUNNER_TEMP/test.env" <<'EOF'
+          API_PORT=3000
+          PASSWORD=dummy
+          TVDB_API_KEY=dummy
+          SONARR_API_KEY=dummy
+          SONARR_API_BASE_URL=http://sonarr.invalid/api/v3
+          SONARR_QUALITY_PROFILE_ID=3
+          SONARR_BASE_PATH=/downloads/anime/
+          EOF
+          sed 's/^API_PORT=.*/API_PORT=4123/' "$RUNNER_TEMP/test.env" > "$RUNNER_TEMP/mounted.env"
+          cat > "$RUNNER_TEMP/check.sh" <<'EOF'
+          # Usage: check.sh <container> <host port>
+          status=starting
+          for _ in $(seq 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$1")
+            [ "$status" = starting ] || break
+            sleep 1
+          done
+          if [ "$status" != healthy ]; then
+            docker logs "$1"
+            exit 1
+          fi
+          curl -fsS "http://localhost:$2/version"
+          curl -fsS "http://localhost:$2/" | grep -q '<app-root'
+          EOF
+      - name: Check the container with environment variables
+        run: |
+          docker run -d --name with-env -p 3000:3000 --env-file "$RUNNER_TEMP/test.env" animetarr:ci
+          bash -e "$RUNNER_TEMP/check.sh" with-env 3000
+      - name: Check the container with a mounted .env on another port
+        run: |
+          docker run -d --name with-file -p 4123:4123 -v "$RUNNER_TEMP/mounted.env:/app/.env:ro" animetarr:ci
+          bash -e "$RUNNER_TEMP/check.sh" with-file 4123
