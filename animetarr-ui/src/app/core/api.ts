@@ -12,6 +12,12 @@ import type { Observable } from "rxjs";
 import type { Season } from "./season";
 
 /**
+ * For slow requests, in case the connection has quietly died. When adding, the
+ * server waits for Sonarr for two minutes at most (two lookups and the add).
+ */
+export const TIMEOUT_MS = 180_000;
+
+/**
  * The requests to the server. Their types are the server's own, and both are
  * always the same version, so the answers are not checked again.
  */
@@ -37,7 +43,7 @@ export class Api {
   }
 
   addSeries(request: AddSeriesRequest): Observable<unknown> {
-    return this.http.post("/series", request);
+    return this.http.post("/series", request, { timeout: TIMEOUT_MS });
   }
 
   version(): Observable<string> {

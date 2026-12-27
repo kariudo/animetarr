@@ -2,12 +2,9 @@ import { httpResource } from "@angular/common/http";
 import { computed, Injectable, signal } from "@angular/core";
 import type { SeasonResult } from "@api";
 
-import { Api } from "../core/api";
+import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
-
-/** Far longer than any season takes, for a connection that has quietly died. */
-const TIMEOUT_MS = 180_000;
 
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()

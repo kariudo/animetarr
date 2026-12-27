@@ -9,6 +9,7 @@ describe("describeError", () => {
   it("passes on what the server says", () => {
     const body = { message: "No season 3.", code: "season-not-listed", seasons: [1, 2], canWait: true };
     expect(describeError(failed(409, body))).toEqual({
+      isFromServer: true,
       status: 409,
       message: "No season 3.",
       code: "season-not-listed",
