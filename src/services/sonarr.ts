@@ -195,7 +195,7 @@ export class Sonarr {
       tvdbId,
       title,
       seasons: added,
-      searching: [...chosen, ...(settled?.chosen ?? [])].length > 0,
+      searching: [...chosen, ...(settled?.chosen ?? [])].length > 0 && !settled?.isSearchMissing,
       monitorNewItems,
       releasedLaterSeasons: released,
       offerLaterSeasons: !settled && laterSeasons && !choice.all,
