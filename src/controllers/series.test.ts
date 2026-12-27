@@ -69,12 +69,13 @@ async function start(
   };
 }
 
+const update = { name: "RefreshSeries", seriesId: 3, seriesIds: [3] };
 const seasonSearch = (seasonNumber: number) => ({ name: "SeasonSearch", seriesId: 3, seasonNumber });
 
 describe("adding a new series", () => {
-  it("monitors and searches only the chosen season, now and later", async () => {
+  it("monitors only the chosen season without later ones", async () => {
     const { add, sent } = await start({ onTvdb: [0, 1, 2, 3] });
-    expect(await add({ tvdbId: 5, season: 2 })).toEqual({
+    expect(await add({ tvdbId: 5, season: 2, laterSeasons: false })).toEqual({
       status: 200,
       body: {
         outcome: "added",
@@ -82,7 +83,10 @@ describe("adding a new series", () => {
         title: "New Show",
         seasons: [2],
         searching: true,
-        message: "Added New Show to Sonarr with season 2.",
+        monitorNewItems: "none",
+        releasedLaterSeasons: null,
+        message:
+          "Added New Show to Sonarr with season 2. Seasons that TheTVDB lists from now on are not monitored.",
       },
     });
     expect(sent("POST", "/series")).toEqual([
@@ -175,6 +179,8 @@ describe("adding a new series", () => {
     { tvdbId: 5, allSeasons: false },
     { tvdbId: 5, confirmSpecials: true },
     { tvdbId: 5, season: 2, allSeasons: true },
+    { tvdbId: 5, laterSeasons: true },
+    { tvdbId: 5, season: 2, waitForSeason: true, laterSeasons: false },
   ])("refuses %j rather than adding every season", async (body) => {
     const { add, requests } = await start({ onTvdb: [1, 2] });
     expect((await add(body)).status).toBe(400);
@@ -202,16 +208,22 @@ describe("adding to a series that is in Sonarr", () => {
       status: 200,
       body: { outcome: "unchanged", seasons: [], searching: false },
     });
-    expect(requests.map(({ method }) => method)).toEqual(["GET"]);
+    expect(requests.every(({ method }) => method === "GET")).toBe(true);
   });
 
   it("adds the other seasons one by one, without the specials", async () => {
     const { add, sent, library } = await start({ library: [customised()] });
     expect(await add({ tvdbId: 5, allSeasons: true })).toMatchObject({
-      body: { outcome: "seasons-added", seasons: [1, 3] },
+      body: {
+        outcome: "seasons-added",
+        seasons: [1, 3],
+        monitorNewItems: "none",
+        message:
+          "Sonarr now also monitors seasons 1 and 3 of Re:ZERO. Seasons that TheTVDB lists from now on are not monitored.",
+      },
     });
     expect(library[0].seasons.map((season) => season.monitored)).toEqual([false, true, true, true]);
-    expect(sent("POST", "/command")).toEqual([seasonSearch(1), seasonSearch(3)]);
+    expect(sent("POST", "/command")).toEqual([update, seasonSearch(1), seasonSearch(3)]);
   });
 
   it("does not need a quality profile", async () => {
@@ -237,24 +249,24 @@ describe("adding to a series that is in Sonarr", () => {
         body: { outcome: "seasons-added", seasons: [4], searching: true },
       });
       expect(sent("POST", "/command")).toEqual([
-        { name: "RefreshSeries", seriesId: 3, seriesIds: [3] },
+        update,
         seasonSearch(4),
       ]);
       expect(library[0]).toMatchObject({ monitorNewItems, seasons: [{}, {}, {}, {}, { monitored: true }] });
     }
   );
 
-  it("waits for a season only if Sonarr monitors new ones, which it doesn't change", async () => {
+  it("waits for a season only if Sonarr monitors new ones, which it doesn't change unasked", async () => {
     const off = await start({ library: [customised()] });
     expect(await off.add({ tvdbId: 5, season: 9 })).toMatchObject({
       status: 409,
-      body: { code: "season-not-listed", canWait: false, seasons: [0, 1, 2, 3] },
+      body: { code: "season-not-listed", canWait: true, seasons: [0, 1, 2, 3] },
     });
     expect(await off.add({ tvdbId: 5, season: 9, waitForSeason: true })).toMatchObject({
       status: 409,
       body: {
         message:
-          "Sonarr doesn't have season 9 of Re:ZERO yet, and is set not to monitor new seasons of it. You can change that in Sonarr.",
+          "Sonarr doesn't have season 9 of Re:ZERO yet, and is set not to monitor new seasons of it. To wait for it, also add later seasons.",
       },
     });
     expect(off.sent("PUT", "/series/3")).toEqual([]);
@@ -277,7 +289,7 @@ describe("adding to a series that is in Sonarr", () => {
   ])("changes nothing if the series is %s", async (_case, changes, status, code) => {
     const { add, requests } = await start({ library: [customised(changes)] });
     expect(await add({ tvdbId: 5, season: 3 })).toMatchObject({ status, body: { code } });
-    expect(requests).toHaveLength(1);
+    expect(requests.every(({ method }) => method === "GET")).toBe(true);
   });
 
   it("writes nothing if a season can't be read, since that would drop it", async () => {
@@ -306,7 +318,7 @@ describe("adding to a series that is in Sonarr", () => {
       "does not answer",
       "stall",
       504,
-      "Sonarr did not answer within 0.3 seconds. The season may still be monitored now, so check Sonarr before trying again.",
+      "Sonarr did not answer within 0.3 seconds. The season may still be monitored now, but was not searched for. Check Sonarr before trying again.",
     ],
   ])("does not search if Sonarr %s", async (_case, reply, status, message) => {
     const { add, sent } = await start({
@@ -321,12 +333,270 @@ describe("adding to a series that is in Sonarr", () => {
   it("says so if only the search fails", async () => {
     const { add } = await start({
       library: [customised()],
-      override: ({ url }) => (url === "/command" ? { status: 500, json: {} } : undefined),
+      override: ({ method, url }) => (method === "POST" && url === "/command" ? { status: 500, json: {} } : undefined),
     });
     expect(await add({ tvdbId: 5, season: 3 })).toMatchObject({
       status: 200,
       body: { outcome: "seasons-added", seasons: [3], searching: false },
     });
+  });
+});
+
+describe("later seasons", () => {
+  const past = "2020-01-01T00:00:00Z";
+  const future = "2999-01-01T00:00:00Z";
+  /** Seasons 1 to 3 have aired, 4 has a date and 5 doesn't have one yet. */
+  const episodes = [
+    ...[0, 1, 2, 3].map((seasonNumber) => ({ seasonNumber, airDateUtc: past })),
+    { seasonNumber: 4, airDateUtc: future },
+    { seasonNumber: 5 },
+  ];
+  const monitored = (series: FakeSeries) =>
+    series.seasons.filter((season) => season.monitored).map((season) => season.seasonNumber);
+
+  it("follows a new series, but only offers seasons that have aired", async () => {
+    const { add, library, sent } = await start({ onTvdb: [0, 1, 2, 3, 4, 5], episodes });
+    expect(await add({ tvdbId: 5, season: 2 })).toMatchObject({
+      status: 200,
+      body: {
+        outcome: "added",
+        seasons: [2, 4, 5],
+        searching: true,
+        monitorNewItems: "all",
+        releasedLaterSeasons: [3],
+        message:
+          "Added New Show to Sonarr with season 2. It also monitors seasons 4 and 5, which have not aired yet. " +
+          "Sonarr monitors every season that TheTVDB lists from now on. Not added, since already released: season 3.",
+      },
+    });
+    expect(monitored(library[0])).toEqual([2, 4, 5]);
+    expect(sent("POST", "/command")).toEqual([]);
+  });
+
+  it("does not follow a series of which only the specials are added", async () => {
+    const { add, library } = await start({ onTvdb: [0, 1, 4], episodes });
+    expect(await add({ tvdbId: 5, season: 0, confirmSpecials: true })).toMatchObject({
+      body: { seasons: [0], monitorNewItems: "none", releasedLaterSeasons: null },
+    });
+    expect(monitored(library[0])).toEqual([0]);
+  });
+
+  it("restores a chosen season that Sonarr unmonitored while adding", async () => {
+    let isFirst = true;
+    const fake = await start({
+      onTvdb: [1, 2],
+      override: ({ method, url }) => {
+        if (method === "GET" && url.startsWith("/command") && isFirst) {
+          isFirst = false;
+          fake.library[0].seasons[0].monitored = false;
+        }
+        return undefined;
+      },
+    });
+    expect(await fake.add({ tvdbId: 5, season: 1 })).toMatchObject({
+      body: { outcome: "added", seasons: [1], searching: true },
+    });
+    expect(monitored(fake.library[0])).toEqual([1]);
+  });
+
+  it("reports a series as added even if it can't be looked at afterwards", async () => {
+    const { add } = await start({
+      onTvdb: [1, 2],
+      override: ({ url }) => (url === "/command" ? { status: 500, json: {} } : undefined),
+    });
+    const { status, body } = await add({ tvdbId: 5, season: 1 });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ outcome: "added", monitorNewItems: "all", releasedLaterSeasons: null });
+    expect(JSON.stringify(body)).toContain("could not be checked");
+  });
+
+  it("changes nothing else in a series that is there already", async () => {
+    const before = customised({ seasons: [0, 1, 2, 3, 4].map((seasonNumber) => ({ seasonNumber, monitored: seasonNumber === 2 })) });
+    const { add, sent } = await start({ library: [structuredClone(before)], episodes });
+    expect(await add({ tvdbId: 5, season: 1, laterSeasons: true })).toMatchObject({
+      body: { outcome: "seasons-added", seasons: [1, 4], monitorNewItems: "all", releasedLaterSeasons: [3] },
+    });
+    for (const number of [1, 4]) before.seasons[number].monitored = true;
+    expect(sent("PUT", "/series/3")).toEqual([{ ...before, monitorNewItems: "all" }]);
+    expect(sent("POST", "/command")).toEqual([update, seasonSearch(1)]);
+  });
+
+  it.each([false, undefined])("keeps the setting with laterSeasons %s", async (laterSeasons) => {
+    for (const monitorNewItems of ["all", "none"]) {
+      const { add, library, sent } = await start({ library: [customised({ monitorNewItems })], episodes });
+      expect(await add({ tvdbId: 5, season: 1, laterSeasons })).toMatchObject({
+        body: { seasons: [1], monitorNewItems, releasedLaterSeasons: null },
+      });
+      expect(library[0].monitorNewItems).toBe(monitorNewItems);
+      expect(sent("POST", "/command")).toEqual([seasonSearch(1)]);
+    }
+  });
+
+  it("can start to follow a series whose season is monitored already", async () => {
+    const { add, library } = await start({ library: [customised()], episodes });
+    const request = { tvdbId: 5, season: 2, laterSeasons: true };
+    expect(await add(request)).toMatchObject({
+      body: { outcome: "later-seasons-added", seasons: [], searching: false, releasedLaterSeasons: [3] },
+    });
+    expect(library[0].monitorNewItems).toBe("all");
+    expect(await add(request)).toMatchObject({ body: { outcome: "unchanged" } });
+  });
+
+  it("updates the series before it is told to monitor new seasons", async () => {
+    // Otherwise Sonarr would take season 3, which it had missed, for a new one.
+    const { add, library } = await start({
+      library: [customised({ seasons: [{ seasonNumber: 1, monitored: false }] })],
+      onTvdb: [1, 2, 3],
+      episodes,
+    });
+    expect(await add({ tvdbId: 5, season: 1, laterSeasons: true })).toMatchObject({
+      body: { seasons: [1], releasedLaterSeasons: [2, 3] },
+    });
+    expect(monitored(library[0])).toEqual([1]);
+  });
+
+  it("reports seasons that Sonarr finds and monitors by its own setting", async () => {
+    const { add } = await start({
+      library: [customised({ monitorNewItems: "all", seasons: [{ seasonNumber: 1, monitored: true }] })],
+      onTvdb: [1, 3, 4],
+      episodes,
+    });
+    const { body } = await add({ tvdbId: 5, season: 1, laterSeasons: true });
+    expect(body).toMatchObject({ seasons: [3, 4], searching: false, releasedLaterSeasons: [] });
+    expect(JSON.stringify(body)).toContain("just learned of season 3 and monitors it too");
+  });
+
+  it("waits for a sequel by following the series", async () => {
+    const { add, library } = await start({ library: [customised()], episodes });
+    expect(
+      await add({ tvdbId: 5, season: 9, waitForSeason: true, laterSeasons: true })
+    ).toMatchObject({ status: 200, body: { outcome: "waiting", seasons: [], monitorNewItems: "all" } });
+    expect(library[0]).toMatchObject({ monitorNewItems: "all" });
+    expect(monitored(library[0])).toEqual([2]);
+  });
+});
+
+describe("Sonarr's updates from TheTVDB", () => {
+  const running = (id: number, body: unknown, status = "started") => ({
+    id,
+    name: "RefreshSeries",
+    status,
+    body,
+  });
+
+  it.each([
+    ["this series", { seriesIds: [3] }],
+    ["the whole library", { seriesIds: [] }],
+    ["this series, in Sonarr 3", { seriesId: 3 }],
+    ["the whole library, in Sonarr 3", {}],
+  ])("are waited for if they are of %s", async (_case, body) => {
+    let polls = 0;
+    const { add, sent } = await start({
+      library: [customised()],
+      override: ({ method, url }) => {
+        if (method === "PUT") expect(polls).toBeGreaterThanOrEqual(4);
+        if (method !== "GET" || url !== "/command") return undefined;
+        return { json: [running(1, body, ++polls < 4 ? "started" : "completed"), running(2, { seriesIds: [8] })] };
+      },
+    });
+    expect((await add({ tvdbId: 5, season: 3 })).status).toBe(200);
+    expect(sent("PUT", "/series/3")).toHaveLength(1);
+  });
+
+  it("make Animetarr give up after 30 more looks, without changing anything", async () => {
+    const { add, sent, requests } = await start({
+      library: [customised()],
+      override: ({ url }) => (url === "/command" ? { json: [running(1, {})] } : undefined),
+    });
+    expect(await add({ tvdbId: 5, season: 3 })).toEqual({
+      status: 503,
+      body: { code: "series-busy", message: "Sonarr is still updating Re:ZERO. Try again in a moment." },
+    });
+    expect(requests.filter(({ url }) => url === "/command")).toHaveLength(31);
+    expect(sent("PUT", "/series/3")).toEqual([]);
+  });
+
+  it("make Animetarr give up on the one that it started as well", async () => {
+    const { add, sent, requests } = await start({ library: [customised()], refresh: "started" });
+    expect(await add({ tvdbId: 5, season: 9 })).toMatchObject({
+      status: 503,
+      body: { code: "series-busy" },
+    });
+    expect(requests.filter(({ url }) => url === "/command/7")).toHaveLength(30);
+    expect(sent("PUT", "/series/3")).toEqual([]);
+  });
+
+  it("are noticed if they undo a change, which is then made again", async () => {
+    const updates: unknown[] = [];
+    const fake = await start({
+      library: [customised()],
+      override: ({ method, url }) => {
+        if (method === "GET" && url === "/command") {
+          // It began before the change and ended after it.
+          if (fake.library[0].seasons[3].monitored && updates.length === 0) {
+            fake.library[0] = customised();
+            updates.push(running(1, { seriesIds: [3] }, "completed"));
+          }
+          return { json: updates };
+        }
+        return undefined;
+      },
+    });
+    expect(await fake.add({ tvdbId: 5, season: 3 })).toMatchObject({ body: { seasons: [3], searching: true } });
+    expect(fake.sent("PUT", "/series/3")).toHaveLength(2);
+    expect(fake.library[0].seasons[3].monitored).toBe(true);
+  });
+
+  it("don't make a confirmed change fail if they can't be read afterwards", async () => {
+    const fake = await start({
+      library: [customised()],
+      override: ({ method, url }) =>
+        method === "GET" && url === "/command" && fake.sent("PUT", "/series/3").length > 0
+          ? { status: 500, json: {} }
+          : undefined,
+    });
+    expect(await fake.add({ tvdbId: 5, season: 3 })).toMatchObject({
+      status: 200,
+      body: { seasons: [3], searching: true },
+    });
+  });
+
+  it.each(["failed", "aborted", "cancelled", "orphaned"])(
+    "are reported if they end as %s",
+    async (refresh) => {
+      const { add, sent } = await start({ library: [customised()], refresh });
+      for (const request of [
+        { season: 9 },
+        { season: 9, waitForSeason: true, laterSeasons: true },
+        { season: 1, laterSeasons: true },
+        { allSeasons: true },
+      ]) {
+        const { status, body } = await add({ tvdbId: 5, ...request });
+        expect(status).toBe(502);
+        expect(body).toMatchObject({ code: "update-failed" });
+      }
+      expect(sent("PUT", "/series/3")).toEqual([]);
+    }
+  );
+});
+
+describe("searching again", () => {
+  it("searches a season that is monitored already", async () => {
+    const { add, sent } = await start({ library: [customised()] });
+    expect(await add({ tvdbId: 5, season: 2, searchAgain: true })).toMatchObject({
+      body: { outcome: "unchanged", seasons: [], searching: true },
+    });
+    expect(sent("POST", "/command")).toEqual([seasonSearch(2)]);
+    expect(sent("PUT", "/series/3")).toEqual([]);
+  });
+
+  it("sends a change only once, even if Sonarr answers 503", async () => {
+    const { add, sent } = await start({
+      library: [customised()],
+      override: ({ method }) => (method === "PUT" ? { status: 503, json: {} } : undefined),
+    });
+    expect((await add({ tvdbId: 5, season: 3 })).status).toBe(502);
+    expect(sent("PUT", "/series/3")).toHaveLength(1);
   });
 });
 
@@ -344,6 +614,7 @@ describe("GET /library", () => {
         {
           tvdbId: 5,
           monitored: true,
+          monitorNewItems: "none",
           seasons: [
             { season: 0, monitored: false, ...none },
             { season: 1, monitored: false, episodeCount: 25, fileCount: 3 },
@@ -351,7 +622,7 @@ describe("GET /library", () => {
             { season: 3, monitored: false, ...none },
           ],
         },
-        { tvdbId: 6, monitored: false, seasons: null },
+        { tvdbId: 6, monitored: false, monitorNewItems: "all", seasons: null },
       ],
     });
   });

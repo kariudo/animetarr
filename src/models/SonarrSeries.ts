@@ -30,13 +30,18 @@ export const sonarrEditableSeriesSchema = z.looseObject({
   title: z.string(),
   monitored: z.boolean(),
   seasons: z.array(sonarrSeasonSchema),
-  /** Whether seasons that appear later are monitored. Not in Sonarr 3, which does that. */
+  /** See `readMonitorNewItems`. */
   monitorNewItems: z.string().nullish(),
   /** Only there until Sonarr has finished adding the series. */
   addOptions: z.unknown().optional(),
 });
 
 export type SonarrEditableSeries = z.infer<typeof sonarrEditableSeriesSchema>;
+
+/** Sonarr 3 doesn't have the setting, and always monitors new seasons. */
+export function readMonitorNewItems(value: string | null | undefined): MonitorNewItems {
+  return value === "none" ? "none" : "all";
+}
 
 const seasonInLibrarySchema = sonarrSeasonSchema
   .extend({
@@ -57,12 +62,15 @@ export const librarySeriesSchema = z
   .object({
     tvdbId: z.number(),
     monitored: z.boolean().nullish().catch(null),
+    monitorNewItems: z.string().nullish().catch(null),
     seasons: z.array(seasonInLibrarySchema).nullish().catch(null),
   })
-  .transform(({ tvdbId, monitored, seasons }) => ({
+  .transform(({ tvdbId, monitored, monitorNewItems, seasons }) => ({
     tvdbId,
     /** Null if it is unknown. If false, Sonarr downloads nothing for the series. */
     monitored: monitored ?? null,
+    /** Whether Sonarr monitors seasons that it learns of later. */
+    monitorNewItems: readMonitorNewItems(monitorNewItems),
     /** The seasons that Sonarr knows, monitored or not. Null if they can't be read. */
     seasons: seasons ?? null,
   }));
@@ -70,40 +78,82 @@ export const librarySeriesSchema = z
 export type LibrarySeries = z.infer<typeof librarySeriesSchema>;
 
 /** Which seasons to add. */
-export type SeasonChoice =
+export type SeasonChoice = {
+  /**
+   * Whether to monitor the seasons after it as well: those that have not aired
+   * yet, and any that Sonarr learns of later. If this is left out, a new series
+   * does so, unless only its specials are added. A series that is in Sonarr
+   * already keeps its setting.
+   */
+  laterSeasons?: boolean;
+  /** Search even if the season is monitored already. */
+  searchAgain?: boolean;
+} & (
   | { all: true }
   | {
       all: false;
       season: number;
       /** If Sonarr doesn't have the season yet, monitor it once it appears. */
       waitForSeason: boolean;
-    };
+    }
+);
+
+/** Whether Sonarr monitors seasons that it learns of later. */
+export type MonitorNewItems = "all" | "none";
 
 /** What adding seasons has changed in Sonarr. */
 export interface SeasonsAdded {
   /**
    * - `added`: the series is new in Sonarr.
    * - `seasons-added`: it was there already, and has more monitored seasons now.
+   * - `later-seasons-added`: the season was monitored already, and now the
+   *   later ones are too.
    * - `unchanged`: it was there already, with everything that was asked for.
    * - `waiting`: Sonarr doesn't have the season yet, and monitors it once it does.
    */
-  outcome: "added" | "seasons-added" | "unchanged" | "waiting";
+  outcome: "added" | "seasons-added" | "later-seasons-added" | "unchanged" | "waiting";
   tvdbId: number;
   title: string;
-  /** The seasons that are monitored now and were not before. */
+  /**
+   * The seasons that are monitored now and were not before, including later
+   * ones that have not aired yet.
+   */
   seasons: number[];
-  /** Whether Sonarr was asked to search for them. */
+  /** Whether Sonarr was asked to search for the chosen seasons. */
   searching: boolean;
+  /** For seasons that appear from now on, all of them. */
+  monitorNewItems: MonitorNewItems;
+  /**
+   * Seasons after the chosen one that have aired and are not monitored. They
+   * are never added without asking, since that could download a lot. Null if
+   * later seasons were not asked for, or could not be looked at.
+   */
+  releasedLaterSeasons: number[] | null;
   /** What happened, for the user. */
   message: string;
 }
 
+export const sonarrEpisodeSchema = z.object({
+  seasonNumber: z.int().min(0),
+  airDateUtc: z.string().nullish().transform((date) => date ?? null),
+  hasFile: z.boolean().nullish().transform((hasFile) => hasFile ?? false),
+});
+
+export type SonarrEpisode = z.infer<typeof sonarrEpisodeSchema>;
+
 /** Work that Sonarr does in the background. */
 export const sonarrCommandSchema = z.object({
   id: z.number(),
+  name: z.string().nullish(),
   /** Such as "queued", "started", "completed" or "failed". */
   status: z.string(),
+  /** What it works on. Sonarr 3 has only one id. Without any, it is every series. */
+  body: z
+    .object({ seriesIds: z.array(z.number()).nullish(), seriesId: z.number().nullish() })
+    .nullish(),
 });
+
+export type SonarrCommand = z.infer<typeof sonarrCommandSchema>;
 
 /** The parts of Sonarr's replies that the status needs. */
 export const sonarrSystemSchema = z.object({

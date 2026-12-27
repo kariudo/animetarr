@@ -19,6 +19,8 @@ const newSeries = z.strictObject({
   allSeasons: z.boolean().optional(),
   confirmSpecials: z.boolean().optional(),
   waitForSeason: z.boolean().optional(),
+  laterSeasons: z.boolean().optional(),
+  searchAgain: z.boolean().optional(),
 });
 
 type NewSeries = z.infer<typeof newSeries>;
@@ -47,7 +49,7 @@ export function series(sonarr: Sonarr): Router {
       newSeries,
       req.body,
       "tvdbId must be a positive whole number. The season is optional and must be a whole number, " +
-        "or set allSeasons to true. Other fields are only confirmSpecials and waitForSeason, which are true or false."
+        "or set allSeasons to true. Other fields are only confirmSpecials, waitForSeason, laterSeasons and searchAgain, which are true or false."
     );
     const choice = readChoice(input);
     // The UI from before 3.0 makes no choice, and expects Sonarr's series.
@@ -62,10 +64,11 @@ export function series(sonarr: Sonarr): Router {
 }
 
 function readChoice(input: NewSeries): SeasonChoice | undefined {
-  const { season, allSeasons, confirmSpecials, waitForSeason } = input;
+  const { season, allSeasons, confirmSpecials, waitForSeason, laterSeasons, searchAgain } = input;
+  const options = { laterSeasons, searchAgain };
   if (season === undefined) {
-    if (allSeasons) return { all: true };
-    if ([allSeasons, confirmSpecials, waitForSeason].some((value) => value !== undefined)) {
+    if (allSeasons) return { all: true, ...options };
+    if (Object.keys(input).length > 1) {
       throw new HttpError(400, "Choose a season, or set allSeasons to true.");
     }
     return undefined;
@@ -79,5 +82,11 @@ function readChoice(input: NewSeries): SeasonChoice | undefined {
       { code: "confirm-specials" }
     );
   }
-  return { all: false, season, waitForSeason: waitForSeason ?? false };
+  if (waitForSeason && laterSeasons === false) {
+    throw new HttpError(
+      400,
+      "Sonarr can only wait for a season by monitoring every new one, so laterSeasons can't be false."
+    );
+  }
+  return { all: false, season, waitForSeason: waitForSeason ?? false, ...options };
 }
