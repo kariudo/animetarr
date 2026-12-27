@@ -109,19 +109,31 @@ You sign in with the `PASSWORD` setting. The browser then gets a cookie with a r
 - after 12 hours without use, or a week at most; with "Stay signed in", after 30 days without use, or a year at most,
 - when you change `PASSWORD`, which signs out every device.
 
-After 10 wrong passwords in 15 minutes, a visitor has to wait. After 100 from all visitors together, everyone who isn't signed in yet has to. A restart clears the counts.
+After 10 wrong passwords in 15 minutes, a visitor has to wait. After 100 from all visitors together, everyone who isn't signed in yet has to. A restart clears the counts. An IPv6 network (a /56) counts as one visitor.
 
 #### Behind a reverse proxy
 
-Use HTTPS if Animetarr can be reached from outside your network. A proxy such as Caddy can do that and pass plain HTTP on to Animetarr. No setting is needed for it: the cookie is `Secure` whenever the browser uses HTTPS, and plain HTTP at the server's own address keeps working too.
+Use HTTPS if Animetarr can be reached from outside your network. A proxy such as Caddy can do that and pass plain HTTP on to Animetarr. The cookie is `Secure` whenever the browser uses HTTPS, and plain HTTP at the server's own address keeps working too.
 
-All visitors then seem to come from the proxy, so they share the 10 attempts. To count them separately, name the proxy in `TRUSTED_PROXIES`. It is a list of host names, IP addresses or networks such as `172.18.0.5/32`, separated by commas. In a compose file with a service called `caddy`, it is:
+But do name the proxy in `TRUSTED_PROXIES`. Without it, all visitors seem to come from the proxy and share the 10 attempts, so **anyone who can reach Animetarr through the proxy can keep you from signing in**, by entering wrong passwords. With it, every visitor is counted separately, and that takes many addresses instead of one. Browsers that are signed in already are never affected.
+
+`TRUSTED_PROXIES` is a list of host names, IP addresses or networks such as `172.18.0.5/32`, separated by commas. In a compose file with a service called `caddy`, it is:
 
 ```yaml
             - TRUSTED_PROXIES=caddy
 ```
 
 Animetarr then believes that proxy, and only it, when it says who a visitor is in the header `X-Forwarded-For`. So name only the proxy itself. If you also publish Animetarr's port, don't list the whole Docker network, because other connections can seem to come from the network's gateway. Anyone who is trusted can get around the limit by making up addresses.
+
+#### In a dashboard
+
+Other sites can't show Animetarr in a frame, because they could trick you into clicking on something. To embed it in a dashboard, name the address of the dashboard in `FRAME_ANCESTORS`, or several separated by commas:
+
+```yaml
+            - FRAME_ANCESTORS=https://dashboard.example.com
+```
+
+Another port or subdomain counts as another address. Signing in only works in the frame if both are on the same site and both use HTTPS or both HTTP: `https://animetarr.example.com` in `https://dashboard.example.com`, or two ports of the same server. On another domain the browser doesn't send Animetarr's cookie, so there the frame only shows the sign-in page.
 
 #### Scripts
 
@@ -136,6 +148,8 @@ This works as it did before 3.0, except that wrong passwords are limited in the 
 ### Upgrading from 2.x
 
 - You have to sign in again. The new UI deletes the password that the old one stored in your browser.
+- Dashboards at another address can no longer show Animetarr in a frame, unless you [allow it](#in-a-dashboard) with `FRAME_ANCESTORS`.
+- If you use a reverse proxy, set [`TRUSTED_PROXIES`](#behind-a-reverse-proxy).
 - The button that marked a show as mismatched is gone. The shows you marked stay in your browser until correcting a match in the UI is possible.
 
 ### Upgrading from 2.1.1 or earlier
