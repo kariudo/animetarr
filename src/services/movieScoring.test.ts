@@ -39,6 +39,31 @@ describe("scoreMovie", () => {
     expect(score(title, movie)).toBeLessThanOrEqual(80);
   });
 
+  it.each([
+    ["on disc on that day", { year: 2008, inCinemas: null, physicalRelease: "2023-09-29T00:00:00Z" }, false],
+    ["online on that day", { year: 2008, inCinemas: "2008-01-01T00:00:00Z", digitalRelease: "2023-09-29T00:00:00Z" }, false],
+    ["on disc in its own year", { inCinemas: null, physicalRelease: "2023-09-29T00:00:00Z" }, true],
+    // Shown again in cinemas, which TMDB has under the first year.
+    ["in cinemas on that day", { year: 1990 }, true],
+  ])("looks at the year if it came out %s", (_case, movie, isCertain) => {
+    expect(score("A Long Journey", movie) >= 85).toBe(isCertain);
+  });
+
+  it("does not take a pilot for a movie without a length", () => {
+    const unknown = show("A Long Journey", { duration: null });
+    expect(score("A Long Journey", { runtime: 23 }, unknown)).toBeLessThanOrEqual(80);
+    expect(score("A Long Journey", { runtime: 100 }, unknown)).toBeGreaterThanOrEqual(85);
+    expect(score("A Long Journey", { runtime: 0 }, unknown)).toBeGreaterThanOrEqual(85);
+    expect(score("A Long Journey", { runtime: 23 }, show("A Long Journey", { duration: 23 }))).toBeGreaterThanOrEqual(85);
+  });
+
+  it("is not certain of a synonym that needs words left out", () => {
+    const media = show("The Combined Edition", { synonyms: ["Traveler", "The Wanderer"] });
+    expect(score("Traveler: The Movie", {}, media)).toBeLessThanOrEqual(80);
+    expect(score("The Wanderer", {}, media)).toBeGreaterThanOrEqual(85);
+    expect(score("A Long Journey: The Movie")).toBeGreaterThanOrEqual(85);
+  });
+
   it("counts the same title twice as one language", () => {
     const [english, romaji] = ["Echo", "Echo"];
     const media = show("x", { title: { english, romaji, native: "エコー" }, duration: null });

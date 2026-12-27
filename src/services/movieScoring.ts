@@ -35,6 +35,8 @@ const POINTS = {
 
 /** Titles that have fewer pairs of letters in common are different titles. */
 const MIN_SIMILARITY = 0.6;
+/** Shorter than this is no feature film, but an OVA, a pilot or a short. */
+const SHORT_MINUTES = 40;
 /** Movies come to other countries later, and a festival can be earlier. */
 const NEAR_DAYS = 120;
 
@@ -74,6 +76,8 @@ interface TitleEvidence {
   points: number;
   reason: string;
   isSame: boolean;
+  /** Only the same as a synonym, and only without words such as "the Movie". */
+  isLoose?: boolean;
 }
 
 function scoreTitles(show: AnichartMedia, names: string[]): TitleEvidence & { languages: number } {
@@ -106,7 +110,8 @@ function compareTitle(ours: string, theirs: string, isMain: boolean): TitleEvide
     return { points, reason: `Same title: "${theirs}".`, isSame: true };
   }
   if (compareTitles(withoutMovieWords(ours), withoutMovieWords(theirs)).score === 1) {
-    return { points: POINTS.plainTitle, reason: `Nearly the same title: "${theirs}".`, isSame: true };
+    const reason = `Nearly the same title: "${theirs}".`;
+    return { points: POINTS.plainTitle, reason, isSame: true, isLoose: !isMain };
   }
   const close = score >= MIN_SIMILARITY ? Math.round(POINTS.title * (score * 2 - 1)) : 0;
   // Only a digit apart, but that makes it a sequel.
@@ -132,10 +137,12 @@ export function scoreMovie(show: AnichartMedia, movie: RadarrMovie): MatchCandid
     reasons.push(reason);
   };
 
+  if (title.isLoose) limit(MAX_DOUBTFUL, "That is only one of its other names, and without words such as \"the Movie\".");
+
   const start = startOf(show);
-  const dates = [movie.inCinemas, movie.digitalRelease, movie.physicalRelease].flatMap(
-    (date) => parseDay(date) ?? []
-  );
+  const premiere = parseDay(movie.inCinemas);
+  const releases = [movie.digitalRelease, movie.physicalRelease].map((date) => parseDay(date));
+  const dates = [premiere, ...releases].filter((date) => date !== undefined);
   const year = movie.year || undefined;
   const ownYear = show.startDate?.year ?? undefined;
   const same = start && dates.find((date) => isStart(start, date));
@@ -146,6 +153,10 @@ export function scoreMovie(show: AnichartMedia, movie: RadarrMovie): MatchCandid
     isSameYear = true;
     points += isSameDay ? POINTS.sameDate : POINTS.nearDate;
     reasons.push(`It came out on ${new Date(same).toISOString().slice(0, 10)}, like this movie.`);
+    // An old movie can come out on disc on the day of a new one.
+    if (same !== premiere && year !== ownYear) {
+      limit(MAX_DOUBTFUL, `That was on disc or online, and TMDB has it as from ${year ?? "an unknown year"}.`);
+    }
   } else if (start && dates.some((date) => daysApart(start, date) <= NEAR_DAYS)) {
     isSameYear = year === ownYear;
     points += POINTS.nearDate;
@@ -174,6 +185,11 @@ export function scoreMovie(show: AnichartMedia, movie: RadarrMovie): MatchCandid
       points += POINTS.otherLength;
       limit(MAX_DOUBTFUL, `It takes ${movie.runtime} minutes, and this movie ${ourMinutes}.`);
     }
+  }
+
+  // Without a length to compare, it can be the pilot or the OVA of the movie.
+  if (!show.duration && movie.runtime && movie.runtime < SHORT_MINUTES) {
+    limit(MAX_DOUBTFUL, `It only takes ${movie.runtime} minutes, and AniList has no length for this movie.`);
   }
 
   const languages = LANGUAGES[show.countryOfOrigin ?? ""];
