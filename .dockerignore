@@ -1,13 +1,15 @@
+**/node_modules
+**/.git
 /dist
-/node_modules
+/build
 /animetarr-ui/dist
-/animetarr-ui/node_modules
-/.assets
+/animetarr-ui/.angular
+/.assests
 /.vscode
 /.github
-/build
 
-.env*
-.flaskenv*
-!.env.project
-!.env.vault
+# Never copy real settings into the image. The example only lists their names
+# and is needed at startup.
+**/.env*
+**/.flaskenv*
+!/.env.example
