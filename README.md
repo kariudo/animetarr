@@ -189,7 +189,32 @@ A match below 85 is shown as uncertain, with the name of the series it might be.
 
 `MATCH_THRESHOLD` changes the 85, to a whole number from 1 to 100. In tests with several past seasons, everything that the search found at 85 or more was the right series, and the wrong ones scored 79 or less. So a lower value means fewer questions, but also wrong matches.
 
+Matches that can't be fully trusted are held at 80 or less, so that they are uncertain at the default of 85: those that could not be checked against TheTVDB, specials, and sequels whose season is not known. A `MATCH_THRESHOLD` of 80 or lower therefore counts them as certain too, and they are added without asking. Keep it above 80 unless you want that.
+
 Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
+
+### Correcting a match
+
+A match that is wrong can be corrected, and the correction is kept in the database (so keep the `/data` volume), takes precedence over everything above, and applies to the next load of a season. The API is for signed-in users: send the password as the UI does, base64-encoded in an `Authorization: Basic` header.
+
+- `GET /matches/<anilist id>/candidates?q=<search>` returns the current match with its reasons, the other series that were found, and, if `q` is given, what a search on TheTVDB finds. `q` is a title, an id of TheTVDB, or the address of a series (and season) on thetvdb.com, such as `https://thetvdb.com/series/frieren/seasons/official/2`. Each series has its title, year, poster, status, a link, its seasons and whether it is in your library. At most 8 results are returned and `q` can have 200 characters. A search for a movie says that it is not available yet: movies need Radarr, which is not supported yet.
+- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it, so that one card can be updated. The body is one of:
+  - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
+  - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. The id is stored as it is, since TMDB is not asked yet.
+  - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
+  - `{"state": "unhide"}` shows a hidden show again.
+- `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
+
+Hiding a show keeps the match that you chose for it, as `restores` in the answer, and `unhide` brings it back. Marking it as not listed, or choosing another match, forgets it.
+
+```sh
+AUTH="Authorization: Basic $(printf %s 'YOUR_PASSWORD' | base64)"
+curl -H "$AUTH" 'http://localhost:3000/matches/154587/candidates?q=frieren'
+curl -H "$AUTH" -X PUT -H 'Content-Type: application/json' \
+  -d '{"state":"matched","kind":"series","tvdbId":424536,"season":1}' \
+  http://localhost:3000/matches/154587
+curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
+```
 
 ### About mismatches
 
