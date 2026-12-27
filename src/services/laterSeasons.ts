@@ -6,13 +6,17 @@ import type { SonarrEpisode, SonarrSeason } from "../models";
  *
  * A season without dates counts as not aired only if it comes after everything
  * that has. That is how TheTVDB lists a season that was just announced, also of
- * a series that it calls ended. Otherwise it counts as released, so that old
- * episodes are not taken for new ones.
+ * a series that it calls ended: with one episode as a placeholder. Several
+ * episodes without dates in such a series are old ones that nobody dated.
+ * Otherwise it counts as released, so that old episodes are not taken for new
+ * ones.
  */
 export function sortLaterSeasons(
   season: number,
   seasons: SonarrSeason[],
   episodes: SonarrEpisode[],
+  /** Whether the series has ended, or is gone from TheTVDB. */
+  isOver: boolean,
   now = Date.now()
 ): { upcoming: number[]; released: number[] } {
   const hasAired = ({ airDateUtc, hasFile }: SonarrEpisode) =>
@@ -23,6 +27,7 @@ export function sortLaterSeasons(
     const own = episodes.filter((episode) => episode.seasonNumber === number);
     if (own.some(hasAired)) return false;
     if (own.some(({ airDateUtc }) => airDateUtc !== null)) return true;
+    if (isOver && own.length > 1) return false;
     // Without any episodes, Sonarr doesn't know the series yet.
     return episodes.length > 0 && number > lastAired;
   };

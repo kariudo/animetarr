@@ -32,6 +32,8 @@ export const sonarrEditableSeriesSchema = z.looseObject({
   seasons: z.array(sonarrSeasonSchema),
   /** See `readMonitorNewItems`. */
   monitorNewItems: z.string().nullish(),
+  /** Such as "continuing" or "ended". "deleted" if it is gone from TheTVDB. */
+  status: z.string().nullish(),
   /** Only there until Sonarr has finished adding the series. */
   addOptions: z.unknown().optional(),
 });
@@ -83,7 +85,7 @@ export type SeasonChoice = {
    * Whether to monitor the seasons after it as well: those that have not aired
    * yet, and any that Sonarr learns of later. If this is left out, a new series
    * does so, unless only its specials are added. A series that is in Sonarr
-   * already keeps its setting.
+   * already keeps its setting, and its later seasons are only reported.
    */
   laterSeasons?: boolean;
   /** Search even if the season is monitored already. */
@@ -126,9 +128,15 @@ export interface SeasonsAdded {
   /**
    * Seasons after the chosen one that have aired and are not monitored. They
    * are never added without asking, since that could download a lot. Null if
-   * later seasons were not asked for, or could not be looked at.
+   * later seasons are not followed, or could not be looked at.
    */
   releasedLaterSeasons: number[] | null;
+  /**
+   * Whether to offer the same request with `laterSeasons: true`. It would
+   * finish looking at a new series, if that failed, or monitor seasons that
+   * have not aired and are unmonitored although the series is followed.
+   */
+  offerLaterSeasons: boolean;
   /** What happened, for the user. */
   message: string;
 }

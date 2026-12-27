@@ -43,6 +43,8 @@ const POLL_MS = 1000;
 const MAX_POLLS = 30;
 /** How often to make a change that an update in Sonarr undoes. */
 const MAX_ATTEMPTS = 3;
+const SEARCH_MISSING =
+  "But it could not be asked to search for everything. Search again, or start the search in Sonarr.";
 
 /** What `applyChoice` found and changed. */
 interface Changes {
@@ -60,6 +62,10 @@ interface Changes {
   monitoredChosen: number[];
   /** Later seasons that have aired and are not monitored. Null if nobody asked. */
   released: number[] | null;
+  /** Later seasons that have not aired and stay unmonitored, since nobody asked. */
+  skipped: number[];
+  /** Whether TheTVDB no longer has the series. */
+  isGone: boolean;
   monitorNewItems: SonarrEditableSeries["monitorNewItems"];
 }
 
@@ -163,6 +169,7 @@ export class Sonarr {
       ...season,
       monitored: isChosen(season, choice),
     }));
+    const unrelated = await this.getLibraryUpdates();
     const posted = await this.postSeries(tvdbId, series, {
       seasons,
       // This includes the chosen season if it isn't there yet; Sonarr would
@@ -171,7 +178,7 @@ export class Sonarr {
     });
 
     const chosen = seasons.filter((season) => season.monitored).map(toNumber);
-    const settled = await this.settleNewSeries(tvdbId, { ...choice, laterSeasons });
+    const settled = await this.settleNewSeries(tvdbId, { ...choice, laterSeasons }, unrelated);
     const added = sortNumbers([...chosen, ...(settled?.chosen ?? []), ...(settled?.later ?? [])]);
     const monitorNewItems = readMonitorNewItems(
       settled ? settled.monitorNewItems : sonarrEditableSeriesSchema.safeParse(posted).data?.monitorNewItems
@@ -186,6 +193,7 @@ export class Sonarr {
       searching: [...chosen, ...(settled?.chosen ?? [])].length > 0,
       monitorNewItems,
       releasedLaterSeasons: released,
+      offerLaterSeasons: !settled && laterSeasons && !choice.all,
       message: sentences(
         choice.all || hasIt
           ? `Added ${title} to Sonarr${choice.all ? "" : ` with ${nameSeasons([choice.season])}`}.`
@@ -193,8 +201,11 @@ export class Sonarr {
         describeUpcoming(settled?.later ?? []),
         describeLater(monitorNewItems, released),
         settled
-          ? undefined
-          : "Sonarr has not finished adding it, so its seasons could not be checked. Add it again later to do that."
+          ? settled.isSearchMissing
+            ? SEARCH_MISSING
+            : undefined
+          : "Its seasons could not be checked, so some may not be monitored. To finish that, add it again later" +
+              (laterSeasons && !choice.all ? ", together with later seasons." : ".")
       ),
     };
   }
@@ -204,19 +215,20 @@ export class Sonarr {
    * episodes known, and which later seasons have aired. It also restores the
    * chosen seasons: Sonarr unmonitors a season that has no episodes yet.
    *
+   * @param unrelated Updates that don't include the series.
    * @returns Undefined if that failed. The series is in Sonarr all the same.
    */
   private async settleNewSeries(
     tvdbId: number,
-    choice: SeasonChoice
-  ): Promise<Changes | undefined> {
+    choice: SeasonChoice,
+    unrelated: Set<number>
+  ): Promise<(Changes & { isSearchMissing: boolean }) | undefined> {
     try {
       const series = await this.findSeries(tvdbId);
       if (!series) return undefined;
       const known = series.seasons.map(toNumber);
-      const changes = await this.applyChoice(series, choice, known);
-      if (changes.chosen.length > 0) await this.searchSeasons(series.id, changes.chosen);
-      return changes;
+      const changes = await this.applyChoice(series, choice, known, unrelated);
+      return { ...changes, isSearchMissing: !(await this.searchSeasons(series.id, changes.chosen)) };
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
       console.warn(`Could not check a series that was just added: ${error.message}`);
@@ -251,6 +263,7 @@ export class Sonarr {
       searching,
       monitorNewItems,
       releasedLaterSeasons: changes.released,
+      offerLaterSeasons: changes.skipped.length > 0,
     };
     const what = choice.all ? "every season" : nameSeasons([choice.season]);
     const details = [
@@ -258,13 +271,13 @@ export class Sonarr {
       changes.found.length > 0
         ? `Sonarr has just learned of ${nameSeasons(changes.found)} and monitors ${changes.found.length > 1 ? "them" : "it"} too, as it is set to.`
         : undefined,
-      // For all seasons, whether that includes later ones.
-      choice.laterSeasons !== undefined || choice.all || !changes.isListed
-        ? describeLater(monitorNewItems, changes.released)
+      changes.isGone
+        ? "TheTVDB no longer has this series, so Sonarr won't learn of new seasons."
+        : describeLater(monitorNewItems, changes.released),
+      changes.skipped.length > 0
+        ? `Not monitored, although not aired yet: ${nameSeasons(changes.skipped)}. To change that, also add later seasons.`
         : undefined,
-      targets.length > 0 && !searching
-        ? "But it could not be asked to search for everything. Search again, or start the search in Sonarr."
-        : undefined,
+      targets.length > 0 && !searching ? SEARCH_MISSING : undefined,
     ];
     if (!changes.isListed) {
       return {
@@ -295,16 +308,18 @@ export class Sonarr {
    * An update that Sonarr was doing in the meantime would undo the change.
    *
    * @param before The seasons that Sonarr had before it was updated.
+   * @param unrelated Updates that don't include the series.
    */
   private async applyChoice(
     { id, tvdbId, title }: SonarrEditableSeries,
     choice: SeasonChoice,
-    before: number[]
+    before: number[],
+    unrelated = new Set<number>()
   ): Promise<Changes> {
     const chosen = new Set<number>();
     const later = new Set<number>();
     let isFollowed = false;
-    let updates = await this.waitUntilIdle({ id, title });
+    let updates = await this.waitUntilIdle({ id, title }, unrelated);
     for (let attempt = 1; ; attempt++) {
       const series = await this.findSeries(tvdbId);
       if (series?.id !== id) throw new HttpError(409, `${title} is no longer in Sonarr.`);
@@ -314,24 +329,33 @@ export class Sonarr {
 
       const follows = readMonitorNewItems(series.monitorNewItems) === "all";
       const isListed = choice.all || hasSeason(series.seasons, choice.season);
+      const isGone = series.status === "deleted";
       if (!isListed) {
+        if (isGone) throw seriesGone(title, series.seasons, choice);
         const canWait = canAppear(choice) && (follows || choice.laterSeasons === true);
         if (!choice.waitForSeason || !canWait) throw seasonNotListed(title, series.seasons, choice);
       }
       const { upcoming, released }: { upcoming: number[]; released: number[] | null } =
-        choice.laterSeasons && !choice.all
-          ? sortLaterSeasons(choice.season, series.seasons, await this.getEpisodes(id))
+        !choice.all && (choice.laterSeasons ?? (follows && choice.season > 0))
+          ? sortLaterSeasons(
+              choice.season,
+              series.seasons,
+              await this.getEpisodes(id),
+              isGone || series.status === "ended"
+            )
           : { upcoming: [], released: null };
+      // Somebody may have unmonitored them on purpose, so only if that is asked for.
+      const wanted = choice.laterSeasons ? upcoming : [];
       const isUnmonitored = (number: number) =>
         series.seasons.some((season) => season.seasonNumber === number && !season.monitored);
 
       const chosenSeasons = series.seasons.filter((season) => isChosen(season, choice)).map(toNumber);
-      const unmonitored = [...chosenSeasons, ...upcoming].filter(isUnmonitored);
+      const unmonitored = [...chosenSeasons, ...wanted].filter(isUnmonitored);
       for (const number of chosenSeasons) {
         // Sonarr may have monitored a new season by itself, but nobody has searched for it.
         if (isUnmonitored(number) || !before.includes(number)) chosen.add(number);
       }
-      for (const number of upcoming.filter(isUnmonitored)) later.add(number);
+      for (const number of wanted.filter(isUnmonitored)) later.add(number);
       const found = series.seasons
         .filter((season) => season.monitored && !isChosen(season, choice))
         .map(toNumber)
@@ -345,11 +369,15 @@ export class Sonarr {
         found: found.filter((number) => !upcoming.includes(number)),
         monitoredChosen: chosenSeasons,
         released: released?.filter(isUnmonitored) ?? null,
+        skipped: choice.laterSeasons ? [] : upcoming.filter(isUnmonitored),
+        isGone,
         monitorNewItems: series.monitorNewItems,
       };
       const follow = choice.laterSeasons === true && !follows;
       if (unmonitored.length === 0 && !follow) return result;
-      if (attempt > MAX_ATTEMPTS) throw busy(`Sonarr keeps undoing the change to ${title}.`);
+      if (attempt > MAX_ATTEMPTS) {
+        throw busy(`Updates in Sonarr keep undoing the change to ${title}, so nothing was searched for.`);
+      }
 
       await this.saveSeries(series, unmonitored, follow);
       if (follow) {
@@ -358,7 +386,7 @@ export class Sonarr {
         result.monitorNewItems = "all";
       }
       if (!(await this.hasNewUpdate(id, updates))) return result;
-      updates = await this.waitUntilIdle({ id, title });
+      updates = await this.waitUntilIdle({ id, title }, unrelated);
     }
   }
 
@@ -367,14 +395,31 @@ export class Sonarr {
     return this.client.parse(sonarrEpisodeSchema.array(), reply);
   }
 
-  /** Get the recent updates from TheTVDB of a series, also those of the whole library. */
-  private async getUpdates(seriesId: number): Promise<SonarrCommand[]> {
+  /** Get the recent updates from TheTVDB of the whole library, and those of a series. */
+  private async getUpdates(seriesId?: number): Promise<SonarrCommand[]> {
     const reply = await this.client.request("/command").catch(explain);
     return this.client.parse(sonarrCommandSchema.array(), reply).filter(({ name, body }) => {
       if (name !== "RefreshSeries") return false;
-      const ids = body?.seriesIds ?? (body?.seriesId ? [body.seriesId] : []);
-      return ids.length === 0 || ids.includes(seriesId);
+      const ids = seriesIdsOf(body);
+      return ids.length === 0 || (seriesId !== undefined && ids.includes(seriesId));
     });
+  }
+
+  /**
+   * Get the updates of the whole library that are running. Sonarr takes the list
+   * of series when one starts, so it does not include a series that is added
+   * later. One that is still queued would.
+   */
+  private async getLibraryUpdates(): Promise<Set<number>> {
+    try {
+      const updates = await this.getUpdates();
+      return new Set(updates.filter(({ status }) => status === "started").map(({ id }) => id));
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      // Only means that they are waited for.
+      console.warn(`Could not see what Sonarr is doing: ${error.message}`);
+      return new Set();
+    }
   }
 
   /** Whether an update began since `known`. It may have undone what was changed. */
@@ -393,16 +438,25 @@ export class Sonarr {
    * Wait until Sonarr is not updating the series. It would write back the
    * seasons as they were when it started. Adding a series is such an update.
    *
-   * @returns The ids of the updates that are done.
+   * @param unrelated Updates that need not be waited for.
+   * @returns The ids of the updates that can't undo a change from now on.
    */
-  private async waitUntilIdle({
-    id,
-    title,
-  }: Pick<SonarrEditableSeries, "id" | "title">): Promise<Set<number>> {
+  private async waitUntilIdle(
+    { id, title }: Pick<SonarrEditableSeries, "id" | "title">,
+    unrelated = new Set<number>()
+  ): Promise<Set<number>> {
     for (let polls = 0; ; polls++) {
       const updates = await this.getUpdates(id);
-      if (!updates.some(isRunning)) return new Set(updates.map((update) => update.id));
-      if (polls === MAX_POLLS) throw busy(`Sonarr is still updating ${title}.`);
+      const running = updates.filter((update) => isRunning(update) && !unrelated.has(update.id));
+      if (running.length === 0) return new Set(updates.map((update) => update.id));
+      if (polls === MAX_POLLS) {
+        throw running.some(({ body }) => seriesIdsOf(body).length === 0)
+          ? busy(
+              "Sonarr is updating its whole library, which can take a while.",
+              "Try again when it is done."
+            )
+          : busy(`Sonarr is still updating ${title}.`);
+      }
       await sleep(this.pollMs);
     }
   }
@@ -694,6 +748,10 @@ function hasSeason(seasons: SonarrSeason[], number: number): boolean {
   return seasons.some((season) => season.seasonNumber === number);
 }
 
+/** The series that an update is for. None means the whole library. */
+const seriesIdsOf = (body: SonarrCommand["body"]) =>
+  body?.seriesIds ?? (body?.seriesId ? [body.seriesId] : []);
+
 const isRunning = ({ status }: SonarrCommand) => status === "queued" || status === "started";
 
 const sortNumbers = (numbers: number[]) => [...new Set(numbers)].sort((a, b) => a - b);
@@ -711,7 +769,7 @@ function describeLater(monitorNewItems: MonitorNewItems, released: number[] | nu
   return sentences(
     monitorNewItems === "all"
       ? "Sonarr monitors every season that TheTVDB lists from now on."
-      : "Seasons that TheTVDB lists from now on are not monitored.",
+      : "Later seasons are not followed: those that TheTVDB lists from now on are not monitored.",
     released && released.length > 0
       ? `Not added, since already released: ${nameSeasons(released)}.`
       : undefined
@@ -733,8 +791,8 @@ function requireMonitored(series: SonarrEditableSeries): void {
   );
 }
 
-function busy(problem: string): HttpError {
-  return new HttpError(503, `${problem} Try again in a moment.`, { code: "series-busy" });
+function busy(problem: string, advice = "Try again in a moment."): HttpError {
+  return new HttpError(503, `${problem} ${advice}`, { code: "series-busy" });
 }
 
 const toNumber = ({ seasonNumber }: SonarrSeason) => seasonNumber;
@@ -762,6 +820,20 @@ function seasonNotListed(
       code: "season-not-listed",
       details: { seasons: known.map(toNumber), canWait: canAppear(choice) },
     }
+  );
+}
+
+/** Waiting for the season would be in vain. */
+function seriesGone(
+  title: string,
+  known: SonarrSeason[],
+  choice: SeasonChoice & { all: false }
+): HttpError {
+  return new HttpError(
+    409,
+    `Sonarr doesn't have ${nameSeasons([choice.season])} of ${title}, and won't get it, ` +
+      "because TheTVDB no longer has this series. It may be listed there under another ID.",
+    { code: "season-not-listed", details: { seasons: known.map(toNumber), canWait: false } }
   );
 }
 
