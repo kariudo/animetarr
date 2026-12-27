@@ -1,6 +1,7 @@
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { SelectedSeason } from 'src/app/models';
+import { Subscription } from 'rxjs';
+import { ApiError, SelectedSeason } from 'src/app/models';
 import { AnimetarrService } from 'src/app/services/animetarr.service';
 import { SeriesData } from 'src/models/SeriesData';
 
@@ -13,6 +14,7 @@ export class DashboardComponent implements OnInit {
   shows: SeriesData[] = []; // mockData;
   existingSonarrSeriesIds: number[] = [];
   libraryError = '';
+  private seasonRequest?: Subscription;
   mismatches: string[] = JSON.parse(localStorage.getItem('mismatches') ?? '[]');
 
   constructor(
@@ -40,7 +42,9 @@ export class DashboardComponent implements OnInit {
     this.snackBar.open('Loading data...', '');
 
     // Retreive season
-    this.animetarr.GetSchedule(season).subscribe(
+    // A late answer for the previous season must not replace the new one.
+    this.seasonRequest?.unsubscribe();
+    this.seasonRequest = this.animetarr.GetSchedule(season).subscribe(
       (seriesData) => {
         console.debug(seriesData);
         this.shows = seriesData;
@@ -51,11 +55,11 @@ export class DashboardComponent implements OnInit {
           this.snackBar.open('Season loaded.', 'Dismiss', { duration: 3000 });
         }
       },
-      (error: string) => {
+      (error: ApiError) => {
         // Don't leave another season's shows under the selected one.
         this.shows = [];
         this.isLoading = false;
-        this.snackBar.open(`Unable to load the season: ${error}`, 'Dismiss');
+        this.snackBar.open(`Unable to load the season: ${error.message}`, 'Dismiss');
       }
     );
   }
@@ -69,8 +73,8 @@ export class DashboardComponent implements OnInit {
       (seriesIds) => {
         this.existingSonarrSeriesIds = seriesIds;
       },
-      (error: string) => {
-        this.libraryError = error;
+      (error: ApiError) => {
+        this.libraryError = error.message;
         // While a season is loading, this is shown once it has loaded.
         if (!this.isLoading) {
           this.showLibraryError();

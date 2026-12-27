@@ -1,5 +1,6 @@
 import { Component, Input } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { ApiError } from 'src/app/models';
 import { AnimetarrService } from 'src/app/services/animetarr.service';
 import { YoutubeService } from 'src/app/services/youtube.service';
 import { SeriesData } from 'src/models/SeriesData';
@@ -65,10 +66,14 @@ export class SeriesCardComponent {
         this.existingSonarrSeriesIds.push(show.tvdbId);
         show._isLoading = false;
       },
-      (error: string) => {
+      (error: ApiError) => {
         show._isLoading = false;
+        // Already in Sonarr.
+        if (error.status === 409) {
+          this.existingSonarrSeriesIds.push(show.tvdbId);
+        }
         this.snackBar.open(
-          `Unable to add "${show.title}": ${error}`,
+          `Unable to add "${show.title}": ${error.message}`,
           'Dismiss'
         );
       }
