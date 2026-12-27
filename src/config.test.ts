@@ -26,6 +26,7 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...valid, TVDB_API_KEY: " custom ", TVDB_PIN: "1234" })).toEqual({
       port: 4123,
       password: "abc#123",
+      trustedProxies: [],
       sonarr: {
         baseUrl: "http://sonarr.test:8989/api/v3",
         apiKey: "key",

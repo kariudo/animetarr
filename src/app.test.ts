@@ -5,10 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 
 import { createApp } from "./app";
 import { AniList } from "./services/anichart";
+import { Auth } from "./services/auth";
+import { ClientAddresses } from "./services/clientAddress";
 import { openDatabase } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
+import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
 import { TVDB } from "./services/tvdb";
 import { anilistPage, anilistShow } from "./testing/anilistShow";
@@ -96,7 +99,7 @@ async function start(
   const kv = new KeyValueStore(db);
   const baseUrl = await listen(
     createApp({
-      password: PASSWORD,
+      auth: new Auth(PASSWORD, new Sessions(db, PASSWORD), new ClientAddresses()),
       uiPath,
       kv,
       anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl }),
@@ -142,26 +145,33 @@ async function start(
 describe("requests", () => {
   it("serves the UI, the version and JSON for unknown paths", async () => {
     const { request } = await start();
-    expect(await request("/dashboard")).toEqual({ status: 200, body: "<app-root>" });
+    for (const path of ["/dashboard", "/dashboard/2026/fall", "/login"]) {
+      expect(await request(path)).toEqual({ status: 200, body: "<app-root>" });
+    }
     expect((await request("/version")).status).toBe(200);
     expect(await request("/nope")).toEqual({ status: 404, body: { message: "Not found." } });
   });
 
-  it("checks the password", async () => {
-    const { request, post } = await start();
-    expect(await post("/auth", { password: PASSWORD })).toEqual({ status: 200, body: true });
-    expect(await post("/auth", { password: "wrong" })).toEqual({ status: 200, body: false });
-    expect((await post("/auth", {})).status).toBe(400);
-    expect((await request("/auth", { method: "POST" })).status).toBe(400);
+  it("accepts the password from scripts, in every request", async () => {
+    const { request } = await start({ sonarr: () => ({ json: [] }) });
+    expect((await request("/series/ids")).status).toBe(200);
     expect(
       await request("/series/ids", { headers: { authorization: "Basic wrong" } })
     ).toEqual({ status: 401, body: { message: "Unauthorized" } });
     expect(log.join()).not.toContain(PASSWORD);
   });
 
+  it("limits where the UI may load from and hides its address from others", async () => {
+    const { baseUrl } = await start();
+    const { headers } = await fetch(`${baseUrl}/login`);
+    expect(headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(headers.get("referrer-policy")).toBe("same-origin");
+    expect(headers.get("cache-control")).toBe("no-cache");
+  });
+
   it("neither returns nor logs a body that is not valid JSON", async () => {
     const { request } = await start();
-    const response = await request("/auth", { method: "POST", body: '{"password": hunter2' });
+    const response = await request("/auth/session", { method: "POST", body: '{"password": hunter2' });
     expect(response).toEqual({
       status: 400,
       body: { message: "The request body is not valid JSON." },

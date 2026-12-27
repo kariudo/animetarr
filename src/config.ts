@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { DEFAULT_PORT, type Env } from "./envFile";
+import { parseProxy, type ProxySetting } from "./services/clientAddress";
 
 /** A setting that is absent or empty. */
 const required = z.string("is missing").min(1, "is missing");
@@ -63,6 +64,14 @@ const settings = z.object({
       error: "must be a whole number from 1 to 100",
     })
     .transform(Number),
+  TRUSTED_PROXIES: z
+    .string()
+    .default("")
+    .transform((value) => unquote(value).split(/[\s,]+/).filter(Boolean).map(parseProxy))
+    .refine((proxies) => !proxies.includes(undefined), {
+      error: "must be a list of IP addresses, networks such as 172.18.0.0/16, or host names",
+    })
+    .transform((proxies) => proxies.filter((proxy) => proxy !== undefined)),
 });
 
 const dataSettings = z.object({
@@ -74,6 +83,8 @@ const dataSettings = z.object({
 export interface Config {
   port: number;
   password: string;
+  /** Reverse proxies whose word is taken for who sent a request. */
+  trustedProxies: ProxySetting[];
   sonarr: {
     baseUrl: string;
     apiKey: string;
@@ -123,6 +134,7 @@ export function parseConfig(env: Env): Config {
   return {
     port: values.API_PORT,
     password: values.PASSWORD,
+    trustedProxies: values.TRUSTED_PROXIES,
     sonarr: {
       baseUrl: values.SONARR_API_BASE_URL,
       apiKey: values.SONARR_API_KEY,
