@@ -12,6 +12,39 @@ const DEFAULT_TVDB_API_KEY = "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb";
 
 class KeyRejectedError extends Error {}
 
+const LOGIN_TIMEOUT_MS = 10_000;
+
+type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
+type FetchSignal = NonNullable<FetchInit["signal"]>;
+
+/**
+ * Run `run` with an abort signal, rejecting (and aborting) if it has not
+ * settled within `ms`. The timer is always cleared.
+ */
+async function withTimeout<T>(
+  ms: number,
+  run: (signal: FetchSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  let rejectTimeout: (error: Error) => void = () => undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    rejectTimeout = reject;
+  });
+  const timer = setTimeout(() => {
+    controller.abort();
+    rejectTimeout(new Error(`TVDB login timed out after ${ms / 1000} seconds.`));
+  }, ms);
+  // node-fetch's signal type is narrower than some @types/node versions' own.
+  const pending = run(controller.signal as FetchSignal);
+  // Avoid an unhandled rejection if the request fails after the timeout.
+  pending.catch(() => undefined);
+  try {
+    return await Promise.race([pending, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 class TVDB {
   private apiKey: string;
   private token = "";
@@ -59,9 +92,9 @@ class TVDB {
         console.warn(
           `TVDB rejected the configured TVDB_API_KEY${
             pin ? " (or TVDB_PIN)" : ""
-          }; falling back to the built-in key. Set a valid TVDB_API_KEY${
-            pin ? " and TVDB_PIN" : ""
-          } or remove them.`
+          }; falling back to the built-in key. Set a valid ${
+            pin ? "TVDB_API_KEY and TVDB_PIN or remove them" : "TVDB_API_KEY or remove it"
+          }.`
         );
       }
     }
@@ -83,22 +116,30 @@ class TVDB {
    * Log in with the given key (and optional PIN). Throws KeyRejectedError on a 401.
    */
   private async requestToken(apikey: string, pin?: string) {
-    const res = await fetch("https://api4.thetvdb.com/v4/login", {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ apikey, ...(pin ? { pin } : {}) }),
+    // The timeout covers the whole request, including reading the body.
+    const json: unknown = await withTimeout(LOGIN_TIMEOUT_MS, async (signal) => {
+      const res = await fetch("https://api4.thetvdb.com/v4/login", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ apikey, ...(pin ? { pin } : {}) }),
+        signal,
+      });
+      if (res.status === 401) {
+        throw new KeyRejectedError("Invalid API Key");
+      }
+      return res.json();
     });
-    if (res.status === 401) {
-      throw new KeyRejectedError("Invalid API Key");
+    const { status, data } = (json ?? {}) as {
+      status?: unknown;
+      data?: { token?: unknown };
+    };
+    if (status !== "success" || typeof data?.token !== "string") {
+      throw new Error(String(status ?? "Unexpected TVDB login response."));
     }
-    const json: any = await res.json();
-    if (json.status !== "success") {
-      throw new Error(json.status);
-    }
-    this.token = json.data.token;
+    this.token = data.token;
   }
 
   // async getSeriesById(id: number): Promise<TVDBSeries> {
