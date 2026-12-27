@@ -9,6 +9,8 @@ import {
   librarySeriesSchema,
   type SeasonChoice,
   type SeasonsAdded,
+  type ServiceStatus,
+  type SettingCheck,
   sonarrCommandSchema,
   type SonarrEditableSeries,
   sonarrEditableSeriesSchema,
@@ -16,15 +18,20 @@ import {
   sonarrFailureSchema,
   type SonarrLookup,
   sonarrLookupSchema,
+  sonarrProfilesSchema,
+  sonarrRootFoldersSchema,
   type SonarrSeason,
   sonarrSeasonSchema,
   type SonarrSeries,
   sonarrSeriesSchema,
+  sonarrSystemSchema,
 } from "../models";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
 /** Adding is slower than reading: Sonarr first fetches the series' details. */
 const ADD_TIMEOUT_MS = 60_000;
+/** Longer than the 5 seconds that Sonarr itself waits for a root folder. */
+const CHECK_TIMEOUT_MS = 7_000;
 /** How often to look whether Sonarr has finished something. */
 const POLL_MS = 1000;
 const MAX_POLLS = 30;
@@ -295,6 +302,73 @@ export class Sonarr {
   }
 
   /**
+   * Check that Sonarr can be reached, accepts the key and has the quality
+   * profile and the root folder that series are added with.
+   */
+  async check(): Promise<Omit<ServiceStatus, "lastChecked">> {
+    // Only once, so that the answer comes soon.
+    const once = { repeatable: false, timeoutMs: CHECK_TIMEOUT_MS };
+    let version: string | undefined;
+    try {
+      const reply = await this.client.request("/system/status", once);
+      const system = this.client.parse(sonarrSystemSchema, reply);
+      if (system.appName !== "Sonarr") throw unexpectedReply();
+      version = system.version ?? undefined;
+    } catch (error) {
+      return describeFailure(error);
+    }
+
+    const checks = await Promise.all([
+      this.checkSetting("quality-profile", async () => {
+        const id = this.config.qualityProfileId;
+        if (id === undefined) return "SONARR_QUALITY_PROFILE_ID is not a whole number.";
+        const profiles = this.client.parse(
+          sonarrProfilesSchema,
+          await this.client.request("/qualityprofile", once)
+        );
+        return profiles.some((profile) => profile.id === Number(id))
+          ? null
+          : "Sonarr has no quality profile with the ID in SONARR_QUALITY_PROFILE_ID.";
+      }),
+      this.checkSetting("root-folder", async () => {
+        const folders = this.client.parse(
+          sonarrRootFoldersSchema,
+          await this.client.request("/rootfolder", once)
+        );
+        const wanted = comparablePath(this.config.rootFolderPath);
+        const folder = folders.find(({ path }) => comparablePath(path) === wanted);
+        if (!folder) return "SONARR_BASE_PATH is not one of the root folders in Sonarr.";
+        return folder.accessible === false
+          ? "Sonarr can't access the root folder in SONARR_BASE_PATH."
+          : null;
+      }),
+    ]);
+    const isWrong = checks.some((check) => check.ok === false);
+    const reasons = checks.flatMap((check) => check.reason ?? []);
+    return {
+      state: isWrong ? "misconfigured" : "connected",
+      reason: reasons.join(" ") || null,
+      version,
+      checks,
+    };
+  }
+
+  /** @param findProblem Returns what is wrong, or null. */
+  private async checkSetting(
+    setting: SettingCheck["setting"],
+    findProblem: () => Promise<string | null>
+  ): Promise<SettingCheck> {
+    try {
+      const reason = await findProblem();
+      return { setting, ok: reason === null, reason };
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      const name = setting === "quality-profile" ? "quality profile" : "root folder";
+      return { setting, ok: null, reason: `The ${name} could not be checked: ${error.message}` };
+    }
+  }
+
+  /**
    * Add a series to Sonarr with all of its seasons.
    *
    * @param tvdbId The TVDB ID of the series to add.
@@ -477,6 +551,27 @@ function seasonNotListed(
       : `${problem}.`,
     { code: "season-not-listed", details: { seasons: known.map(toNumber), canWait } }
   );
+}
+
+/** Without the differences that Sonarr ignores as well. */
+function comparablePath(path: string): string {
+  const isWindows = /^([a-z]:|\\\\)/i.test(path);
+  const text = path.trim().replace(isWindows ? /[\\/]+$/ : /\/+$/, "");
+  return isWindows ? text.toLowerCase() : text;
+}
+
+/** Whether Sonarr is down, or a setting is wrong. */
+function describeFailure(error: unknown): Pick<ServiceStatus, "state" | "reason"> {
+  try {
+    explain(error);
+  } catch (explained) {
+    if (!(explained instanceof UpstreamError)) throw explained;
+    const { upstreamStatus: status, kind, message: reason } = explained;
+    if (status === 401 || status === 403) return { state: "wrong-api-key", reason };
+    const isRedirect = status !== undefined && status >= 300 && status < 400;
+    const isWrong = isRedirect || kind === "invalid-response";
+    return { state: isWrong ? "misconfigured" : "unreachable", reason };
+  }
 }
 
 /** Sonarr's own words, if they are short and plain, without addresses or the key. */

@@ -105,6 +105,16 @@ export const sonarrCommandSchema = z.object({
   status: z.string(),
 });
 
+/** The parts of Sonarr's replies that the status needs. */
+export const sonarrSystemSchema = z.object({
+  appName: z.string().nullish(),
+  version: z.string().nullish(),
+});
+export const sonarrProfilesSchema = z.array(z.object({ id: z.number() }));
+export const sonarrRootFoldersSchema = z.array(
+  z.object({ path: z.string(), accessible: z.boolean().nullish() })
+);
+
 /** A lookup result: the parts that are sent back to Sonarr to add the series. */
 export const sonarrLookupSchema = z.object({
   title: z.string(),

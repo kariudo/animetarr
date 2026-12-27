@@ -8,18 +8,21 @@ import {
   schedule,
   seasons,
   series,
+  status,
   version,
 } from "./controllers";
 import { isAuthorized } from "./services/auth";
 import type { ScheduleServices } from "./services/schedule";
+import type { StatusService } from "./services/status";
 
 export interface AppOptions extends ScheduleServices {
   password: string;
   /** Directory of the built UI. */
   uiPath: string;
+  status: StatusService;
 }
 
-export function createApp({ password, uiPath, ...services }: AppOptions): Express {
+export function createApp({ password, uiPath, status: statusService, ...services }: AppOptions): Express {
   const app = express();
   const authorized = isAuthorized(password);
 
@@ -33,6 +36,7 @@ export function createApp({ password, uiPath, ...services }: AppOptions): Expres
   app.use("/version", version);
   app.use("/series", authorized, series(services.sonarr));
   app.use("/seasons", authorized, seasons(services));
+  app.use("/status", authorized, status(statusService));
   app.use("/schedule", authorized, schedule(services));
 
   app.use(notFound);

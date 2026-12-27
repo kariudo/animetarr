@@ -211,6 +211,10 @@ Sonarr 3 always monitors later seasons, whatever was added.
 
 `GET /series/library` lists the seasons of every series in Sonarr, and which of them are monitored.
 
+### Connection status
+
+`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. The next UI will show it.
+
 ### About mismatches
 
 If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.
