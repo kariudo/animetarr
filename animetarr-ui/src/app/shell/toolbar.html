@@ -1,0 +1,59 @@
+<header>
+  <a class="home" routerLink="/" aria-label="Animetarr, current season"><app-wordmark /></a>
+
+  <app-season-picker [season]="season()" (seasonChange)="seasonChange.emit($event)" />
+
+  <div class="actions">
+    <!-- The status of Sonarr and the other services belongs here, once the UI shows it. -->
+    <a
+      mat-icon-button
+      target="_blank"
+      rel="noopener"
+      aria-label="Buy me a coffee"
+      matTooltip="Buy me a coffee"
+      [href]="links.coffee"
+    >
+      <mat-icon svgIcon="coffee" />
+    </a>
+    <a
+      mat-icon-button
+      target="_blank"
+      rel="noopener"
+      aria-label="Animetarr on GitHub"
+      matTooltip="Animetarr on GitHub"
+      [href]="links.project"
+    >
+      <mat-icon svgIcon="github" />
+    </a>
+    <button mat-icon-button type="button" aria-label="Main menu" [matMenuTriggerFor]="menu">
+      <mat-icon svgIcon="menu" />
+    </button>
+  </div>
+</header>
+
+<mat-menu #menu="matMenu" xPosition="before">
+  <button mat-menu-item type="button" [matMenuTriggerFor]="themeMenu">
+    <mat-icon [svgIcon]="'theme-' + theme.choice()" />Theme
+  </button>
+  <button mat-menu-item type="button" (click)="openAbout()">
+    <mat-icon svgIcon="info" />About Animetarr
+  </button>
+  <button mat-menu-item type="button" (click)="signOut()">
+    <mat-icon svgIcon="logout" />Sign out
+  </button>
+</mat-menu>
+
+<mat-menu #themeMenu="matMenu">
+  @for (item of themes; track item.choice) {
+    <button
+      mat-menu-item
+      type="button"
+      role="menuitemradio"
+      [attr.aria-checked]="theme.choice() === item.choice"
+      [class.chosen]="theme.choice() === item.choice"
+      (click)="theme.choice.set(item.choice)"
+    >
+      <mat-icon [svgIcon]="'theme-' + item.choice" />{{ item.label }}
+    </button>
+  }
+</mat-menu>

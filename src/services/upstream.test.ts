@@ -77,6 +77,19 @@ describe("UpstreamClient", () => {
     expect(performance.now() - started).toBeGreaterThan(950);
   });
 
+  it("logs once that requests wait for the service", async () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const stub = await inTurn(
+      { status: 429, headers: { "retry-after": "1" }, json: {} },
+      { status: 429, headers: { "retry-after": "1" }, json: {} },
+      { json: "done" }
+    );
+    const upstream = client(stub.baseUrl);
+    await Promise.all([upstream.request("/secret"), upstream.request("/secret")]);
+    expect(warn.mock.calls).toEqual([["Stub is limiting requests. Waiting 1 s before the next one."]]);
+  });
+
   it("fails at once when Retry-After is longer than the cap", async () => {
     const stub = await inTurn({ status: 429, headers: { "retry-after": "3600" }, json: {} });
     await expect(
