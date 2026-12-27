@@ -140,7 +140,7 @@ The password always keeps working, also at other addresses. There, and without `
 
 - **If the address changes:** passkeys belong to the host name in `PUBLIC_URL`. With another host name they stop working, also if only `animetarr.` in front changes, so sign in with the password, remove them and add new ones. Another port, with the same host name, doesn't matter.
 - **If you lose a device:** remove its passkey in the settings, which also signs out every browser that signed in with it. A browser on that device that signed in with the password stays signed in until you change `PASSWORD`.
-- **If someone else knew the password:** change `PASSWORD` and restart Animetarr. That signs out everyone and turns off every passkey, also any that they added. Yours have to be added again, since Animetarr can't tell them apart.
+- **If someone else knew the password:** change `PASSWORD` and restart Animetarr. That signs out everyone and turns off every passkey, also any that they added. Remove the passkeys that you don't recognise in the settings, and add your own again, since Animetarr can't tell them apart. Never go back to the old password: the old passkeys, and sessions that haven't expired, would work again.
 - **If no passkey works:** use the password. It is in the settings of your container, so whoever runs the server can't be locked out.
 
 Passkeys are stored in the database, so they are lost with the container unless you [keep your data](#keeping-your-data). The settings page warns you about that. Animetarr only stores the public half of a passkey, which can't be used to sign in.
