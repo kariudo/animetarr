@@ -101,6 +101,43 @@ If the volume or the container was lost, first create them again and let Animeta
 
 An older version of Animetarr refuses to open a database that a newer one has changed, so make a backup before you upgrade if you may want to go back.
 
+### Signing in
+
+You sign in with the `PASSWORD` setting. The browser then gets a cookie with a random token, and Animetarr's database a hash of that token. So a session outlasts a restart if you [keep your data](#keeping-your-data). It ends:
+
+- when you sign out in the main menu,
+- after 12 hours without use, or a week at most; with "Stay signed in", after 30 days without use, or a year at most,
+- when you change `PASSWORD`, which signs out every device.
+
+After 10 wrong passwords in 15 minutes, a visitor has to wait. After 100 from all visitors together, everyone who isn't signed in yet has to. A restart clears the counts.
+
+#### Behind a reverse proxy
+
+Use HTTPS if Animetarr can be reached from outside your network. A proxy such as Caddy can do that and pass plain HTTP on to Animetarr. No setting is needed for it: the cookie is `Secure` whenever the browser uses HTTPS, and plain HTTP at the server's own address keeps working too.
+
+All visitors then seem to come from the proxy, so they share the 10 attempts. To count them separately, name the proxy in `TRUSTED_PROXIES`. It is a list of host names, IP addresses or networks such as `172.18.0.5/32`, separated by commas. In a compose file with a service called `caddy`, it is:
+
+```yaml
+            - TRUSTED_PROXIES=caddy
+```
+
+Animetarr then believes that proxy, and only it, when it says who a visitor is in the header `X-Forwarded-For`. So name only the proxy itself. If you also publish Animetarr's port, don't list the whole Docker network, because other connections can seem to come from the network's gateway. Anyone who is trusted can get around the limit by making up addresses.
+
+#### Scripts
+
+A script can send the password in base64 with every request instead of signing in:
+
+```shell
+$ curl -H "Authorization: Basic $(printf %s "$PASSWORD" | base64)" http://localhost:3000/series/ids
+```
+
+This works as it did before 3.0, except that wrong passwords are limited in the same way, though counted separately. `POST /auth`, which only told whether a password was right, no longer exists.
+
+### Upgrading from 2.x
+
+- You have to sign in again. The new UI deletes the password that the old one stored in your browser.
+- The button that marked a show as mismatched is gone. The shows you marked stay in your browser until correcting a match in the UI is possible.
+
 ### Upgrading from 2.1.1 or earlier
 
 - The container now runs as the `node` user (uid 1000) instead of root. If you mount a settings file at `/app/.env`, that user must be able to read it. Otherwise, set `user:` in your compose file (or `--user` with `docker run`) to a user that can.
@@ -113,26 +150,18 @@ An older version of Animetarr refuses to open a database that a newer one has ch
 
 There are two components: the Server (nodejs server) and the UI (Angular web client). To run the development assets and/or debug:
 
-Node.js 26 or later is required for the server.
+Node.js 26 or later is required for both.
 
 ### Build the client UI
 
-The server only starts once the UI has been built into `dist/ui`. The UI still uses Angular 12, which needs an older Node.js such as version 16:
+The server only starts once the UI has been built into `dist/ui`:
 
 ```shell
 $ npm --prefix animetarr-ui ci
 $ npm run build:ui
 ```
 
-If you don't have Node.js 16, you can build the UI with Docker instead:
-
-```shell
-$ docker build --target ui -t animetarr-ui .
-$ docker create --name animetarr-ui animetarr-ui
-$ mkdir -p dist
-$ docker cp animetarr-ui:/build/dist/ui dist/
-$ docker rm animetarr-ui
-```
+While developing, `npm --prefix animetarr-ui start` serves the UI at `http://localhost:4200` and reloads it on changes. It passes the API's requests on to a server at port 3000.
 
 ### Start the server
 
@@ -154,7 +183,9 @@ $ npm run typecheck
 $ npm test
 ```
 
-These, the server build and a Docker build also run in CI for every pull request.
+The UI has the same three: add `--prefix animetarr-ui`. All of them, both builds and a Docker build also run in CI for every pull request.
+
+The UI takes the types of the API from the server, in `src/models/api.ts`, so there is only one copy of them.
 
 ### Releasing
 
@@ -173,9 +204,9 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. In the bottom right of each card you can press the `+` FAB to select series that should be added to your Sonarr instance. Shows that have already been added should have a disabled button and a checkmark shown in place of the button.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". The button next to it leads to the trailer on YouTube.
 
-The bottom left corner of each card also provides a button to mark(hide) shows that are mismatched (if it's something annoying), as well as a button to search YouTube for a any video previews to help decide if the series is worth your time.
+The main menu has the light and dark themes, which follow your system unless you choose one, and an About page with the sources of the data and the licenses.
 
 ### Matching
 
@@ -185,17 +216,15 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-A match below 85 is shown as uncertain, with the name of the series it might be. Hover over it to see the reasons, and follow the link to check it. You are asked to confirm before it is added. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
+A match below 85 is shown as uncertain, with the name of the series it might be. Press "Why?" to see the reasons, and follow the link to check it. You are asked to confirm before it is added. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
 `MATCH_THRESHOLD` changes the 85, to a whole number from 1 to 100. In tests with several past seasons, everything that the search found at 85 or more was the right series, and the wrong ones scored 79 or less. So a lower value means fewer questions, but also wrong matches.
 
 Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
 
-### About mismatches
+### Wrong and missing matches
 
 If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.
-
-The button in the bottom left corner of a card moves it to the mismatches. There you can see the titles, the best match and the reasons, rather than the description.
 
 ## TVDB API key
 
