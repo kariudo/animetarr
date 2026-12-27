@@ -180,3 +180,32 @@ describe("the status of recent calls", () => {
     expect(onResult).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Radarr's status", () => {
+  const status = (radarr?: { check: () => Promise<Pick<ServiceStatus, "state" | "reason">> }) =>
+    new StatusService({
+      sonarr: { check: () => Promise.resolve({ state: "connected", reason: null }) },
+      radarr,
+      tvdb: new RecentCalls("TheTVDB"),
+      anilist: new RecentCalls("AniList"),
+    });
+
+  it("is not configured without its settings", async () => {
+    expect((await status().get()).radarr).toMatchObject({ state: "not-configured", lastChecked: null });
+  });
+
+  it("is checked once for everybody, and again after a while", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const check = vi.fn(() => Promise.resolve({ state: "connected" as const, reason: null }));
+    const service = status({ check });
+    const [one, two] = await Promise.all([service.get(), service.get(true)]);
+    expect(one.radarr).toEqual(two.radarr);
+    expect(one.radarr).toMatchObject({ state: "connected", lastChecked: expect.any(String) as unknown });
+    expect(check).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 11_000);
+    await service.get();
+    expect(check).toHaveBeenCalledTimes(1);
+    await service.get(true);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+});

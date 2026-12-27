@@ -35,19 +35,29 @@ export interface SeriesCandidate extends PickerSeries {
   reasons: string[];
 }
 
-/** A movie on TMDB, of which only the matcher's candidates are known for now. */
-export interface MovieCandidate {
+/**
+ * A movie on TMDB. Without Radarr there is no way to look it up, so then only
+ * what the matcher knew about it is there.
+ */
+export interface PickerMovie {
   kind: "movie";
   tmdbId: number;
   title: string;
   year: number | null;
-  /** Null until movies can be looked up. */
+  /** The address of a poster on TMDB. */
   image: string | null;
+  /** Such as "In cinemas". */
+  status: string | null;
   /** Its page on TMDB. */
   link: string;
-  /** Null until the library of movies can be read. */
+  /** Whether it is in Radarr. Null if that is not known. */
   inLibrary: boolean | null;
+}
+
+/** A movie that the show may be, and what choosing it would save. */
+export interface MovieCandidate extends PickerMovie {
   target: MovieTarget;
+  /** How well it fits the show, from 0 to 100. */
   confidence: number | null;
   reasons: string[];
 }
@@ -59,8 +69,8 @@ export interface CandidateSearch {
   /** What was searched for. */
   query: string;
   /**
-   * A title, an id of TheTVDB, the address of one of its pages, or a number,
-   * which may be either of the first two.
+   * A title, an id, the address of a page of TheTVDB or TMDB, or a number,
+   * which may be either of the first two. For a movie, an id can be of either.
    */
   type: "text" | "id" | "url" | "number";
   results: PickerCandidate[];
@@ -69,17 +79,26 @@ export interface CandidateSearch {
 }
 
 export type RestoredChoice =
-  | { state: "matched"; target: MatchTarget; series: PickerSeries | null }
+  | {
+      state: "matched";
+      target: MatchTarget;
+      /** What the target is, if it is a series. */
+      series: PickerSeries | null;
+      /** What the target is, if it is a movie. */
+      movie: PickerMovie | null;
+    }
   | { state: "not-listed" };
 
 export interface CandidatesResult {
   anilistId: number;
-  /** Movies have their match on TMDB, and can't be searched for yet. */
+  /** Movies have their match on TMDB. Searching for one by title needs Radarr. */
   kind: "series" | "movie";
   /** What the show is matched to now. Its `title` is filled in if the target is known. */
   current: ShowMatch;
   /** The series that `current` is matched to, if it is one. */
   currentSeries: PickerSeries | null;
+  /** The movie that `current` is matched to, if it is one. */
+  currentMovie: PickerMovie | null;
   /** What showing a hidden entry again brings back. */
   restores: RestoredChoice | null;
   /**

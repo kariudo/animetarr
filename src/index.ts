@@ -12,6 +12,7 @@ import { IdMap } from "./services/idMap";
 import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
+import { Radarr } from "./services/radarr";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
 import { openStorage, type Storage } from "./services/storage";
@@ -49,12 +50,13 @@ function logStartup(config: Config, storage: Storage): void {
     "\n /\\ |\\ |||\\/||_  |  /\\ |__)|__)" +
     "\n/--\\| \\|||  ||__ | /--\\| \\ | \\  ";
   const line = "\n" + "-".repeat(lineLength) + "\n";
-  // Never log the password, the keys or the address of Sonarr.
+  // Never log the password, the keys or the addresses.
   console.log(
     `${banner}${line}Animetarr server is listening at http://localhost:${config.port}
   with:
     Sonarr Quality Profile: ${config.sonarr.qualityProfileId ?? "not valid"}
     Sonarr Base Path: ${config.sonarr.rootFolderPath}
+    Radarr: ${config.radarr ? `${config.radarr.rootFolderPath} (quality profile ${config.radarr.qualityProfileId ?? "not valid"})` : "not set up"}
     TVDB API Key: ${config.tvdb.apiKey ? "custom (configured)" : "built-in"}
     Data: ${storage.file ?? "in memory only"}${line}`
   );
@@ -66,17 +68,23 @@ if (config.sonarr.qualityProfileId === undefined) {
     "SONARR_QUALITY_PROFILE_ID must be a whole number. Series can't be added until it is corrected."
   );
 }
+if (config.radarr && config.radarr.qualityProfileId === undefined) {
+  console.warn(
+    "RADARR_QUALITY_PROFILE_ID must be a whole number. Movies can't be added until it is corrected."
+  );
+}
 const storage = readStorage(config);
 const kv = new KeyValueStore(storage.db);
 const idMap = new IdMap(kv);
 const sonarr = new Sonarr(config.sonarr);
+const radarr = config.radarr && new Radarr(config.radarr);
 const tvdbCalls = new RecentCalls("TheTVDB", "TVDB_API_KEY");
 const anilistCalls = new RecentCalls("AniList");
 const anilist = new AniList({ onResult: anilistCalls.record });
 const tvdb = new TVDB(config.tvdb, { onResult: tvdbCalls.record });
 const overrides = new MatchOverrides(storage.db);
 const matcher = new Matcher(
-  { tvdb, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
+  { tvdb, radarr, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
   config.matchThreshold
 );
 const server = createServer(
@@ -86,9 +94,10 @@ const server = createServer(
     anilist,
     matcher,
     sonarr,
-    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr, kv }),
+    radarr,
+    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr, radarr, kv }),
     kv,
-    status: new StatusService({ sonarr, tvdb: tvdbCalls, anilist: anilistCalls }),
+    status: new StatusService({ sonarr, radarr, tvdb: tvdbCalls, anilist: anilistCalls }),
   })
 );
 server.on("error", (error) => {
