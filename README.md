@@ -170,7 +170,8 @@ This works as it did before 3.0, except that wrong passwords are limited in the 
 - You have to sign in again. The new UI deletes the password that the old one stored in your browser.
 - Dashboards at another address, such as Home Assistant, can no longer show Animetarr in a frame, unless you [allow it](#in-home-assistant-or-another-dashboard) with `FRAME_ANCESTORS`.
 - If you use a reverse proxy, set [`TRUSTED_PROXIES`](#behind-a-reverse-proxy).
-- The button that marked a show as mismatched is gone. The shows you marked stay in your browser until correcting a match in the UI is possible.
+- The button that marked a show as mismatched is gone, because matches can now be [corrected](#correcting-a-match). In the browser in which you marked shows, they need review once more: decide what they are, and the mark is gone.
+- `GET /schedule/<year>/<season>` no longer exists. Use [`GET /seasons/<year>/<season>`](#the-api-for-seasons), which lists the same shows and more, in another format.
 
 ### Upgrading from 2.1.1 or earlier
 
@@ -238,7 +239,11 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". The button next to it leads to the trailer on YouTube.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says that instead. The button next to it leads to the trailer on YouTube.
+
+What needs your attention is counted above the shows: those that need review, that were not found, that could not be looked up, and that you have hidden. Press one of them to see only those.
+
+The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr can't be used, nothing can be added, and the page says why.
 
 The main menu has the light and dark themes, which follow your system unless you choose one, and an About page with the sources of the data and the licenses.
 
@@ -250,7 +255,7 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-A match below 85 is shown as uncertain, with the name of the series it might be. Press "Why?" to see the reasons, and follow the link to check it. You are asked to confirm before it is added. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
+Every card says what the show is matched to, with a link to check it. A match below 85 is uncertain, and says how sure it is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
 `MATCH_THRESHOLD` changes the 85, to a whole number from 1 to 100. In tests with several past seasons, everything that the search found at 85 or more was the right series, and the wrong ones scored 79 or less. So a lower value means fewer questions, but also wrong matches.
 
@@ -264,7 +269,20 @@ Movies are not on Sonarr, so they get a TMDB id from the mapping. It only counts
 
 ### Correcting a match
 
-A match that is wrong can be corrected, and the correction is kept in the database (so keep the `/data` volume), takes precedence over everything above, and applies to the next load of a season. The API is for signed-in users: send the password as the UI does, base64-encoded in an `Authorization: Basic` header.
+Press "Fix match" on a card. You can choose:
+
+- another series that Animetarr has found, with the reasons for and against it,
+- a series that you search for by its title, its id or the address of its page on TheTVDB,
+- the season that the show is, or that it is not known,
+- "Not on TheTVDB yet", for a show that can't be found because it isn't there,
+- "Hide this show", for one that you don't want to see. It is then only listed under "Hidden", where you can show it again,
+- "Back to automatic", which forgets what you chose.
+
+This also works for movies, except that they can't be searched for by title yet.
+
+The correction is kept in the database (so keep the `/data` volume), and takes precedence over everything above.
+
+The API does the same, for signed-in users and [scripts](#scripts):
 
 - `GET /matches/<anilist id>/candidates?q=<search>` returns:
   - `current`, the current match with its reasons, and `currentSeries`, the series it points to (title, year, poster, status, link, seasons, whether it is in your library);
@@ -292,11 +310,12 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 
 ### The API for seasons
 
-`GET /seasons/2026/fall` returns everything of a season in one list. The UI shows all of it, with the music videos hidden until you ask for them. The older `/schedule/2026/fall` still exists for scripts, and only has TV and web series.
+`GET /seasons/2026/fall` returns everything of a season in one list. The UI shows all of it, with the music videos hidden until you ask for them.
 
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
+- `inLibrary` tells whether the series is in Sonarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
 - `library`, `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`.
 
 ### Adding to Sonarr
@@ -321,7 +340,7 @@ Sonarr 3 always monitors later seasons, whatever was added.
 
 ### Connection status
 
-`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. The UI does not show it yet.
+`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. The UI shows it at the top.
 
 ### Wrong and missing matches
 
@@ -333,7 +352,7 @@ Animetarr ships with its own public TheTVDB application key, so no setup is need
 
 ## Where does the data come from?
 
-The shows of each season, with their titles, descriptions and images, come from the AniList GraphQL API. TheTVDB has the series, seasons and dates that they are matched to, since that is what Sonarr uses.
+The shows of each season, with their titles, descriptions and images, come from the AniList GraphQL API. Your browser loads the covers from AniList and, when you correct a match, the posters from TheTVDB. TheTVDB has the series, seasons and dates that they are matched to, since that is what Sonarr uses.
 
 The mapping between the two contains information from [anime-lists](https://github.com/Fribb/anime-lists) by Fribb, which is made available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The license covers the copy in Animetarr's database and the few entries in `src/testing/fixtures` too.
 
