@@ -2,6 +2,8 @@
 export const LINKS = {
   coffee: "https://www.buymeacoffee.com/kariudo",
   project: "https://github.com/kariudo/animetarr",
+  keepingData: "https://github.com/kariudo/animetarr#keeping-your-data",
+  passkeys: "https://github.com/kariudo/animetarr#passkeys",
   issues: "https://github.com/kariudo/animetarr/issues",
   license: "https://github.com/kariudo/animetarr/blob/master/LICENSE.md",
   tvdb: "https://thetvdb.com",

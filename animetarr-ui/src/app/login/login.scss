@@ -62,6 +62,31 @@ mat-checkbox {
   margin-left: -11px;
 }
 
-button[type="submit"] {
+button[type="submit"],
+.passkey {
   height: 48px;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--app-line);
+  }
+}
+
+.tab-hint {
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  a {
+    font-weight: 600;
+  }
 }

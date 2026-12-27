@@ -22,6 +22,7 @@
     "@angular/material": "^22.3.5",
     "@angular/platform-browser": "^22.3.4",
     "@angular/router": "^22.3.4",
+    "@simplewebauthn/browser": "^14.2.0",
     "rxjs": "~7.8",
     "tslib": "^2.9.1"
   },

@@ -1,6 +1,7 @@
 {
   "/auth": { "target": "http://localhost:3000" },
   "/licenses.txt": { "target": "http://localhost:3000" },
+  "/passkeys": { "target": "http://localhost:3000" },
   "/seasons": { "target": "http://localhost:3000" },
   "/series": { "target": "http://localhost:3000" },
   "/support": { "target": "http://localhost:3000" },

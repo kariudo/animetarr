@@ -1,7 +1,15 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import type {
+  AddPasskeyRequest,
   AddSeriesRequest,
+  Passkey,
+  PasskeyOptions,
+  PasskeyOptionsRequest,
+  PasskeySignInInfo,
+  PasskeySignInRequest,
+  PublicKeyCredentialRequestOptionsJSON,
+  RenamePasskeyRequest,
   SessionInfo,
   SignInRequest,
   SupportPromptAnswer,
@@ -40,6 +48,34 @@ export class Api {
 
   signOut(): Observable<unknown> {
     return this.http.delete("/auth/session");
+  }
+
+  passkeySignInInfo(): Observable<PasskeySignInInfo> {
+    return this.http.get<PasskeySignInInfo>("/auth/passkey");
+  }
+
+  passkeySignInOptions(): Observable<PublicKeyCredentialRequestOptionsJSON> {
+    return this.http.post<PublicKeyCredentialRequestOptionsJSON>("/auth/passkey/options", {});
+  }
+
+  signInWithPasskey(request: PasskeySignInRequest): Observable<unknown> {
+    return this.http.post("/auth/passkey", request);
+  }
+
+  passkeyOptions(request: PasskeyOptionsRequest): Observable<PasskeyOptions> {
+    return this.http.post<PasskeyOptions>("/passkeys/options", request);
+  }
+
+  addPasskey(request: AddPasskeyRequest): Observable<Passkey> {
+    return this.http.post<Passkey>("/passkeys", request);
+  }
+
+  renamePasskey(id: string, request: RenamePasskeyRequest): Observable<unknown> {
+    return this.http.patch(`/passkeys/${id}`, request);
+  }
+
+  removePasskey(id: string): Observable<unknown> {
+    return this.http.delete(`/passkeys/${id}`);
   }
 
   addSeries(request: AddSeriesRequest): Observable<unknown> {

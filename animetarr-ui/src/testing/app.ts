@@ -12,6 +12,7 @@ import { registerIcons } from "../app/core/icons";
 import "../app/login/login";
 import "../app/season/confirm-match";
 import "../app/season/season-page";
+import "../app/settings/settings-page";
 import "../app/shell/about";
 
 export function configureApp(): HttpTestingController {

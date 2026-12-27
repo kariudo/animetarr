@@ -38,7 +38,8 @@ const itAsUser = process.getuid?.() === 0 ? it.skip : it;
 describe("openStorage", () => {
   it("creates the directory and the file", () => {
     const dir = join(newDir(), "a", "b");
-    const { file, db } = open({ ...local, dir });
+    const { file, db, lifetime } = open({ ...local, dir });
+    expect(lifetime).toBe("lasting");
     expect(file).toBe(join(dir, "animetarr.db"));
     expect(existsSync(join(dir, "animetarr.db"))).toBe(true);
     expect(db.prepare("SELECT * FROM kv").all()).toEqual([]);
@@ -59,15 +60,19 @@ describe("openStorage", () => {
 
   it("warns that data is lost with the container when nothing is mounted", () => {
     const dir = newDir();
-    expect(open({ ...image, dir }, containerRoot).file).toBeDefined();
+    expect(open({ ...image, dir }, containerRoot)).toMatchObject({
+      file: join(dir, "animetarr.db"),
+      lifetime: "container",
+    });
     expect(warnings).toEqual([expect.stringContaining(`${dir} is not on a volume`)]);
   });
 
   it("warns about a mount in memory, but not about a volume", () => {
     const dir = newDir();
-    open({ ...image, dir }, containerRoot + mountLine(dir, "tmpfs"));
+    const inMemory = open({ ...image, dir }, containerRoot + mountLine(dir, "tmpfs"));
+    expect(inMemory.lifetime).toBe("container");
     expect(warnings).toHaveLength(1);
-    open({ ...image, dir }, containerRoot + mountLine(dir));
+    expect(open({ ...image, dir }, containerRoot + mountLine(dir)).lifetime).toBe("lasting");
     open({ ...image, dir }, containerRoot + mountLine(dir, "tmpfs", "/host/dir"));
     expect(warnings).toHaveLength(1);
   });
@@ -77,8 +82,9 @@ describe("openStorage", () => {
     chmodSync(dir, 0o500);
     for (const config of [local, image]) {
       warnings = [];
-      const { file, db } = open({ ...config, dir }, containerRoot);
+      const { file, db, lifetime } = open({ ...config, dir }, containerRoot);
       expect(file).toBeUndefined();
+      expect(lifetime).toBe("process");
       expect(db.prepare("SELECT * FROM kv").all()).toEqual([]);
       expect(warnings).toEqual([expect.stringMatching(/EACCES[^]*only kept in memory/)]);
     }

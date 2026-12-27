@@ -13,6 +13,7 @@ import { StorageError } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
+import { Passkeys } from "./services/passkeys";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Radarr } from "./services/radarr";
 import { Sessions } from "./services/sessions";
@@ -95,7 +96,12 @@ const server = createServer(
     auth: new Auth(
       config.password,
       new Sessions(storage.db, config.password),
-      new ClientAddresses(config.trustedProxies)
+      new ClientAddresses(config.trustedProxies),
+      new Passkeys(storage.db, config.password, {
+        publicUrl: config.publicUrl,
+        frameAncestors: config.frameAncestors,
+        dataLifetime: storage.lifetime,
+      })
     ),
     uiPath: findUiPath(),
     frameAncestors: config.frameAncestors,
