@@ -1,9 +1,10 @@
 import { onTestFinished } from "vitest";
 
-import type { TVDBMovie, TVDBSeries, TVDBSeriesDetails } from "../models";
+import type { RadarrMovie, TVDBMovie, TVDBSeries, TVDBSeriesDetails } from "../models";
 import { openDatabase } from "../services/db";
 import { IdMap, type MappedIds } from "../services/idMap";
 import { Matcher } from "../services/matcher";
+import { Radarr } from "../services/radarr";
 import { KeyValueStore, MatchCache, MatchOverrides } from "../services/repositories";
 import { TVDB } from "../services/tvdb";
 
@@ -14,6 +15,8 @@ export interface StubbedReplies {
   /** Undefined stands for a series that does not exist. */
   series?: (tvdbId: number) => TVDBSeriesDetails | undefined;
   movies?: (tmdbId: number) => TVDBMovie[];
+  /** What Radarr finds for a title or "tmdb:1". Without it, Radarr is not set up. */
+  radarr?: (term: string) => RadarrMovie[];
 }
 
 /** A matcher that gets its answers from functions, and counts its questions. */
@@ -22,6 +25,7 @@ export function stubMatcher({
   search = () => [],
   series = () => undefined,
   movies = () => [],
+  radarr,
 }: StubbedReplies) {
   const db = openDatabase(":memory:");
   onTestFinished(() => db.close());
@@ -41,6 +45,25 @@ export function stubMatcher({
       return Promise.resolve().then(() => movies(tmdbId));
     }
   }
+  class StubRadarr extends Radarr {
+    constructor(private readonly find: (term: string) => RadarrMovie[]) {
+      super({
+        baseUrl: "http://radarr.test",
+        apiKey: "k",
+        qualityProfileId: "1",
+        rootFolderPath: "/movies",
+        minimumAvailability: "released",
+      });
+    }
+    override searchMovies(title: string) {
+      requests.push(`radarr ${title}`);
+      return Promise.resolve().then(() => this.find(title));
+    }
+    override getMovie(tmdbId: number) {
+      requests.push(`radarr #${tmdbId}`);
+      return Promise.resolve().then(() => this.find(`tmdb:${tmdbId}`).at(0));
+    }
+  }
   class StubIdMap extends IdMap {
     override get(anilistId: number) {
       return mapping[anilistId];
@@ -51,6 +74,7 @@ export function stubMatcher({
   const matcher = new Matcher(
     {
       tvdb: new StubTVDB(),
+      radarr: radarr && new StubRadarr(radarr),
       idMap: new StubIdMap(new KeyValueStore(db)),
       overrides,
       cache: new MatchCache(db, "test"),

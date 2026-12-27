@@ -12,10 +12,12 @@ import { type Database, openDatabase } from "../services/db";
 import { IdMap, type MappedIds } from "../services/idMap";
 import { Matcher } from "../services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "../services/repositories";
+import { Radarr } from "../services/radarr";
 import { Sonarr } from "../services/sonarr";
 import { RecentCalls, StatusService } from "../services/status";
 import { TVDB } from "../services/tvdb";
 import { anilistPage, anilistShow } from "../testing/anilistShow";
+import { fakeRadarr, radarrMovie } from "../testing/fakeRadarr";
 import {
   listen,
   type ReceivedRequest,
@@ -147,8 +149,11 @@ async function start(
     anilist?: Respond | string;
     tvdb?: Respond | string;
     sonarr?: Respond | string;
+    /** Its address. Without one, Radarr is not set up. */
+    radarr?: string;
     /** What the community mapping has, by AniList id. */
     mapping?: Record<number, MappedIds>;
+    patienceMs?: { total: number; least: number };
     dbPath?: string;
     db?: Database;
   } = {}
@@ -174,9 +179,23 @@ async function start(
   const idMap = new IdMap(kv);
   const { mapping } = upstream;
   if (mapping) vi.spyOn(idMap, "get").mockImplementation((id) => mapping[id]);
+  const radarr =
+    upstream.radarr === undefined
+      ? undefined
+      : new Radarr(
+          {
+            baseUrl: upstream.radarr,
+            apiKey: "k",
+            rootFolderPath: "/movies",
+            qualityProfileId: "4",
+            minimumAvailability: "released",
+          },
+          quick
+        );
   const matcher = new Matcher(
     {
       tvdb: tvdbClient,
+      radarr,
       idMap,
       overrides,
       cache: new MatchCache(db, "test"),
@@ -195,8 +214,10 @@ async function start(
       anilist: aniList,
       matcher,
       sonarr: sonarrClient,
+      radarr,
       status: new StatusService({
         sonarr: sonarrClient,
+        radarr,
         tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"),
         anilist: new RecentCalls("AniList"),
       }),
@@ -206,8 +227,10 @@ async function start(
         matcher,
         overrides,
         sonarr: sonarrClient,
+        radarr,
         kv,
         libraryWaitMs: 100,
+        patienceMs: upstream.patienceMs,
       }),
     })
   );
@@ -436,7 +459,7 @@ describe("GET /matches/:anilistId/candidates", () => {
         search: {
           type: "number",
           results: [],
-          message: "TheTVDB found no series with this id or title.",
+          message: "Nothing was found with this id or title.",
         },
       },
     });
@@ -525,12 +548,13 @@ describe("GET /matches/:anilistId/candidates", () => {
     });
   });
 
-  it("does not search for a movie by title yet, but takes an id or an address, like PUT", async () => {
+  it("does not search for a movie by title without Radarr, but takes an id or an address, like PUT", async () => {
     const { candidates, tvdb } = await start();
     const refused = await candidates(2, "frieren");
     expect(refused.status).toBe(501);
     expect(refused.body).toMatchObject({
-      message: expect.stringContaining("by its title is not available yet") as unknown,
+      code: "radarr-not-configured",
+      message: expect.stringContaining("Radarr is not set up") as unknown,
     });
     expect(tvdb.requests).toHaveLength(0);
     expect(await candidates(2, "9")).toMatchObject({
@@ -604,7 +628,7 @@ describe("PUT /matches/:anilistId", () => {
     expect(await listed(1)).toMatchObject({ method: "search" });
   });
 
-  it("saves a movie without asking anyone", async () => {
+  it("saves a movie without asking anyone if Radarr is not set up", async () => {
     const { put, tvdb, candidates } = await start();
     const { status, body } = await put(2, { state: "matched", kind: "movie", tmdbId: 55 });
     expect(status).toBe(200);
@@ -1140,4 +1164,201 @@ describe("logging", () => {
     }
     expect(searches.join()).toContain("forged line");
   });
+});
+
+describe("movies with Radarr", () => {
+  const onTmdb = [
+    radarrMovie(55, "Frieren: The Movie"),
+    radarrMovie(56, "Frieren: The Movie", { year: 1999, inCinemas: "1999-01-01T00:00:00Z", status: "inCinemas" }),
+    radarrMovie(9, "Nine"),
+  ];
+  const set = async (options: Parameters<typeof fakeRadarr>[0] = {}) => {
+    const radarr = await fakeRadarr({ onTmdb, ...options });
+    return { ...(await start({ radarr: radarr.baseUrl })), radarr };
+  };
+  const add = (request: Awaited<ReturnType<typeof start>>["request"], body: unknown) =>
+    request("/movies", { method: "POST", body: JSON.stringify(body) });
+
+  it("describes the match and searches by title, id and address", async () => {
+    const { candidates } = await set({ library: [{ tmdbId: 55, title: "Frieren: The Movie" }] });
+    const movie = {
+      kind: "movie",
+      tmdbId: 55,
+      title: "Frieren: The Movie",
+      year: 2023,
+      image: "https://image.tmdb.org/t/p/w342/a.jpg",
+      status: "Released",
+      link: "https://www.themoviedb.org/movie/55",
+      inLibrary: true,
+    };
+    const { body } = await candidates(2, "frieren");
+    expect(body).toMatchObject({
+      current: { status: "matched", method: "search", target: { tmdbId: 55 } },
+      currentSeries: null,
+      currentMovie: movie,
+      candidates: [{ ...movie, target: { kind: "movie", tmdbId: 55 } }, { tmdbId: 56 }],
+      search: { type: "text", results: [{ tmdbId: 55 }, { tmdbId: 56, status: "In cinemas", inLibrary: false }] },
+    });
+    // A number can be the id of either.
+    expect(await candidates(2, "9")).toMatchObject({
+      body: { search: { type: "number", results: [{ kind: "movie", tmdbId: 9 }, { kind: "series", tvdbId: 9 }] } },
+    });
+    expect(await candidates(2, "https://www.themoviedb.org/movie/56-frieren")).toMatchObject({
+      body: { search: { type: "url", results: [{ tmdbId: 56 }], message: null } },
+    });
+    expect(await candidates(2, "themoviedb.org/movie/404")).toMatchObject({
+      body: { search: { results: [], message: "TMDB has no such movie." } },
+    });
+    expect(await candidates(2, "nothing")).toMatchObject({
+      body: { search: { results: [], message: "TMDB found no movie with this title." } },
+    });
+  });
+
+  it("only returns 8 results for a number", async () => {
+    const { candidates } = await set({
+      onTmdb: Array.from({ length: 15 }, (_, index) => radarrMovie(700 + index, `Agent 86 ${index}`)),
+    });
+    const { body } = await candidates(2, "86");
+    const { search } = read(z.object({ search: z.object({ results: z.array(z.unknown()) }) }), body);
+    expect(search.results).toHaveLength(8);
+  });
+
+  it("only saves a movie that TMDB has, and nothing if Radarr can't say so", async () => {
+    const { put, db, candidates } = await set();
+    const chosen = { state: "matched", kind: "movie" };
+    expect(await put(2, { ...chosen, tmdbId: 404 })).toMatchObject({ status: 404, body: { code: "movie-not-found" } });
+    const down = await start({ radarr: await unusedAddress() });
+    expect((await down.put(2, { ...chosen, tmdbId: 56 })).status).toBe(502);
+    for (const one of [db, down.db]) expect(one.prepare("SELECT * FROM match_override").all()).toEqual([]);
+
+    expect((await put(2, { ...chosen, tmdbId: 56 })).status).toBe(200);
+    expect((await put(2, { state: "hidden" })).status).toBe(200);
+    expect(await candidates(2)).toMatchObject({
+      body: { currentMovie: null, restores: { state: "matched", series: null, movie: { tmdbId: 56, year: 1999 } } },
+    });
+  });
+
+  it("says that Radarr is unavailable instead of returning no results", async () => {
+    const { candidates } = await start({ radarr: await unusedAddress() });
+    expect((await candidates(2, "frieren")).status).toBe(502);
+    expect(await candidates(2)).toMatchObject({ status: 200, body: { current: { status: "error" } } });
+  });
+
+  it("stops asking for a season of movies once Radarr is clearly down", async () => {
+    const movies = Array.from({ length: 40 }, (_, index) =>
+      anilistShow(100 + index, `Movie ${index}`, { format: "MOVIE", startDate: START })
+    );
+    const radarr = await fakeRadarr({ override: () => ({ status: 500, json: {} }) });
+    const { request } = await start({ radarr: radarr.baseUrl, anilist: () => ({ json: anilistPage(movies) }) });
+    const { body } = await request("/seasons/2023/fall");
+    const { shows } = read(z.object({ shows: z.array(withMatch) }), body);
+    expect(shows).toHaveLength(40);
+    expect(shows.every(({ match }) => read(z.object({ status: z.string() }), match).status === "error")).toBe(true);
+    expect(radarr.requests.length).toBeLessThan(20);
+  });
+
+  it("gives a Radarr that hangs its time only once", async () => {
+    const radarr = await fakeRadarr({ override: ({ url }) => (url.includes("lookup") ? "stall" : undefined) });
+    const { candidates } = await start({
+      radarr: radarr.baseUrl,
+      mapping: { 2: { tmdbMovieIds: [55] } },
+      patienceMs: { total: 200, least: 20 },
+    });
+    // Matching took all of the time, so the search only gets the least.
+    expect(await candidates(2, "frieren")).toMatchObject({
+      status: 504,
+      body: { message: "Radarr did not answer in time." },
+    });
+  });
+
+  it("counts an added movie for the question about support, but not a failed one", async () => {
+    const { request, db } = await set();
+    const isCounted = () =>
+      JSON.stringify(db.prepare("SELECT value FROM kv WHERE key = 'support-prompt'").all()).includes("hasAdded\\\":true");
+    await add(request, { tmdbId: 404 });
+    expect(isCounted()).toBe(false);
+    await add(request, { tmdbId: 55 });
+    expect(isCounted()).toBe(true);
+  });
+
+  it("adds a movie for a session, but only if the UI asks", async () => {
+    const { baseUrl, radarr } = await set();
+    const post = (path: string, body: unknown, headers: Record<string, string>) =>
+      fetch(baseUrl + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const ui = { "x-requested-with": "animetarr" };
+    const signedIn = await post("/auth/session", { password: PASSWORD, remember: false }, ui);
+    const cookie = signedIn.headers.getSetCookie().map((one) => one.split(";")[0]).join("; ");
+    expect((await post("/movies", { tmdbId: 55 }, { cookie })).status).toBe(403);
+    const elsewhere = { ...ui, cookie, "sec-fetch-site": "cross-site" };
+    expect((await post("/movies", { tmdbId: 55 }, elsewhere)).status).toBe(403);
+    expect(radarr.added()).toEqual([]);
+    expect((await post("/movies", { tmdbId: 55 }, { ...ui, cookie })).status).toBe(200);
+    expect(radarr.added()).toHaveLength(1);
+  });
+
+  it("adds a movie, and the season then has it", async () => {
+    const { request, radarr } = await set();
+    expect(await add(request, { tmdbId: 55 })).toMatchObject({ status: 200, body: { outcome: "added", tmdbId: 55 } });
+    expect(await add(request, { tmdbId: 55 })).toMatchObject({ status: 200, body: { outcome: "unchanged" } });
+    expect(await add(request, { tmdbId: 404 })).toMatchObject({ status: 404, body: { code: "movie-not-found" } });
+    expect(radarr.added()).toHaveLength(1);
+  });
+
+  it.each([{}, { tmdbId: "55" }, { tmdbId: 0 }, { tmdbId: 1.5 }, { tmdbId: 55, monitored: false }])(
+    "refuses to add %j",
+    async (body) => {
+      const { request, radarr } = await set();
+      expect((await add(request, body)).status).toBe(400);
+      expect(radarr.requests).toEqual([]);
+    }
+  );
+
+  it("needs the password, and Radarr", async () => {
+    const { request } = await start();
+    const init = { method: "POST", body: '{"tmdbId":55}' };
+    expect((await request("/movies", { ...init, headers: { authorization: "" } })).status).toBe(401);
+    expect(await request("/movies", init)).toMatchObject({ status: 501, body: { code: "radarr-not-configured" } });
+  });
+
+  it("keeps the libraries apart", async () => {
+    const season = (() => ({ json: anilistPage([SHOWS[1], SHOWS[2]]) })) satisfies Respond;
+    const list = async (radarr?: string, sonarr?: string) =>
+      (await (await start({ anilist: season, radarr, sonarr })).request("/seasons/2023/fall")).body;
+    const both = await fakeRadarr({ onTmdb, library: [{ tmdbId: 55, title: "A" }] });
+    expect(await list(both.baseUrl)).toMatchObject({
+      library: { status: "ok" },
+      movieLibrary: { status: "ok" },
+      shows: [{ inLibrary: true }, { inLibrary: true }],
+    });
+    expect(await list((await fakeRadarr({ onTmdb })).baseUrl, await unusedAddress())).toMatchObject({
+      library: { status: "error" },
+      movieLibrary: { status: "ok" },
+      shows: [{ inLibrary: null }, { inLibrary: false }],
+    });
+    const broken = await fakeRadarr({
+      onTmdb,
+      override: ({ url }) => (url === "/movie" ? { status: 401, text: "" } : undefined),
+    });
+    expect(await list(broken.baseUrl)).toMatchObject({
+      library: { status: "ok" },
+      movieLibrary: { status: "error", message: expect.stringContaining("RADARR_API_KEY") as unknown },
+      shows: [{ inLibrary: true }, { match: { status: "matched" }, inLibrary: null }],
+    });
+    expect(await list()).toMatchObject({
+      movieLibrary: { status: "not-configured" },
+      shows: [{ inLibrary: true }, { inLibrary: null }],
+    });
+  });
+});
+
+it("briefly remembers that AniList does not have a show", async () => {
+  const { candidates, anilist: stub } = await start();
+  expect((await candidates(4)).status).toBe(404);
+  const asked = stub.requests.length;
+  expect((await candidates(4)).status).toBe(404);
+  expect(stub.requests).toHaveLength(asked);
 });

@@ -1,5 +1,6 @@
 import type { UpstreamError } from "../errors";
 import type { ServiceStatus, Status } from "../models";
+import type { Radarr } from "./radarr";
 import type { Sonarr } from "./sonarr";
 
 /** How long a result is good for, unless a new one is asked for. */
@@ -53,14 +54,23 @@ export class RecentCalls {
 
 export interface StatusServices {
   sonarr: Pick<Sonarr, "check">;
+  /** Undefined if it is not set up. */
+  radarr?: Pick<Radarr, "check">;
   tvdb: RecentCalls;
   anilist: RecentCalls;
 }
+
+const RADARR_NOT_CONFIGURED: ServiceStatus = {
+  state: "not-configured",
+  reason: "Radarr is optional. To add movies, set the RADARR_ settings and restart Animetarr.",
+  lastChecked: null,
+};
 
 /** Reports whether the services that Animetarr depends on can be used. */
 export class StatusService {
   private sonarrStatus?: { at: number; status: ServiceStatus };
   private checking?: Promise<ServiceStatus>;
+  private radarrStatus?: { at: number; status: Promise<ServiceStatus> };
 
   constructor(private readonly services: StatusServices) {}
 
@@ -70,16 +80,32 @@ export class StatusService {
    * so for them it makes no difference.
    */
   async get(refresh = false): Promise<Status> {
+    const maxAgeMs = refresh ? MIN_INTERVAL_MS : LIFETIME_MS;
+    const [sonarr, radarr] = await Promise.all([this.getSonarr(maxAgeMs), this.getRadarr(maxAgeMs)]);
     return {
-      sonarr: await this.getSonarr(refresh ? MIN_INTERVAL_MS : LIFETIME_MS),
-      radarr: {
-        state: "not-configured",
-        reason: "Adding movies to Radarr is not supported yet.",
-        lastChecked: null,
-      },
+      sonarr,
+      radarr,
       tvdb: this.services.tvdb.status(),
       anilist: this.services.anilist.status(),
     };
+  }
+
+  private getRadarr(maxAgeMs: number): Promise<ServiceStatus> {
+    const { radarr } = this.services;
+    if (!radarr) return Promise.resolve(RADARR_NOT_CONFIGURED);
+    if (this.radarrStatus && Date.now() - this.radarrStatus.at < maxAgeMs) {
+      return this.radarrStatus.status;
+    }
+    // Everybody who asks in the meantime gets the same check, which takes a few
+    // seconds at most.
+    const status = radarr
+      .check()
+      .then((result) => ({ ...result, lastChecked: new Date().toISOString() }));
+    this.radarrStatus = { at: Date.now(), status };
+    status.catch(() => {
+      this.radarrStatus = undefined;
+    });
+    return status;
   }
 
   private async getSonarr(maxAgeMs: number): Promise<ServiceStatus> {

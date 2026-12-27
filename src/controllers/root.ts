@@ -12,10 +12,10 @@ export function findUiPath(): string {
   return uiPath;
 }
 
-/** Everything comes from this server, except the covers of the shows. */
+/** Everything comes from this server, except the covers of the shows and the posters of movies. */
 const POLICY = [
   "default-src 'self'",
-  "img-src 'self' data: https://*.anilist.co",
+  "img-src 'self' data: https://*.anilist.co https://image.tmdb.org",
   // Angular adds the styles of a component when it is first shown.
   "style-src 'self' 'unsafe-inline'",
   "base-uri 'self'",

@@ -21,7 +21,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
 
   const { status, ...body } = toResponse(error);
   if (status >= 500) {
-    const detail = error instanceof HttpError ? error.message : describeUnexpected(error);
+    const detail = error instanceof HttpError ? printable(error.message) : describeUnexpected(error);
     console.error(`${req.method} ${printable(req.baseUrl + req.path)} failed (${status}): ${detail}`);
   }
   if (res.destroyed) return;

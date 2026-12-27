@@ -37,6 +37,7 @@ import {
 import { matchMovie } from "./movies";
 import { SharedWork } from "./sharedWork";
 import { normalizeTitle, plainTitle } from "./titles";
+import type { Radarr } from "./radarr";
 import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
 
 /**
@@ -67,7 +68,7 @@ const RELATIONS_OF_EXTRAS = [...RELATIONS, { type: "SEQUEL", points: 45, verb: "
 /** How far the dates of a mapped season may be from those of the show. */
 const MAX_DAYS_OFF = 31;
 
-/** Failed shows in a row after which TheTVDB counts as unavailable. */
+/** Failed requests in a row after which a service counts as unavailable. */
 const MAX_FAILURES = 3;
 /** Searches for one show, which only the hardest ones need. */
 const MAX_QUERIES = 5;
@@ -89,6 +90,8 @@ const WITHIN_REACH = 15;
 
 export interface MatcherServices {
   tvdb: TVDB;
+  /** Undefined if it is not set up. Then only movies in the mapping are matched. */
+  radarr?: Radarr;
   idMap: IdMap;
   overrides: MatchOverrides;
   cache: MatchCache;
@@ -143,12 +146,12 @@ export class Matcher {
   private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
     // Each show is shared with every load that lists it, whatever else that
     // lists: another route, or the season that it continues from.
-    const outage = new Outage();
+    const outages = { tvdb: new Outage(), radarr: new Outage() };
     return Promise.all(
       others.map((show) =>
         this.matching.run(
           `${show.id}:${this.inputsOf(show)}`,
-          (shared) => this.findOne(show, new Asking(outage, shared)),
+          (shared) => this.findOne(show, new Asking(outages, shared)),
           signal
         )
       )
@@ -197,11 +200,14 @@ export class Matcher {
     const related = isMainShow(show)
       ? RELATIONS.flatMap(({ type }) => relatedAnime(show, type))
       : (show.relations?.edges ?? []).map(({ node }) => node);
-    const inputs = [
+    const inputs: unknown[] = [
       [show.title, show.synonyms, show.startDate, show.format, show.countryOfOrigin],
       idMap.get(show.id),
       related.map(({ id, title }) => [id, title, idMap.get(id)]),
     ];
+    // So that nothing found without Radarr is kept once it is set up. Change the
+    // number with the rules for that. Without Radarr, the old matches still hold.
+    if (show.format === Format.MOVIE && this.services.radarr) inputs.push(["radarr", 1]);
     return createHash("sha256").update(JSON.stringify(inputs)).digest("base64url").slice(0, 22);
   }
 
@@ -221,12 +227,16 @@ export class Matcher {
     show: AnichartMedia,
     asking: Asking
   ): Promise<{ match: CachedMatch; isChecked: boolean }> {
-    const { tvdb, idMap } = this.services;
+    const { tvdb, radarr, idMap } = this.services;
     const ids = idMap.get(show.id);
     if (show.format === Format.MOVIE) {
-      return matchMovie(show, ids?.tmdbMovieIds ?? [], (tmdbId) =>
-        asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal))
-      );
+      return matchMovie(show, ids?.tmdbMovieIds ?? [], {
+        find: (tmdbId) => asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal)),
+        radarr: radarr && {
+          get: (tmdbId) => asking.guard((signal) => radarr.getMovie(tmdbId, signal), "radarr"),
+          search: (title) => asking.guard((signal) => radarr.searchMovies(title, signal), "radarr"),
+        },
+      });
     }
     const lookUp = new LookUp(tvdb, asking);
     const facts = this.describe(show);
@@ -322,7 +332,7 @@ export class Matcher {
   }
 }
 
-/** Notices that TheTVDB doesn't answer, from the requests of one load. */
+/** Notices that a service doesn't answer, from the requests of one load. */
 class Outage {
   private failures = 0;
   private readonly over = new AbortController();
@@ -339,30 +349,32 @@ class Outage {
   }
 }
 
+type Outages = Record<"tvdb" | "radarr", Outage>;
+
 /**
- * Asks TheTVDB about one show, as long as somebody waits for it and there is
- * no outage. That also stops the requests that still wait for their turn.
+ * Asks about one show, as long as somebody waits for it and the service has no
+ * outage. That also stops the requests that still wait for their turn.
  */
 class Asking {
-  private readonly signal: AbortSignal;
-
   constructor(
-    private readonly outage: Outage,
+    private readonly outages: Outages,
     private readonly closed: AbortSignal
-  ) {
-    this.signal = AbortSignal.any([closed, outage.signal]);
-  }
+  ) {}
 
-  async guard<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    this.outage.signal.throwIfAborted();
+  async guard<T>(
+    work: (signal: AbortSignal) => Promise<T>,
+    service: keyof Outages = "tvdb"
+  ): Promise<T> {
+    const outage = this.outages[service];
+    outage.signal.throwIfAborted();
     try {
-      const result = await work(this.signal);
-      this.outage.succeeded();
+      const result = await work(AbortSignal.any([this.closed, outage.signal]));
+      outage.succeeded();
       return result;
     } catch (error) {
       this.closed.throwIfAborted();
-      this.outage.signal.throwIfAborted();
-      if (error instanceof UpstreamError) this.outage.failed(error);
+      outage.signal.throwIfAborted();
+      if (error instanceof UpstreamError) outage.failed(error);
       throw error;
     }
   }

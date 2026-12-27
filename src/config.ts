@@ -36,23 +36,27 @@ const port = z
 const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
 const unquoted = required.transform(unquote);
 
+const address = unquoted
+  .refine(isHttpUrl, {
+    error: "must be an http:// or https:// address without a user name",
+  })
+  .transform((value) => value.replace(/\/+$/, ""));
+
+// It is sent as a header, where other characters are not allowed.
+const arrKey = required.transform((value) => value.trim()).refine(
+  (value) => /^[\x21-\x7e]+$/.test(value),
+  { error: "contains spaces or characters that an API key cannot have" }
+);
+
+// Only adding needs it, so a bad value doesn't stop the server.
+const profileId = unquoted.transform((value) => (/^\d+$/.test(value) ? value : undefined));
+
 const settings = z.object({
   API_PORT: port,
   PASSWORD: required,
-  SONARR_API_BASE_URL: unquoted
-    .refine(isHttpUrl, {
-      error: "must be an http:// or https:// address without a user name",
-    })
-    .transform((value) => value.replace(/\/+$/, "")),
-  // It is sent as a header, where other characters are not allowed.
-  SONARR_API_KEY: required.transform((value) => value.trim()).refine(
-    (value) => /^[\x21-\x7e]+$/.test(value),
-    { error: "contains spaces or characters that an API key cannot have" }
-  ),
-  // Only adding needs it, so a bad value doesn't stop the server.
-  SONARR_QUALITY_PROFILE_ID: unquoted.transform((value) =>
-    /^\d+$/.test(value) ? value : undefined
-  ),
+  SONARR_API_BASE_URL: address,
+  SONARR_API_KEY: arrKey,
+  SONARR_QUALITY_PROFILE_ID: profileId,
   SONARR_BASE_PATH: required,
   TVDB_API_KEY: optional,
   TVDB_PIN: optional,
@@ -90,11 +94,52 @@ const settings = z.object({
     .transform((value) => (value === "" ? undefined : new URL(value).origin)),
 });
 
+/** From which stage on Radarr looks for a movie, with its own names for them. */
+const AVAILABILITIES = ["announced", "inCinemas", "released"] as const;
+
+const radarrSettings = z.object({
+  RADARR_API_BASE_URL: address,
+  RADARR_API_KEY: arrKey,
+  RADARR_QUALITY_PROFILE_ID: profileId,
+  RADARR_BASE_PATH: required,
+  RADARR_MINIMUM_AVAILABILITY: z
+    .string()
+    .default("")
+    .transform((value) => unquote(value) || "released")
+    .transform((value) => AVAILABILITIES.find((one) => one.toLowerCase() === value.toLowerCase()))
+    .refine((value) => value !== undefined, {
+      error: `must be ${AVAILABILITIES.slice(0, -1).join(", ")} or ${AVAILABILITIES.at(-1)}`,
+    }),
+});
+
+/** Those that have no default, so that any of them means that Radarr is wanted. */
+const RADARR_REQUIRED = [
+  "RADARR_API_BASE_URL",
+  "RADARR_API_KEY",
+  "RADARR_QUALITY_PROFILE_ID",
+  "RADARR_BASE_PATH",
+];
+
 const dataSettings = z.object({
   DATA_DIR: z.string().default("").transform((value) => unquote(value) || undefined),
   /** Set by the image, not by users, so that a mounted .env can set DATA_DIR. */
   IMAGE_DATA_DIR: optional,
 });
+
+interface ArrConfig {
+  baseUrl: string;
+  apiKey: string;
+  /**
+   * Digits, kept as text because that is how it is sent to Sonarr. Undefined
+   * if the setting is not a whole number; then nothing can be added.
+   */
+  qualityProfileId?: string;
+  rootFolderPath: string;
+}
+
+export interface RadarrConfig extends ArrConfig {
+  minimumAvailability: (typeof AVAILABILITIES)[number];
+}
 
 export interface Config {
   port: number;
@@ -105,16 +150,9 @@ export interface Config {
   frameAncestors: string[];
   /** The origin at which browsers open the UI, which passkeys need to know. */
   publicUrl?: string;
-  sonarr: {
-    baseUrl: string;
-    apiKey: string;
-    /**
-     * Digits, kept as text because that is how it is sent to Sonarr. Undefined
-     * if the setting is not a whole number; then nothing can be added.
-     */
-    qualityProfileId?: string;
-    rootFolderPath: string;
-  };
+  sonarr: ArrConfig;
+  /** Undefined if it isn't set up, which is fine: movies can't be added then. */
+  radarr?: RadarrConfig;
   tvdb: {
     /** Overrides the built-in application key. */
     apiKey?: string;
@@ -141,14 +179,14 @@ export class ConfigError extends Error {
 
 export function parseConfig(env: Env): Config {
   const result = settings.safeParse(env);
-  if (!result.success) {
-    // Report each setting once, with its first problem.
-    const problems = new Map<string, string>();
-    for (const issue of result.error.issues) {
-      const name = issue.path.join(".");
-      if (!problems.has(name)) problems.set(name, `${name} ${issue.message}`);
+  const wantsRadarr = RADARR_REQUIRED.some((name) => unquote(env[name] ?? ""));
+  const radarr = wantsRadarr ? radarrSettings.safeParse(env) : undefined;
+  if (!result.success || radarr?.success === false) {
+    const problems = [...problemsOf(result.error), ...problemsOf(radarr?.error)];
+    if (radarr?.error) {
+      problems.push("To use Animetarr without Radarr, remove or empty all RADARR_ settings.");
     }
-    throw new ConfigError([...problems.values()]);
+    throw new ConfigError(problems);
   }
   const values = result.data;
   return {
@@ -163,10 +201,27 @@ export function parseConfig(env: Env): Config {
       qualityProfileId: values.SONARR_QUALITY_PROFILE_ID,
       rootFolderPath: values.SONARR_BASE_PATH,
     },
+    radarr: radarr && {
+      baseUrl: radarr.data.RADARR_API_BASE_URL,
+      apiKey: radarr.data.RADARR_API_KEY,
+      qualityProfileId: radarr.data.RADARR_QUALITY_PROFILE_ID,
+      rootFolderPath: radarr.data.RADARR_BASE_PATH,
+      minimumAvailability: radarr.data.RADARR_MINIMUM_AVAILABILITY,
+    },
     tvdb: { apiKey: values.TVDB_API_KEY, pin: values.TVDB_PIN },
     matchThreshold: values.MATCH_THRESHOLD,
     data: readDataConfig(env),
   };
+}
+
+/** Each setting once, with its first problem. */
+function problemsOf(error: z.ZodError | undefined): string[] {
+  const problems = new Map<string, string>();
+  for (const issue of error?.issues ?? []) {
+    const name = issue.path.join(".");
+    if (!problems.has(name)) problems.set(name, `${name} ${issue.message}`);
+  }
+  return [...problems.values()];
 }
 
 /** Only where the data is, for which the other settings needn't be there. */
