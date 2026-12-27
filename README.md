@@ -177,13 +177,25 @@ After launching the client in your browser (most likely from `localhost:3000`), 
 
 The bottom left corner of each card also provides a button to mark(hide) shows that are mismatched (if it's something annoying), as well as a button to search YouTube for a any video previews to help decide if the series is worth your time.
 
+### Matching
+
+Every show of the season is listed. Animetarr works out what it is on TheTVDB, how sure that is from 0 to 100, and why. It tries these in turn:
+
+1. **The community mapping** of AniList to TheTVDB ids, [Fribb/anime-lists](https://github.com/Fribb/anime-lists). Each id is checked against TheTVDB, and its season against the dates there.
+2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
+3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
+
+A match below 85 is shown as uncertain, with the name of the series it might be. Hover over it to see the reasons, and follow the link to check it. You are asked to confirm before it is added. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
+
+`MATCH_THRESHOLD` changes the 85, to a whole number from 1 to 100. In tests with several past seasons, everything that the search found at 85 or more was the right series, and the wrong ones scored 79 or less. So a lower value means fewer questions, but also wrong matches.
+
+Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
+
 ### About mismatches
 
-So when it comes to mismatches the issue is generally that there is a missing alias in the TVDB database. When the series is down in the mismatches you can view the original title of the series we tried to search for that was expected to be found, along with the query that actually hit your incorrect match, rather than the description. A lot of times this is because there is no english translation for a show, or the romaji name is the common accepted one instead, so it may need to be added to the TVDB series tranlation aliases. Once added there, matches tend to show up correctly after their caches update. So help the community, and help yourself and add missing data.
+If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.
 
-## Descriptions on descriptions
-
-The general descriptions come from the TVDB as well, since that is the match data we will be binding into for Sonarr. It has priority. If there is no description on the TVDB even though a match was found (this happens on new/future season shows) we will try to fall back to any data we had from AniList.
+The button in the bottom left corner of a card moves it to the mismatches. There you can see the titles, the best match and the reasons, rather than the description.
 
 ## TVDB API key
 
@@ -191,7 +203,9 @@ Animetarr ships with its own public TheTVDB application key, so no setup is need
 
 ## Where does the data come from?
 
-The scheduling information by season is pulled from the AniList graphql API, and additional supporting details are pulled from the TVDB since we need those to leverage an exact match for Sonarr.
+The shows of each season, with their titles, descriptions and images, come from the AniList GraphQL API. TheTVDB has the series, seasons and dates that they are matched to, since that is what Sonarr uses.
+
+The mapping between the two contains information from [anime-lists](https://github.com/Fribb/anime-lists) by Fribb, which is made available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The license covers the copy in Animetarr's database and the few entries in `src/testing/fixtures` too.
 
 <img src="https://www.thetvdb.com/images/attribution/logo2.png" height="100px" alt="TheTVDB">
 
