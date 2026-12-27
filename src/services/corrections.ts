@@ -26,7 +26,7 @@ import {
 import type { AniList } from "./anichart";
 import type { Matcher } from "./matcher";
 import type { KeyValueStore, MatchOverrides } from "./repositories";
-import { readLibrary, toShowResult } from "./schedule";
+import { readLibrary, type SeriesLibrary, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
 import { ShowLookup } from "./showLookup";
 import {
@@ -141,7 +141,7 @@ export class Corrections {
 
   private async pickerOf(
     target: MatchTarget | null,
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<PickerSeries | null> {
     if (target?.kind !== "series") return null;
@@ -157,7 +157,7 @@ export class Corrections {
 
   private async restoredChoice(
     previous: PreviousDecision | null,
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<RestoredChoice | null> {
     if (!previous) return null;
@@ -254,10 +254,10 @@ export class Corrections {
   }
 
   /** What the library has, or undefined if it is not known (soon enough). */
-  private async library(): Promise<Set<number> | undefined> {
+  private async library(): Promise<SeriesLibrary | undefined> {
     const { sonarr, libraryWaitMs = LIBRARY_WAIT_MS } = this.services;
     const read = readLibrary(sonarr).then(
-      ({ ids }) => ids,
+      ({ series }) => series,
       () => undefined
     );
     let timer: NodeJS.Timeout | undefined;
@@ -295,7 +295,7 @@ export class Corrections {
     parsed: Query,
     kind: "series" | "movie",
     show: ShowFacts,
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<CandidateSearch> {
     switch (parsed.type) {
@@ -329,7 +329,7 @@ export class Corrections {
   private async byReference(
     reference: SeriesReference,
     show: ShowFacts,
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<{ results: SeriesCandidate[]; message: string | null }> {
     const tvdbId = await this.resolve(reference, signal);
@@ -354,7 +354,7 @@ export class Corrections {
   private async searchByText(
     text: string,
     show: ShowFacts,
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<SeriesCandidate[]> {
     const found = await this.services.tvdb.searchSeries(text, undefined, signal);
@@ -394,7 +394,7 @@ export class Corrections {
   /** Add what a person needs to the candidates that are already rated. */
   private async enrich(
     candidates: MatchCandidate[],
-    ids: Set<number> | undefined,
+    ids: SeriesLibrary | undefined,
     signal: AbortSignal
   ): Promise<PickerCandidate[]> {
     const result = await Promise.all(
@@ -457,7 +457,7 @@ function previousOf(current: MatchOverride | undefined): { previous?: PreviousDe
   return current?.state === "not-listed" ? { previous: { state: "not-listed" } } : {};
 }
 
-function withLibrary(series: Omit<PickerSeries, "inLibrary">, ids: Set<number> | undefined): PickerSeries {
+function withLibrary(series: Omit<PickerSeries, "inLibrary">, ids: SeriesLibrary | undefined): PickerSeries {
   return { ...series, inLibrary: ids ? ids.has(series.tvdbId) : null };
 }
 
@@ -492,7 +492,7 @@ function rate(show: ShowFacts, series: SeriesFacts) {
 function toCandidate(
   series: Omit<PickerSeries, "inLibrary">,
   rated: { target: SeriesTarget; confidence: number; reasons: string[]; pinned?: number },
-  ids: Set<number> | undefined
+  ids: SeriesLibrary | undefined
 ): SeriesCandidate {
   const season = rated.pinned ?? rated.target.season;
   return {

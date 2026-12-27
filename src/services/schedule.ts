@@ -6,9 +6,11 @@ import {
   anichartMediaSchema,
   type Availability,
   type CorrectedShow,
-  Format,
+  type LibrarySeason,
+  type LibrarySeries,
   type Season,
   type SeasonResult,
+  type MatchTarget,
   type ShowMatch,
 } from "../models";
 import type { AniList } from "./anichart";
@@ -66,7 +68,7 @@ export async function getSeason(
       })),
     };
   };
-  const [{ shows, music, continuing }, { library, ids }] = await Promise.all([
+  const [{ shows, music, continuing }, { library, series }] = await Promise.all([
     load(),
     readLibrary(sonarr),
   ]);
@@ -78,41 +80,37 @@ export async function getSeason(
     music,
     continuing,
     shows: shows.map((show) => ({
-      ...toShowResult(show, ids),
+      ...toShowResult(show, series),
       isContinuing: show.isContinuing,
     })),
   };
 }
 
 /**
- * @param ids What the library has, or undefined if that is not known.
+ * @param library What Sonarr has, or undefined if that is not known.
  * @returns All but `isContinuing`, which depends on the season that lists it.
  */
 export function toShowResult(
   { media, match }: { media: AnichartMedia; match: ShowMatch },
-  ids?: Set<number>
+  library?: SeriesLibrary
 ): CorrectedShow {
   return {
     media: toMedia(media),
     match,
     // Movies are in another library, which is not supported yet.
-    inLibrary: ids && match.target?.kind === "series" ? ids.has(match.target.tvdbId) : null,
+    inLibrary: library && match.target?.kind === "series" ? library.has(match.target.tvdbId) : null,
+    librarySeason: library ? findLibrarySeason(match.target, library) : null,
   };
 }
 
-/** What the old /schedule route lists: first TV, then ONA. */
-export async function getLegacyShows(
-  { anilist, matcher, kv }: Omit<ScheduleServices, "sonarr">,
-  year: number,
-  season: Season,
-  signal: AbortSignal
-): Promise<{ media: AnichartMedia; match: ShowMatch }[]> {
-  const all = await getShows({ anilist, kv }, "season", year, season, signal);
-  const shows = [Format.TV, Format.ONA].flatMap((format) =>
-    all.filter((show) => show.format === format)
-  );
-  const matches = await matcher.matchAll(shows, signal);
-  return shows.map((media, index) => ({ media, match: matches[index] }));
+function findLibrarySeason(target: MatchTarget | null, library: SeriesLibrary): LibrarySeason | null {
+  if (target?.kind !== "series" || target.season === null) return null;
+  const series = library.get(target.tvdbId);
+  if (!series?.seasons) return null;
+  const season = series.seasons.find((one) => one.season === target.season);
+  if (!season) return "not-listed";
+  // Nothing is downloaded for a series that isn't monitored itself.
+  return season.monitored && series.monitored !== false ? "monitored" : "not-monitored";
 }
 
 type List = "season" | "music" | "continuing";
@@ -156,11 +154,15 @@ async function getShows(
   return shows;
 }
 
+/** The series in Sonarr, by TheTVDB id. */
+export type SeriesLibrary = ReadonlyMap<number, LibrarySeries>;
+
 export async function readLibrary(
   sonarr: Sonarr
-): Promise<{ library: Availability; ids?: Set<number> }> {
+): Promise<{ library: Availability; series?: SeriesLibrary }> {
   try {
-    return { library: { status: "ok" }, ids: new Set(await sonarr.getAllSeriesIds()) };
+    const all = await sonarr.getLibrary();
+    return { library: { status: "ok" }, series: new Map(all.map((one) => [one.tvdbId, one])) };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     return { library: { status: "error", message: error.message } };

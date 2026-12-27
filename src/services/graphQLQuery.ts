@@ -3,8 +3,7 @@ const PER_PAGE = 50;
 
 /**
  * The fields of a show, for every query that asks for shows: they are what
- * anichartMediaSchema needs. The old /schedule route passes them all on, so
- * `hashtag`, `rankings` and `airingSchedule` can go when it does.
+ * anichartMediaSchema needs.
  */
 export const mediaFields = `{
   id
@@ -35,7 +34,6 @@ export const mediaFields = `{
   episodes
   source(version: 2)
   countryOfOrigin
-  hashtag
   averageScore
   meanScore
   favourites
@@ -56,12 +54,6 @@ export const mediaFields = `{
   externalLinks {
     site
     url
-  }
-  rankings {
-    rank
-    type
-    season
-    allTime
   }
   studios(isMain: true) {
     nodes {
@@ -89,15 +81,6 @@ export const mediaFields = `{
   nextAiringEpisode {
     episode
     airingAt
-  }
-  airingSchedule(
-    notYetAired: true
-    perPage: 2
-  ) {
-    nodes {
-      episode
-      airingAt
-    }
   }
 }`;
 

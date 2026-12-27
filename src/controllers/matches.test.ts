@@ -570,13 +570,6 @@ describe("PUT /matches/:anilistId", () => {
     expect(await listed(1)).toEqual(read(withMatch, body).match);
   });
 
-  it("applies at once to the old /schedule route", async () => {
-    const { put, request } = await start();
-    await put(3, series9(null));
-    const { body } = await request("/schedule/2023/fall");
-    expect(body).toMatchObject([{}, { data: { id: 3 }, tvdbId: 9, matchStatus: "matched" }]);
-  });
-
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
     expect(await put(1, series9(null))).toMatchObject({
