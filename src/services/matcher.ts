@@ -26,6 +26,7 @@ import {
   type SeriesFacts,
   type ShowFacts,
 } from "./scoring";
+import { SharedWork } from "./sharedWork";
 import { normalizeTitle } from "./titles";
 import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
 
@@ -79,6 +80,8 @@ export interface MatcherServices {
 }
 
 export class Matcher {
+  private readonly matching = new SharedWork<ShowMatch[]>();
+
   /** @param threshold Matches with a lower confidence need to be reviewed. */
   constructor(
     private readonly services: MatcherServices,
@@ -93,11 +96,23 @@ export class Matcher {
    */
   async matchAll(shows: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
     await this.services.idMap.ready();
+    const decided = new Map<number, ShowMatch>();
+    for (const { id } of shows) {
+      const override = this.services.overrides.get(id);
+      if (override) decided.set(id, fromOverride(override));
+    }
+    // The decisions are not shared, so a new one counts from the next load on.
+    const others = shows.filter(({ id }) => !decided.has(id));
+    const key = others.map((show) => `${show.id}:${this.inputsOf(show)}`).join();
+    const found = await this.matching.run(key, (shared) => this.findAll(others, shared), signal);
+    let next = 0;
+    return shows.map(({ id }) => decided.get(id) ?? found[next++]);
+  }
+
+  private findAll(shows: AnichartMedia[], signal: AbortSignal): Promise<ShowMatch[]> {
     const outage = new Outage(signal);
     return Promise.all(
       shows.map(async (show) => {
-        const override = this.services.overrides.get(show.id);
-        if (override) return fromOverride(override);
         try {
           return this.toShowMatch(await this.findOrRecall(show, outage));
         } catch (error) {

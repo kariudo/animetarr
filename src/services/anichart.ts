@@ -6,6 +6,7 @@ import {
   type Season,
 } from "../models";
 import { anichartQuery } from "./graphQLQuery";
+import { SharedWork } from "./sharedWork";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
 /** Far more than any season has; stops a reply that always claims another page. */
@@ -13,6 +14,7 @@ const MAX_PAGES = 20;
 
 export class AniList {
   private readonly client: UpstreamClient;
+  private readonly loading = new SharedWork<AnichartMedia[]>();
 
   constructor(options: Partial<UpstreamOptions> = {}) {
     this.client = new UpstreamClient({
@@ -31,11 +33,24 @@ export class AniList {
   }
 
   /** Get every show of one format in a season. */
-  async getSeasonMedia(
+  getSeasonMedia(
     year: number,
     season: Season,
     format: Format,
     signal?: AbortSignal
+  ): Promise<AnichartMedia[]> {
+    return this.loading.run(
+      `${year} ${season} ${format}`,
+      (shared) => this.load(year, season, format, shared),
+      signal
+    );
+  }
+
+  private async load(
+    year: number,
+    season: Season,
+    format: Format,
+    signal: AbortSignal
   ): Promise<AnichartMedia[]> {
     const items: unknown[] = [];
     let hasNextPage = true;

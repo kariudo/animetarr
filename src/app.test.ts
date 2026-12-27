@@ -40,7 +40,7 @@ beforeEach(() => {
   }
 });
 
-type Respond = (request: ReceivedRequest, count: number) => StubReply;
+type Respond = (request: ReceivedRequest, count: number) => StubReply | Promise<StubReply>;
 
 const startDate = { year: 2023, month: 9, day: 29 };
 /** One show for each title, all of them on the first page. */
@@ -317,6 +317,28 @@ describe("GET /seasons", () => {
     const asked = tvdb.requests.length;
     expect((await request("/seasons/2023/fall")).body).toEqual(body);
     expect(tvdb.requests).toHaveLength(asked);
+  });
+
+  it("asks only once for loads at the same time, even if one is cancelled", async () => {
+    const abort = new AbortController();
+    const { baseUrl, request, anilist, tvdb } = await start({
+      anilist: async (r, count) => {
+        await new Promise((resolve) => setTimeout(resolve, 50)); // All of them have come.
+        abort.abort();
+        return airing("Frieren", "Unknown")(r, count);
+      },
+      tvdb: tvdbWith(found),
+      sonarr: () => ({ json: [] }),
+    });
+    const cancelled = fetch(`${baseUrl}/seasons/2023/fall`, {
+      headers: { authorization },
+      signal: abort.signal,
+    });
+    const others = [request("/seasons/2023/fall"), request("/schedule/2023/fall")];
+    await expect(cancelled).rejects.toThrow();
+    expect((await Promise.all(others)).map(({ status }) => status)).toEqual([200, 200]);
+    expect(anilist.requests).toHaveLength(2); // TV and ONA.
+    expect(tvdb.requests).toHaveLength(4); // The login, two searches and a series.
   });
 
   it("does not take a library that can't be read for an empty one", async () => {

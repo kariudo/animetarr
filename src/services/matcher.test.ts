@@ -325,3 +325,39 @@ describe("when TheTVDB does not answer", () => {
     );
   });
 });
+
+describe("loads at the same time", () => {
+  const replies = {
+    search: () => [found(9, "A Show")],
+    series: () => details(9, "A Show", ["2026-10-04"]),
+  };
+
+  it("share their requests, but not the user's decisions", async () => {
+    const { matcher, overrides, requests } = stubMatcher(replies);
+    const load = () => matcher.matchAll([show(1, "A Show"), show(2, "Other")]);
+    const [first, second] = await Promise.all([load(), load()]);
+    expect(second).toEqual(first);
+    expect(requests).toHaveLength(3);
+
+    const before = load();
+    overrides.set(1, { state: "hidden", kind: "series" });
+    expect((await load()).map(({ status }) => status)).toEqual(["hidden", "unmatched"]);
+    await before;
+  });
+
+  it("go on if one of them is cancelled", async () => {
+    const abort = new AbortController();
+    const { matcher, requests } = stubMatcher({
+      ...replies,
+      search: () => {
+        abort.abort();
+        return replies.search();
+      },
+    });
+    const cancelled = matcher.matchAll([show(1, "A Show")], abort.signal);
+    const other = matcher.matchAll([show(1, "A Show")]);
+    await expect(cancelled).rejects.toThrow("aborted");
+    expect(await other).toMatchObject([{ status: "matched" }]);
+    expect(requests).toEqual(["A Show", "#9"]);
+  });
+});
