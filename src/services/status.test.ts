@@ -162,6 +162,14 @@ describe("the status of recent calls", () => {
     expect(calls.status()).toMatchObject({ state: "not-checked", lastChecked });
   });
 
+  it("has a warning only while the service works", () => {
+    const calls = new RecentCalls("TheTVDB", "TVDB_API_KEY", () => "Your key was rejected.");
+    calls.record();
+    expect(calls.status()).toMatchObject({ state: "connected", reason: "Your key was rejected." });
+    calls.record(failed(500));
+    expect(calls.status()).toMatchObject({ state: "unreachable", reason: "Failed (HTTP 500)." });
+  });
+
   it("has no wrong key for a service without one", () => {
     const calls = new RecentCalls("AniList");
     calls.record(failed(401));

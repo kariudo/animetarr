@@ -72,6 +72,8 @@ describe("TVDB login", () => {
     expect(logins()[2].body).toEqual(logins()[1].body);
     expect(console.warn).toHaveBeenCalledOnce();
     expect(vi.mocked(console.warn).mock.calls.join()).not.toMatch(/custom|1234/);
+    expect(tvdb.keyWarning).toMatch(/^TheTVDB rejected TVDB_API_KEY or TVDB_PIN/);
+    expect(tvdb.keyWarning).not.toMatch(/custom|1234/);
   });
 
   it("is renewed once for all searches when it expires", async () => {

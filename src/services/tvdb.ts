@@ -105,6 +105,13 @@ export class TVDB {
     return this.client.parse(tvdbSlugReplySchema, reply).data.id;
   }
 
+  /** Why the user's own key is not in use although it is set, or undefined. */
+  get keyWarning(): string | undefined {
+    if (!this.customKeyRejected) return undefined;
+    const settings = this.pin ? "TVDB_API_KEY or TVDB_PIN" : "TVDB_API_KEY";
+    return `TheTVDB rejected ${settings}, so Animetarr uses its built-in key. Correct or remove your own.`;
+  }
+
   /** Send a GET request, logging in again once if the login has expired. */
   private async authorizedGet(path: string, signal?: AbortSignal): Promise<unknown> {
     const get = (token: string) =>
