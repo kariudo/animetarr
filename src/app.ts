@@ -5,6 +5,7 @@ import {
   errorHandler,
   matches,
   notFound,
+  passkeys,
   recordAdded,
   root,
   schedule,
@@ -52,6 +53,7 @@ export function createApp({
   // Routes
   app.use("/", root(uiPath));
   app.use("/auth", auth(access));
+  app.use("/passkeys", access.sessionRequired, passkeys(access));
   app.use("/version", version);
   app.use("/series", authorized, recordAdded(prompt), series(services.sonarr));
   app.use("/seasons", authorized, seasons(services));

@@ -95,6 +95,16 @@ describe("parseConfig", () => {
     ]);
   });
 
+  it.each([
+    ["https://Anime.example.com/", "https://anime.example.com"],
+    ['"https://anime.example.com:8443"', "https://anime.example.com:8443"],
+    ["http://[::1]:3000", "http://[::1]:3000"],
+    [" ", undefined],
+    ['""', undefined],
+  ])("reads PUBLIC_URL=%s", (value, expected) => {
+    expect(parseConfig({ ...valid, PUBLIC_URL: value }).publicUrl).toBe(expected);
+  });
+
   it("names every missing setting", () => {
     expect(problemsOf({ PASSWORD: "" })).toEqual([
       "PASSWORD is missing",
@@ -122,6 +132,11 @@ describe("parseConfig", () => {
     ["FRAME_ANCESTORS", "https://s3cret.example;script-src"],
     ["FRAME_ANCESTORS", "https://user@s3cret.example"],
     ["FRAME_ANCESTORS", "javascript:s3cret"],
+    ["PUBLIC_URL", "s3cret.example"],
+    ["PUBLIC_URL", "https://s3cret.example/anime"],
+    ["PUBLIC_URL", "https://user@s3cret.example"],
+    ["PUBLIC_URL", "ftp://s3cret.example"],
+    ["PUBLIC_URL", "https://a.example,https://s3cret.example"],
   ])("names an invalid %s without its value", (name, value) => {
     const problems = problemsOf({ ...valid, [name]: value });
     expect(problems).toHaveLength(1);

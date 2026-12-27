@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { SessionInfo } from "../models/api";
 import { type Auth, requireUi } from "../services/auth";
 import { parseInput } from "./input";
+import { passkeySignIn } from "./passkeys";
 
 const credentials = z.object({ password: z.string(), remember: z.boolean().default(false) });
 
@@ -13,6 +14,8 @@ export function auth(auth: Auth): Router {
     res.set("Cache-Control", "no-store");
     next();
   });
+
+  router.use("/passkey", passkeySignIn(auth));
 
   // GET /auth/session
   router.get("/session", (req, res) => {

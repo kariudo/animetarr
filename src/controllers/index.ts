@@ -1,6 +1,7 @@
 export * from "./auth";
 export * from "./errors";
 export * from "./matches";
+export { passkeys } from "./passkeys";
 export * from "./root";
 export * from "./schedule";
 export * from "./series";

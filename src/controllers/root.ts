@@ -57,7 +57,7 @@ export function root(uiPath: string): Router {
   );
 
   // also serve other Angular routes as index.html
-  router.get(["/dashboard{/*rest}", "/login"], (_req, res) => {
+  router.get(["/dashboard{/*rest}", "/login", "/settings"], (_req, res) => {
     res.set("Cache-Control", "no-cache");
     res.sendFile(join(uiPath, "index.html"), { cacheControl: false });
   });

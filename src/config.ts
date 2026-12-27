@@ -80,6 +80,14 @@ const settings = z.object({
       error: "must be a list of addresses such as https://ha.home.example.com, without a path",
     })
     .transform((origins) => origins.filter((origin) => origin !== undefined)),
+  PUBLIC_URL: z
+    .string()
+    .default("")
+    .transform(unquote)
+    .refine((value) => value === "" || isOrigin(value), {
+      error: "must be an address such as https://animetarr.home.example.com, without a path",
+    })
+    .transform((value) => (value === "" ? undefined : new URL(value).origin)),
 });
 
 const dataSettings = z.object({
@@ -95,6 +103,8 @@ export interface Config {
   trustedProxies: ProxySetting[];
   /** Origins that may show the UI in a frame. */
   frameAncestors: string[];
+  /** The origin at which browsers open the UI, which passkeys need to know. */
+  publicUrl?: string;
   sonarr: {
     baseUrl: string;
     apiKey: string;
@@ -146,6 +156,7 @@ export function parseConfig(env: Env): Config {
     password: values.PASSWORD,
     trustedProxies: values.TRUSTED_PROXIES,
     frameAncestors: values.FRAME_ANCESTORS,
+    publicUrl: values.PUBLIC_URL,
     sonarr: {
       baseUrl: values.SONARR_API_BASE_URL,
       apiKey: values.SONARR_API_KEY,
@@ -175,9 +186,15 @@ export function readDataConfig(env: Env): Config["data"] {
  */
 function parseOrigin(value: string): string | undefined {
   const url = URL.parse(value);
-  // Whatever else it has is part of this too.
-  if (url?.href !== `${url?.origin}/`) return undefined;
+  if (!url || !isOrigin(value)) return undefined;
   return /^https?:\/\/[a-z\d._-]+(:\d+)?$/.test(url.origin) ? url.origin : undefined;
+}
+
+/** Whether it is an http:// or https:// address that has nothing else. */
+function isOrigin(value: string): boolean {
+  const url = URL.parse(value);
+  // Whatever else it has is part of `href` too.
+  return isHttpUrl(value) && url?.href === `${url?.origin}/`;
 }
 
 function isHttpUrl(value: string): boolean {

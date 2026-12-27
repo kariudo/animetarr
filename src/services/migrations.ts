@@ -62,4 +62,24 @@ export const MIGRATIONS: readonly string[] = [
     remembered  INTEGER NOT NULL
   ) STRICT;
   `,
+  // `id` is the credential's own, in base64url. `user_hash` is of the user
+  // handle, which only the passkey itself holds, and the password. `transports`
+  // holds JSON. A session that was started with a passkey ends with it.
+  `
+  CREATE TABLE passkey (
+    id               TEXT PRIMARY KEY NOT NULL,
+    public_key       BLOB NOT NULL,
+    counter          INTEGER NOT NULL,
+    is_synced        INTEGER NOT NULL,
+    transports       TEXT NOT NULL,
+    rp_id            TEXT NOT NULL,
+    user_hash        TEXT NOT NULL,
+    password_changed INTEGER NOT NULL DEFAULT 0,
+    name             TEXT NOT NULL,
+    created_at       INTEGER NOT NULL,
+    last_used_at     INTEGER
+  ) STRICT;
+
+  ALTER TABLE session ADD COLUMN passkey_id TEXT REFERENCES passkey (id) ON DELETE CASCADE;
+  `,
 ];

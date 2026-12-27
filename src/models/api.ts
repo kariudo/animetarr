@@ -2,6 +2,13 @@
 // from here (as "@api"), so there is only one copy of them. Add new ones here.
 //
 // Only types: what the UI imports is erased when it is built.
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/server";
+
+export type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 export type { CandidatesResult, MatchChange, PickerCandidate } from "./Corrections";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { Category, Continuity, Media } from "./Media";
@@ -81,4 +88,75 @@ export interface SupportVisitRequest {
 /** Whether to ask for support. */
 export interface SupportPromptAnswer {
   show: boolean;
+}
+
+/** GET /auth/passkey */
+export interface PasskeySignInInfo {
+  /**
+   * The only origin where signing in with a passkey works, such as
+   * "https://animetarr.example.com". Null if it doesn't work, or if there is no
+   * passkey yet.
+   */
+  origin: string | null;
+}
+
+/**
+ * POST /auth/passkey, with the answer to the options of POST
+ * /auth/passkey/options. Answers 204, or 401 if the passkey is refused.
+ */
+export interface PasskeySignInRequest {
+  response: AuthenticationResponseJSON;
+  remember: boolean;
+}
+
+/** How long saved data lasts: until the server stops, or the container is recreated. */
+export type DataLifetime = "process" | "container" | "lasting";
+
+/** Why passkeys can't be used at the address in PUBLIC_URL. */
+export type PublicUrlProblem = "not-set" | "not-https" | "ip-address";
+
+/** GET /passkeys */
+export interface PasskeySettings {
+  /** PUBLIC_URL, the only origin where passkeys work. Null if it is not set. */
+  origin: string | null;
+  /** Null if there is none. */
+  problem: PublicUrlProblem | null;
+  dataLifetime: DataLifetime;
+  /** The oldest first. */
+  passkeys: Passkey[];
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  /** An ISO date, like the next one. */
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** The host name it was made for. It only works there. */
+  host: string;
+  /**
+   * Why it doesn't work any more: PUBLIC_URL has another host name now, or it
+   * was refused because PASSWORD has changed.
+   */
+  problem: "other-host" | "password-changed" | null;
+  /** This session was started with it, and ends when it is removed. */
+  isCurrent: boolean;
+}
+
+/** POST /passkeys/options. Answers 403 if the password is wrong. */
+export interface PasskeyOptionsRequest {
+  password: string;
+}
+
+export type PasskeyOptions = PublicKeyCredentialCreationOptionsJSON;
+
+/** POST /passkeys, with the answer to those options. Answers with the passkey. */
+export interface AddPasskeyRequest {
+  name: string;
+  response: RegistrationResponseJSON;
+}
+
+/** PATCH /passkeys/:id. DELETE removes it. */
+export interface RenamePasskeyRequest {
+  name: string;
 }

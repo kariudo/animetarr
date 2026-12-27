@@ -247,7 +247,7 @@ export class KeyValueStore {
 }
 
 /** @throws StorageError with a clear message if the database fails. */
-function access<T>(work: () => T): T {
+export function access<T>(work: () => T): T {
   try {
     return work();
   } catch (error) {
@@ -255,7 +255,7 @@ function access<T>(work: () => T): T {
   }
 }
 
-function read<T>(schema: z.ZodType<T>, name: string, query: () => unknown): T | undefined {
+export function read<T>(schema: z.ZodType<T>, name: string, query: () => unknown): T | undefined {
   let problem: string;
   try {
     const row = access(query);

@@ -1,11 +1,13 @@
 // Decides which requests are let through: those of the UI, which has a session,
 // and those of scripts, which send the password with every request.
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { Request, RequestHandler } from "express";
+import type { Request, RequestHandler, Response } from "express";
 
 import { HttpError } from "../errors";
+import type { PasskeySignInRequest } from "../models/api";
 import type { ClientAddresses } from "./clientAddress";
 import { LoginLimiter } from "./loginLimiter";
+import { PasskeyError, type Passkeys } from "./passkeys";
 import type { Sessions } from "./sessions";
 
 /**
@@ -22,13 +24,16 @@ export class Auth {
   // Apart, so that a script with an old password doesn't lock out the UI.
   private readonly signIns = new LoginLimiter();
   private readonly scripts = new LoginLimiter();
+  private readonly confirmations = new LoginLimiter();
+  private readonly unknownPasskeys = new LoginLimiter();
   private readonly passwordHash: Buffer;
   private readonly encodedHashes: Buffer[];
 
   constructor(
     password: string,
     readonly sessions: Sessions,
-    private readonly clients: ClientAddresses
+    private readonly clients: ClientAddresses,
+    readonly passkeys: Passkeys
   ) {
     this.passwordHash = hash(password);
     this.encodedHashes = [hash(Buffer.from(password, "utf8").toString("base64"))];
@@ -45,6 +50,60 @@ export class Auth {
       timingSafeEqual(hash(password), this.passwordHash)
     );
   }
+
+  /**
+   * Check the password of someone who is signed in already. Counted apart, so
+   * that others, who can't get here, can't use up the attempts.
+   *
+   * @throws HttpError if it is wrong. Not with 401, which ends a session in the UI.
+   */
+  async confirmPassword(req: Request, password: string): Promise<void> {
+    await this.attempt(
+      req,
+      this.confirmations,
+      "Confirming the password",
+      "That password is not right.",
+      () => timingSafeEqual(hash(password), this.passwordHash),
+      403
+    );
+  }
+
+  /**
+   * Start a session with a passkey.
+   *
+   * Only passkeys that aren't registered are limited. Nobody can guess the
+   * signature of a passkey, nor its id. So whoever sends the id of a registered
+   * one is never made to wait because of what others at the same address did.
+   *
+   * @throws HttpError if the passkey is refused.
+   */
+  async signInWithPasskey(
+    req: Request,
+    res: Response,
+    { response, remember }: PasskeySignInRequest
+  ): Promise<void> {
+    const challenge = this.passkeys.challenges.take(req, res, "sign-in");
+    const name = "Sign-in with a passkey";
+    if (!this.passkeys.isKnown(response.id)) {
+      const message = "Animetarr doesn't know this passkey. It may have been removed. Use the password instead.";
+      await this.attempt(req, this.unknownPasskeys, name, message, () => false);
+    }
+    try {
+      await this.passkeys.verifySignIn(response, challenge);
+    } catch (error) {
+      if (error instanceof PasskeyError) logFailure(name, await this.clients.of(req), error.reason);
+      throw error;
+    }
+    this.sessions.start(req, res, { remember, passkeyId: response.id });
+  }
+
+  /** Lets a request through only if it has a session. For what scripts can't do. */
+  readonly sessionRequired: RequestHandler = (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (!this.sessions.resume(req, res)) throw new HttpError(401, "Sign in first.");
+    if (!isReadOnly(req)) requireUi(req);
+    next();
+  };
 
   /** Lets a request through if it has a session or the password. */
   readonly required: RequestHandler = async (req, res, next) => {
@@ -76,7 +135,8 @@ export class Auth {
     limiter: LoginLimiter,
     name: string,
     message: string,
-    isRight: () => boolean
+    isRight: () => boolean,
+    status = 401
   ): Promise<void> {
     const client = await this.clients.of(req);
     // From here on nothing waits, so attempts at the same time can't slip by.
@@ -92,8 +152,8 @@ export class Auth {
     const succeeded = isRight();
     limiter.record(client, succeeded);
     if (succeeded) return;
-    console.log(`${new Date().toLocaleString()}: ${name} failed, from ${client || "unknown"}.`);
-    throw new HttpError(401, message);
+    logFailure(name, client);
+    throw new HttpError(status, message);
   }
 }
 
@@ -115,6 +175,11 @@ export function requireUi(req: Request): void {
   if (!isFromUi(req)) {
     throw new HttpError(403, `The header "X-Requested-With: ${UI_NAME}" is missing.`);
   }
+}
+
+function logFailure(name: string, client: string, reason?: string): void {
+  const why = reason ? `: ${reason}` : "";
+  console.log(`${new Date().toLocaleString()}: ${name} failed, from ${client || "unknown"}${why}.`);
 }
 
 /** Of equal length, as a comparison in constant time needs. */
