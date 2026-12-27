@@ -19,10 +19,12 @@ export interface UpstreamOptions extends Partial<RateLimits> {
   retryDelayMs?: number;
   /** Fail instead of retrying when the service asks for a longer wait. */
   maxRetryAfterMs?: number;
+  /** Called with the outcome of every request that was not cancelled. */
+  onResult?: (error?: UpstreamError) => void;
 }
 
 export interface UpstreamRequest {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT";
   headers?: Record<string, string>;
   /** Sent as JSON. */
   body?: unknown;
@@ -73,6 +75,21 @@ export class UpstreamClient {
     request: UpstreamRequest,
     allowUnchanged = false
   ): Promise<Reply> {
+    try {
+      const reply = await this.attempt(path, request, allowUnchanged);
+      this.options.onResult?.();
+      return reply;
+    } catch (error) {
+      if (error instanceof UpstreamError) this.options.onResult?.(error);
+      throw error;
+    }
+  }
+
+  private async attempt(
+    path: string,
+    request: UpstreamRequest,
+    allowUnchanged: boolean
+  ): Promise<Reply> {
     const { retryDelayMs = RETRY_DELAY_MS, maxRetryAfterMs = 60_000 } = this.options;
     for (let attempt = 1; ; attempt++) {
       let reply: Reply;
@@ -108,7 +125,7 @@ export class UpstreamClient {
     const result = schema.safeParse(body);
     if (!result.success) {
       console.warn(`Unexpected reply from ${this.service}: ${describeIssues(result.error, "reply")}`);
-      throw this.error("invalid-response", "sent an unexpected reply");
+      throw this.unexpectedReply();
     }
     return result.data;
   }
@@ -129,10 +146,14 @@ export class UpstreamClient {
         );
       }
     }
-    if (items.length > 0 && valid.length === 0) {
-      throw this.error("invalid-response", "sent an unexpected reply");
-    }
+    if (items.length > 0 && valid.length === 0) throw this.unexpectedReply();
     return valid;
+  }
+
+  private unexpectedReply(): UpstreamError {
+    const error = this.error("invalid-response", "sent an unexpected reply");
+    this.options.onResult?.(error);
+    return error;
   }
 
   /**
