@@ -41,23 +41,58 @@ You can also just make a copy of the `docker-compose.template.yml` as `docker-co
 
 There are two components: the Server (nodejs server) and the UI (Angular web client). To run the development assets and/or debug:
 
+Node.js 26 or later is required for the server.
+
+### Build the client UI
+
+The server only starts once the UI has been built into `dist/ui`. The UI still uses Angular 12, which needs an older Node.js such as version 16:
+
+```shell
+$ npm --prefix animetarr-ui ci
+$ npm run build:ui
+```
+
+If you don't have Node.js 16, you can build the UI with Docker instead:
+
+```shell
+$ docker build --target ui -t animetarr-ui .
+$ docker create --name animetarr-ui animetarr-ui
+$ mkdir -p dist
+$ docker cp animetarr-ui:/build/dist/ui dist/
+$ docker rm animetarr-ui
+```
+
 ### Start the server
 
 You will need to make your `.env` file to reflect your settings. You can start by copying the `.env.example` file to `.env` and entering your approparite values.
 
-> Note: the server will only start if the UI has been built with angular already (see below).
-
 ```shell
+$ npm ci
+$ npm run build
 $ npm start
 ```
 
-### Build the client UI
+While developing, `npm run dev` runs the server from source and restarts it on changes.
 
-The client static site content can be built with the Angular CLI.
+### Checks
 
 ```shell
-$ cd animetarr-ui
-$ ng serve --watch
+$ npm run lint
+$ npm run typecheck
+$ npm test
+```
+
+These, the server build and a Docker build also run in CI for every pull request.
+
+### Releasing
+
+`npm version <patch|minor|major>` runs the checks, then commits and tags the new version. It no longer pushes or publishes anything, so do that yourself afterwards:
+
+```shell
+$ git push --follow-tags
+$ docker build -t kariudo/animetarr:latest -t kariudo/animetarr:<version> .
+$ docker push kariudo/animetarr:latest
+$ docker push kariudo/animetarr:<version>
 ```
 
 ## Now what?
