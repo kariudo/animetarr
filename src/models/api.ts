@@ -3,6 +3,7 @@
 //
 // Only types: what the UI imports is erased when it is built.
 export type { AnichartMedia } from "./AnichartMedia";
+export type { CandidatesResult, MatchChange, PickerCandidate } from "./Corrections";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { LibraryStatus, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, SeasonsAdded } from "./SonarrSeries";

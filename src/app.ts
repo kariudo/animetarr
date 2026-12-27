@@ -3,6 +3,7 @@ import express, { type Express } from "express";
 import {
   auth,
   errorHandler,
+  matches,
   notFound,
   recordAdded,
   root,
@@ -15,12 +16,14 @@ import {
   version,
 } from "./controllers";
 import { type Auth, refuseOtherSites } from "./services/auth";
+import type { Corrections } from "./services/corrections";
 import type { ScheduleServices } from "./services/schedule";
 import type { StatusService } from "./services/status";
 import { SupportPrompt } from "./services/support";
 
 export interface AppOptions extends ScheduleServices {
   auth: Auth;
+  corrections: Corrections;
   /** Directory of the built UI. */
   uiPath: string;
   status: StatusService;
@@ -29,6 +32,7 @@ export interface AppOptions extends ScheduleServices {
 export function createApp({
   auth: access,
   uiPath,
+  corrections,
   status: statusService,
   ...services
 }: AppOptions): Express {
@@ -49,6 +53,7 @@ export function createApp({
   app.use("/version", version);
   app.use("/series", authorized, recordAdded(prompt), series(services.sonarr));
   app.use("/seasons", authorized, seasons(services));
+  app.use("/matches", authorized, matches(corrections));
   app.use("/status", authorized, status(statusService));
   app.use("/schedule", authorized, schedule(services));
   app.use("/support", authorized, support(prompt));

@@ -45,7 +45,7 @@ describe("openDatabase", () => {
     const path = newFile();
     const first = open(path, MIGRATIONS.slice(0, 1));
     first.exec(`
-      INSERT INTO match_override VALUES (1, 'series', 'matched', 9, 2, NULL, 0);
+      INSERT INTO match_override (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at) VALUES (1, 'series', 'matched', 9, 2, NULL, 0);
       INSERT INTO match_cache VALUES (1, '1', 'null', 'search', 0, '[]', 0, 9e15);
     `);
     first.close();

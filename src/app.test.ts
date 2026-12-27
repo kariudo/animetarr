@@ -5,13 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 
 import { createApp } from "./app";
 import { AniList } from "./services/anichart";
-import { Auth } from "./services/auth";
-import { ClientAddresses } from "./services/clientAddress";
+import { Corrections } from "./services/corrections";
 import { openDatabase } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
-import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
 import { TVDB } from "./services/tvdb";
@@ -23,6 +21,7 @@ import {
   stubService,
   unusedAddress,
 } from "./testing/stubServer";
+import { testAuth } from "./testing/testAuth";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -99,26 +98,34 @@ async function start(
   onTestFinished(() => db.close());
   const kv = new KeyValueStore(db);
   const calls = { tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"), anilist: new RecentCalls("AniList") };
+  const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record });
+  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record });
+  const overrides = new MatchOverrides(db);
+  const matcher = new Matcher(
+    { tvdb: tvdbClient, idMap: new IdMap(kv), overrides, cache: new MatchCache(db, "test") },
+    85
+  );
   const sonarrService = new Sonarr(
     { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick
   );
   const baseUrl = await listen(
     createApp({
-      auth: new Auth(PASSWORD, new Sessions(db, PASSWORD), new ClientAddresses()),
+      auth: testAuth(PASSWORD, db),
       uiPath,
       kv,
-      anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record }),
-      matcher: new Matcher(
-        {
-          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record }),
-          idMap: new IdMap(kv),
-          overrides: new MatchOverrides(db),
-          cache: new MatchCache(db, "test"),
-        },
-        85
-      ),
+      anilist: aniList,
+      matcher,
       sonarr: sonarrService,
+      corrections: new Corrections({
+        anilist: aniList,
+        tvdb: tvdbClient,
+        matcher,
+        overrides,
+        sonarr: sonarrService,
+        kv,
+        libraryWaitMs: 100,
+      }),
       status: new StatusService({ sonarr: sonarrService, ...calls }),
     })
   );
@@ -158,6 +165,9 @@ describe("requests", () => {
     "GET /series/library",
     "GET /seasons/2023/fall",
     "GET /schedule/2023/fall",
+    "GET /matches/1/candidates",
+    "PUT /matches/1",
+    "DELETE /matches/1",
     "GET /status",
     "POST /support/visits",
     "POST /support/prompt",

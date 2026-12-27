@@ -55,7 +55,11 @@ export class AddShow {
       // Already in Sonarr, which is what the user wanted.
       if (status === 409) this.remember(series.tvdbId);
       // With 401, the sign-in page has already opened.
-      if (status !== 401) this.notices.error(`“${title}” was not added. ${message}`);
+      if (status === 0) {
+        this.notices.error(`It is not known whether “${title}” was added, so check Sonarr. ${message}`);
+      } else if (status !== 401) {
+        this.notices.error(`“${title}” was not added. ${message}`);
+      }
     } finally {
       this.adding.update((ids) => new Set([...ids].filter((id) => id !== series.tvdbId)));
     }

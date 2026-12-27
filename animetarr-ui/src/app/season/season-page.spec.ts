@@ -128,6 +128,14 @@ describe("adding a show", () => {
     expect(app.find("Add Frieren")?.getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  it("does not claim to know what happened without an answer", async () => {
+    const app = await openSeason([show(1, "Frieren")]);
+    await app.click("Add Frieren");
+    app.http.expectOne("/series").error(new ProgressEvent("error"));
+    await settle();
+    expect(app.text()).toContain("It is not known whether “Frieren” was added, so check Sonarr.");
+  });
+
   it("recognises what was already in the library", async () => {
     const app = await openSeason([show(1, "Frieren")]);
     await app.click("Add Frieren");
