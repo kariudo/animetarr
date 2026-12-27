@@ -15,10 +15,20 @@ export const matchTargetSchema = z.discriminatedUnion("kind", [
 
 export type MatchTarget = z.infer<typeof matchTargetSchema>;
 
+/** What the user had decided before hiding an entry, which showing it again restores. */
+export type PreviousDecision =
+  | { state: "matched"; target: MatchTarget }
+  | { state: "not-listed" };
+
 /** What the user decided about an AniList entry. */
 export type MatchDecision =
   | { state: "matched"; target: MatchTarget }
-  | { state: "not-listed" | "hidden"; kind: MatchTarget["kind"] };
+  | { state: "not-listed"; kind: MatchTarget["kind"] }
+  | {
+      state: "hidden";
+      kind: MatchTarget["kind"];
+      previous?: PreviousDecision;
+    };
 
 export type MatchOverride = MatchDecision & {
   anilistId: number;

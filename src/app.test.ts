@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 
 import { createApp } from "./app";
 import { AniList } from "./services/anichart";
+import { Corrections } from "./services/corrections";
 import { openDatabase } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
@@ -96,6 +97,13 @@ async function start(
   onTestFinished(() => db.close());
   const kv = new KeyValueStore(db);
   const calls = { tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"), anilist: new RecentCalls("AniList") };
+  const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record });
+  const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record });
+  const overrides = new MatchOverrides(db);
+  const matcher = new Matcher(
+    { tvdb: tvdbClient, idMap: new IdMap(kv), overrides, cache: new MatchCache(db, "test") },
+    85
+  );
   const sonarrService = new Sonarr(
     { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick
@@ -105,17 +113,18 @@ async function start(
       password: PASSWORD,
       uiPath,
       kv,
-      anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record }),
-      matcher: new Matcher(
-        {
-          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record }),
-          idMap: new IdMap(kv),
-          overrides: new MatchOverrides(db),
-          cache: new MatchCache(db, "test"),
-        },
-        85
-      ),
+      anilist: aniList,
+      matcher,
       sonarr: sonarrService,
+      corrections: new Corrections({
+        anilist: aniList,
+        tvdb: tvdbClient,
+        matcher,
+        overrides,
+        sonarr: sonarrService,
+        kv,
+        libraryWaitMs: 100,
+      }),
       status: new StatusService({ sonarr: sonarrService, ...calls }),
     })
   );

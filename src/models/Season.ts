@@ -2,7 +2,7 @@
 // fields and new values of `status` and `method` may be added, but the existing
 // ones keep their meaning.
 import type { AnichartMedia } from "./AnichartMedia";
-import type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
+import type { MatchCandidate, MatchMethod, MatchTarget, PreviousDecision } from "./Match";
 import type { Season } from "./Season.enum";
 
 interface MatchDetails {
@@ -28,7 +28,9 @@ export type ShowMatch =
       title: string | null;
     })
   /** Nothing was found, or the user said that it isn't listed or not wanted. */
-  | (MatchDetails & { status: "unmatched" | "not-listed" | "hidden"; target: null })
+  | (MatchDetails & { status: "unmatched" | "not-listed"; target: null })
+  /** `restores` is what the user had decided before hiding it, if anything. */
+  | (MatchDetails & { status: "hidden"; target: null; restores: PreviousDecision | null })
   /** It could not be looked up. That says nothing about whether it is listed. */
   | { status: "error"; target: null; message: string };
 

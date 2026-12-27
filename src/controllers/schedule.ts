@@ -1,10 +1,10 @@
-import express, { type Request, type Response, type Router } from "express";
+import express, { type Request, type Router } from "express";
 import { z } from "zod";
 
 import { Season } from "../models";
 import { toSeriesData } from "../services/legacySchedule";
 import { getMatchedShows, getSeason, type ScheduleServices } from "../services/schedule";
-import { parseInput } from "./input";
+import { parseInput, untilClosed } from "./input";
 
 const FIRST_YEAR = 1940;
 /** Seasons are announced at most a year or two ahead. */
@@ -52,11 +52,4 @@ function parseSeason(params: Request["params"]): { year: number; season: Season 
       "The season must be winter, spring, summer or fall."
     ),
   };
-}
-
-/** Stops looking things up when nobody is waiting for the answer any more. */
-function untilClosed(res: Response): AbortSignal {
-  const closed = new AbortController();
-  res.on("close", () => closed.abort());
-  return closed.signal;
 }

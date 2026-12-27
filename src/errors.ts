@@ -85,6 +85,17 @@ export function describeUnexpected(error: unknown): string {
 }
 
 /**
+ * Make text that came from a user or another service safe to log: control
+ * characters, which could forge lines or move a terminal, are written out.
+ */
+export function printable(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (character) =>
+    `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+
+/**
  * Where and how data differs from its schema, without quoting it.
  *
  * @param whole What to call the data itself, when no part of it is to blame.
@@ -92,6 +103,6 @@ export function describeUnexpected(error: unknown): string {
 export function describeIssues(error: z.ZodError, whole: string): string {
   return error.issues
     .slice(0, 5)
-    .map((issue) => `${issue.path.join(".") || whole}: ${issue.message}`)
+    .map((issue) => printable(`${issue.path.join(".") || whole}: ${issue.message}`))
     .join("; ");
 }

@@ -17,6 +17,10 @@ export const tvdbSeriesSchema = z.object({
   first_air_time: z.string().nullish(),
   year: z.string().nullish(),
   translations,
+  image_url: z.string().nullish().catch(undefined),
+  /** Such as "Continuing". */
+  status: z.string().nullish().catch(undefined),
+  slug: z.string().nullish().catch(undefined),
 });
 
 export type TVDBSeries = z.infer<typeof tvdbSeriesSchema>;
@@ -35,6 +39,13 @@ export const tvdbSeriesDetailsSchema = z.object({
   name: z.string().nullish(),
   aliases: lenientList(z.object({ language: z.string(), name: z.string() })),
   firstAired: z.string().nullish(),
+  year: z.string().nullish().catch(undefined),
+  slug: z.string().nullish().catch(undefined),
+  image: z.string().nullish().catch(undefined),
+  status: z
+    .object({ name: z.string().nullish() })
+    .nullish()
+    .catch(undefined),
   originalCountry: z.string().nullish(),
   genres: lenientList(z.object({ slug: z.string() })),
   /** The order that the episodes are numbered in. */
@@ -54,4 +65,10 @@ export const tvdbSeriesReplySchema = z.object({
 export const tvdbLoginSchema = z.object({
   status: z.literal("success"),
   data: z.object({ token: z.string().trim().min(1) }),
+});
+
+/** The series that has a slug, which is the name in the address of its page. */
+export const tvdbSlugReplySchema = z.object({
+  status: z.literal("success"),
+  data: z.object({ id: z.int().positive() }),
 });

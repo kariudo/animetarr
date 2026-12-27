@@ -47,4 +47,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE match_cache ADD COLUMN reasons TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE match_cache ADD COLUMN inputs TEXT NOT NULL DEFAULT '';
   `,
+  // A hidden entry keeps what it was before: a match, in the columns of the
+  // match, or "not-listed" here.
+  `
+  ALTER TABLE match_override ADD COLUMN previous_state TEXT;
+  `,
 ];

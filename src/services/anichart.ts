@@ -6,6 +6,7 @@ import {
   type Season,
 } from "../models";
 import { anichartQuery } from "./graphQLQuery";
+import { mediaByIdQuery } from "./mediaQuery";
 import { SharedWork } from "./sharedWork";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -44,6 +45,18 @@ export class AniList {
       (shared) => this.load(year, season, format, shared),
       signal
     );
+  }
+
+  /** @returns The show, or undefined if AniList has no such show (or it is adult). */
+  async getMedia(id: number, signal?: AbortSignal): Promise<AnichartMedia | undefined> {
+    const reply = await this.client.request("/", {
+      method: "POST",
+      body: { query: mediaByIdQuery, variables: { id } },
+      repeatable: true, // It only reads.
+      signal,
+    });
+    const { Page } = this.client.parse(anichartPageSchema, reply).data;
+    return this.client.parseItems(anichartMediaSchema, Page.media, "show").at(0);
   }
 
   private async load(
