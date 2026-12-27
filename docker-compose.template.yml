@@ -12,6 +12,11 @@ services:
             - SONARR_QUALITY_PROFILE_ID=3
             - SONARR_BASE_PATH=/downloads/anime/
             - PASSWORD=aLittleS3curity
+            # Optional: Radarr, for movies. Set all four, or none.
+            # - RADARR_API_BASE_URL=https://radarr.home.host.local/api/v3
+            # - RADARR_API_KEY=YOURRADARRAPIKEY
+            # - RADARR_QUALITY_PROFILE_ID=4
+            # - RADARR_BASE_PATH=/downloads/anime-movies/
             # Optional: your own TheTVDB key. Animetarr has a built-in one.
             # - TVDB_API_KEY=YOURTVDBKEY
             # The name of the service of your reverse proxy, if any. Without it,

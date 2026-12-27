@@ -58,6 +58,15 @@ it("never asks for more than its limit counts", async () => {
   expect(requests).toHaveLength(9);
 });
 
+it("asks for a show by its id, but never for one for adults", async () => {
+  const { baseUrl, requests } = await stubService(() => ({ json: anilistPage([]) }));
+  expect(await new AniList({ baseUrl }).getMedia(5)).toBeUndefined();
+  expect(requests[0].body).toMatchObject({
+    query: expect.stringMatching(/media\(id: \$id, type: ANIME, isAdult: false\)/) as unknown,
+    variables: { id: 5 },
+  });
+});
+
 it("gets the shows that still go on", async () => {
   const show = (id: number, season: string, seasonYear: number, overrides: object = {}) =>
     anilistShow(id, `Show ${id}`, { season, seasonYear, ...overrides });

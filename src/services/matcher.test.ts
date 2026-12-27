@@ -4,10 +4,12 @@ import { UpstreamError } from "../errors";
 import {
   type AnichartMedia,
   anichartMediaSchema,
+  radarrMovieSchema,
   tvdbSeriesDetailsSchema,
   tvdbSeriesSchema,
 } from "../models";
 import { anilistShow } from "../testing/anilistShow";
+import { radarrMovie } from "../testing/fakeRadarr";
 import { stubMatcher } from "../testing/stubMatcher";
 import { TVDBLoginError } from "./tvdb";
 
@@ -490,6 +492,97 @@ describe("a movie", () => {
       { status: "unmatched", method: "none", reasons: ["Music videos are not on TheTVDB."] },
     ]);
     expect(other.requests).toEqual([]);
+  });
+});
+
+describe("a movie with Radarr", () => {
+  const onTmdb = (id: number, title: string, date = "2026-10-04") =>
+    radarrMovieSchema.parse(
+      radarrMovie(id, title, { year: Number(date.slice(0, 4)), inCinemas: `${date}T00:00:00Z`, runtime: 0 })
+    );
+  const media = show(1, "A Movie", { format: "MOVIE" });
+  const match = async (replies: Parameters<typeof stubMatcher>[0], shows = [media]) => {
+    const { matcher, requests } = stubMatcher(replies);
+    return { results: await matcher.matchAll(shows), requests };
+  };
+  const fails = () => {
+    throw new UpstreamError("Radarr", "timeout", "Radarr did not answer.");
+  };
+
+  it("is searched for if the mapping lacks it, with one request if that finds it", async () => {
+    const { results, requests } = await match({ radarr: () => [onTmdb(7, "A Movie"), onTmdb(8, "Another")] });
+    expect(results).toMatchObject([
+      { status: "matched", method: "search", target: { kind: "movie", tmdbId: 7 } },
+    ]);
+    expect(requests).toEqual(["radarr A Movie"]);
+  });
+
+  it("is not certain if two fit", async () => {
+    const { results } = await match({ radarr: () => [onTmdb(7, "A Movie"), onTmdb(8, "A Movie")] });
+    expect(results).toMatchObject([{ status: "needs-review", confidence: 80 }]);
+  });
+
+  it("is an error, not unmatched, while Radarr is down", async () => {
+    const { results } = await match({ radarr: fails });
+    expect(results).toMatchObject([{ status: "error", message: "Radarr did not answer." }]);
+  });
+
+  it("does not make series fail too", async () => {
+    const shows = [2, 3, 4, 5, 6].map((id) => show(id, `Movie ${id}`, { format: "MOVIE" }));
+    const { results } = await match(
+      {
+        radarr: fails,
+        search: () => [found(9, "A Show")],
+        series: () => details(9, "A Show", ["2026-10-04"]),
+      },
+      [...shows, show(1, "A Show")]
+    );
+    expect(results.at(-1)).toMatchObject({ status: "matched", target: { tvdbId: 9 } });
+  });
+
+  it("keeps the id of the mapping if TheTVDB confirms it, without asking Radarr", async () => {
+    const { requests } = await match({
+      mapping: { 1: { tmdbMovieIds: [7] } },
+      movies: () => [{ name: "A Movie", year: "2026", aliases: [] }],
+      radarr: () => [],
+    });
+    expect(requests).toEqual(["movie 7"]);
+  });
+
+  it("confirms the id of the mapping if TheTVDB can't", async () => {
+    const { results, requests } = await match({
+      mapping: { 1: { tmdbMovieIds: [7] } },
+      movies: down,
+      radarr: () => [onTmdb(7, "A Movie")],
+    });
+    expect(results).toMatchObject([{ status: "matched", method: "mapping", target: { tmdbId: 7 } }]);
+    expect(requests).toEqual(["movie 7", "radarr #7"]);
+  });
+
+  it("is not certain of either if the search disagrees with the mapping", async () => {
+    const { results } = await match({
+      mapping: { 1: { tmdbMovieIds: [7] } },
+      radarr: (term) => (term === "tmdb:7" ? [onTmdb(7, "Another", "2010-01-01")] : [onTmdb(8, "A Movie")]),
+    });
+    expect(results).toMatchObject([
+      { status: "needs-review", target: { tmdbId: 7 }, candidates: [{}, { target: { tmdbId: 8 }, confidence: 80 }] },
+    ]);
+  });
+
+  it("is searched for if the id of the mapping no longer exists", async () => {
+    const { results } = await match({
+      mapping: { 1: { tmdbMovieIds: [7] } },
+      radarr: (term) => (term === "tmdb:7" ? [] : [onTmdb(8, "A Movie")]),
+    });
+    expect(results).toMatchObject([{ status: "matched", target: { tmdbId: 8 } }]);
+  });
+
+  it("still has the id of the mapping while Radarr is down, but does not keep that", async () => {
+    const { matcher, requests } = stubMatcher({ mapping: { 1: { tmdbMovieIds: [7] } }, radarr: fails });
+    const uncertain = [{ status: "needs-review", target: { tmdbId: 7 } }];
+    expect(await matcher.matchAll([media])).toMatchObject(uncertain);
+    expect(await matcher.matchAll([media])).toMatchObject(uncertain);
+    expect(requests.filter((one) => one === "movie 7")).toHaveLength(2);
   });
 });
 

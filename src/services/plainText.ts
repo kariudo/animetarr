@@ -32,7 +32,7 @@ export function toPlainText(html: string | null): string {
     // Anything else after a "<" is text, as in "3 < 5".
     .replace(/<[a-z/!?][^>]*>/gi, "")
     .replace(/&(\w+|#\d+|#x[\da-f]+);/gi, decode)
-    .replace(/<(?=[a-z/!?])/gi, "")
+    .replace(/<+(?=[a-z/!?])/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

@@ -61,8 +61,10 @@ export interface SeasonResult {
   season: Season;
   /** Matches with a lower confidence need to be reviewed. */
   matchThreshold: number;
-  /** If it could not be read, every `inLibrary` is null. */
+  /** The library of Sonarr. If it could not be read, `inLibrary` is null for every series. */
   library: Availability;
+  /** The same for the movies among them, which are in Radarr if it is set up. */
+  movieLibrary: Availability | { status: "not-configured" };
   /** If it could not be read, `shows` lacks the music videos. */
   music: Availability;
   /**

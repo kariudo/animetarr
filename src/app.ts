@@ -4,6 +4,7 @@ import {
   auth,
   errorHandler,
   matches,
+  movies,
   notFound,
   recordAdded,
   root,
@@ -54,6 +55,7 @@ export function createApp({
   app.use("/auth", auth(access));
   app.use("/version", version);
   app.use("/series", authorized, recordAdded(prompt), series(services.sonarr));
+  app.use("/movies", authorized, recordAdded(prompt), movies(services.radarr));
   app.use("/seasons", authorized, seasons(services));
   app.use("/matches", authorized, matches(corrections));
   app.use("/status", authorized, status(statusService));
