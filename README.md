@@ -222,6 +222,30 @@ A match below 85 is shown as uncertain, with the name of the series it might be.
 
 Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
 
+### Adding to Sonarr
+
+The "Add" button of the UI adds a series with all of its seasons except the specials, and has Sonarr search for them. The server can also add a single season, which the UI does not use yet. `POST /series` takes a `tvdbId` and one of these:
+
+| Request | A series that is new in Sonarr | A series that is there already |
+|---|---|---|
+| `"season": 2` | Added with only season 2 monitored and searched. Its new episodes are monitored as they appear, later seasons are not. | Season 2 is monitored and searched too. |
+| `"allSeasons": true` | Added with every season monitored and searched, and later ones monitored as they appear. | Every season that isn't monitored yet is monitored and searched. |
+| neither | As `allSeasons`. | Refused. |
+
+In a series that is there already, nothing else changes: not its other seasons, tags, quality profile, folder or whether it monitors new seasons. All episodes of the season that is added become monitored. Some cases need more:
+
+- **Specials** (`"season": 0`) also need `"confirmSpecials": true`, since season 0 holds every special of the series. `allSeasons` leaves them out.
+- **A season that Sonarr doesn't have yet** is refused, and nothing is added. Animetarr first lets Sonarr update a series that is there already, because Sonarr rarely looks for new seasons of a series that has ended. With `"waitForSeason": true`, a new series is added with nothing monitored except the seasons that TheTVDB lists later. A series that is there already must be set to monitor new seasons for this, which you can only change in Sonarr.
+- **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
+
+Sonarr 3 always monitors later seasons, whatever was added.
+
+`GET /series/library` lists the seasons of every series in Sonarr, and which of them are monitored.
+
+### Connection status
+
+`GET /status` tells whether Sonarr, TheTVDB and AniList can be used, and why not. For Sonarr it also checks that `SONARR_QUALITY_PROFILE_ID` and `SONARR_BASE_PATH` exist there. The result is kept for a minute; `GET /status?refresh=true` checks again, at most every 10 seconds. TheTVDB and AniList are not asked anything for this: their status is how the last request to them went, if that was within the last hour. The UI does not show it yet.
+
 ### Wrong and missing matches
 
 If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.

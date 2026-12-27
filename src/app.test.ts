@@ -13,6 +13,7 @@ import { Matcher } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
+import { RecentCalls, StatusService } from "./services/status";
 import { TVDB } from "./services/tvdb";
 import { anilistPage, anilistShow } from "./testing/anilistShow";
 import {
@@ -97,30 +98,28 @@ async function start(
   const db = openDatabase(":memory:");
   onTestFinished(() => db.close());
   const kv = new KeyValueStore(db);
+  const calls = { tvdb: new RecentCalls("TheTVDB", "TVDB_API_KEY"), anilist: new RecentCalls("AniList") };
+  const sonarrService = new Sonarr(
+    { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
+    quick
+  );
   const baseUrl = await listen(
     createApp({
       auth: new Auth(PASSWORD, new Sessions(db, PASSWORD), new ClientAddresses()),
       uiPath,
       kv,
-      anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl }),
+      anilist: new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record }),
       matcher: new Matcher(
         {
-          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl }),
+          tvdb: new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record }),
           idMap: new IdMap(kv),
           overrides: new MatchOverrides(db),
           cache: new MatchCache(db, "test"),
         },
         85
       ),
-      sonarr: new Sonarr(
-        {
-          baseUrl: sonarr.baseUrl,
-          apiKey: "sonarr-key",
-          rootFolderPath: "/anime/",
-          ...sonarrSettings,
-        },
-        quick
-      ),
+      sonarr: sonarrService,
+      status: new StatusService({ sonarr: sonarrService, ...calls }),
     })
   );
   const request = async (path: string, init: RequestInit = {}) => {
@@ -150,6 +149,24 @@ describe("requests", () => {
     }
     expect((await request("/version")).status).toBe(200);
     expect(await request("/nope")).toEqual({ status: 404, body: { message: "Not found." } });
+  });
+
+  it.each([
+    "GET /series",
+    "POST /series",
+    "GET /series/ids",
+    "GET /series/library",
+    "GET /seasons/2023/fall",
+    "GET /schedule/2023/fall",
+    "GET /status",
+    "POST /support/visits",
+    "POST /support/prompt",
+  ])("needs a session or the password for %s", async (route) => {
+    const [method, path] = route.split(" ");
+    const { request, anilist, sonarr } = await start();
+    const answer = await request(path, { method, headers: { authorization: "" } });
+    expect(answer.status).toBe(401);
+    expect([...anilist.requests, ...sonarr.requests]).toEqual([]);
   });
 
   it("accepts the password from scripts, in every request", async () => {
@@ -564,5 +581,34 @@ describe("Sonarr", () => {
     const { post, sonarr } = await start({ sonarr: adding(reply) });
     expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message } });
     expect(sonarr.requests).toHaveLength(2);
+  });
+});
+
+describe("GET /status", () => {
+  it("needs the password", async () => {
+    const { request, sonarr } = await start();
+    expect((await request("/status", { headers: { authorization: "" } })).status).toBe(401);
+    expect((await request("/status?refresh=maybe")).status).toBe(400);
+    expect(sonarr.requests).toHaveLength(0);
+  });
+
+  it("reports every service, without asking TheTVDB or AniList anything", async () => {
+    const { request, tvdb, anilist } = await start({
+      anilist: airing("Frieren"),
+      tvdb: () => ({ status: 401, json: {} }),
+      sonarr: () => ({ status: 401, text: "" }),
+    });
+    await request("/seasons/2023/fall");
+    const asked = tvdb.requests.length + anilist.requests.length;
+    expect(await request("/status?refresh=true")).toMatchObject({
+      status: 200,
+      body: {
+        sonarr: { state: "wrong-api-key" },
+        radarr: { state: "not-configured", lastChecked: null },
+        tvdb: { state: "wrong-api-key", reason: "TheTVDB rejected the API key. Check TVDB_API_KEY." },
+        anilist: { state: "connected", reason: null },
+      },
+    });
+    expect(tvdb.requests.length + anilist.requests.length).toBe(asked);
   });
 });

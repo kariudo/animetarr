@@ -5,11 +5,17 @@
 export type { AnichartMedia } from "./AnichartMedia";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { LibraryStatus, SeasonResult, ShowMatch, ShowResult } from "./Season";
+export type { LibrarySeries, SeasonsAdded } from "./SonarrSeries";
+export type { ServiceState, ServiceStatus, Status } from "./Status";
 
 /** The body of every answer with an error status. */
 export interface ApiErrorBody {
   /** Written for the user. */
   message: string;
+  /** Tells apart errors that have the same status, such as "confirm-specials". */
+  code?: string;
+  /** More about it, depending on the code. */
+  [detail: string]: unknown;
 }
 
 /** GET /auth/session */
@@ -24,9 +30,14 @@ export interface SignInRequest {
   remember: boolean;
 }
 
-/** POST /series */
+/** POST /series. Without a choice it adds every season except the specials. */
 export interface AddSeriesRequest {
   tvdbId: number;
+  /** 0 holds the specials. */
+  season?: number;
+  allSeasons?: boolean;
+  confirmSpecials?: boolean;
+  waitForSeason?: boolean;
 }
 
 /** POST /support/visits, sent once a season is shown. */

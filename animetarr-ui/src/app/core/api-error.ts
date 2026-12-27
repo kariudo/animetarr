@@ -5,6 +5,10 @@ export interface ApiError {
   status: number;
   /** For the user. */
   message: string;
+  /** Tells apart errors that have the same status; see `ApiErrorBody`. */
+  code?: string;
+  /** The rest of what the server said, which depends on the code. */
+  details?: Record<string, unknown>;
 }
 
 /** What to tell the user about a request that failed. */
@@ -15,12 +19,18 @@ export function describeError(error: unknown): ApiError {
     return { status: 0, message: "Something went wrong in this page. Reload it to try again." };
   }
   const { status } = error;
+  const body: unknown = error.error;
+  if (body instanceof DOMException && body.name === "TimeoutError") {
+    return { status: 0, message: "Animetarr took too long to answer." };
+  }
   if (status === 0) {
     return { status, message: "Animetarr can't be reached. Is it running, and are you online?" };
   }
-  const body: unknown = error.error;
   if (typeof body === "object" && body !== null && "message" in body) {
-    if (typeof body.message === "string") return { status, message: body.message };
+    const { message, code, ...details }: { message: unknown; code?: unknown } = body;
+    if (typeof message === "string") {
+      return { status, message, code: typeof code === "string" ? code : undefined, details };
+    }
   }
   // Not from Animetarr itself, but for example from a proxy.
   return { status, message: `The server did not give a usable answer (HTTP ${status}).` };

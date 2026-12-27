@@ -10,20 +10,28 @@ import {
   seasons,
   securityHeaders,
   series,
+  status,
   support,
   version,
 } from "./controllers";
 import { type Auth, refuseOtherSites } from "./services/auth";
 import type { ScheduleServices } from "./services/schedule";
+import type { StatusService } from "./services/status";
 import { SupportPrompt } from "./services/support";
 
 export interface AppOptions extends ScheduleServices {
   auth: Auth;
   /** Directory of the built UI. */
   uiPath: string;
+  status: StatusService;
 }
 
-export function createApp({ auth: access, uiPath, ...services }: AppOptions): Express {
+export function createApp({
+  auth: access,
+  uiPath,
+  status: statusService,
+  ...services
+}: AppOptions): Express {
   const app = express();
   const authorized = access.required;
   const prompt = new SupportPrompt(services.kv);
@@ -41,6 +49,7 @@ export function createApp({ auth: access, uiPath, ...services }: AppOptions): Ex
   app.use("/version", version);
   app.use("/series", authorized, recordAdded(prompt), series(services.sonarr));
   app.use("/seasons", authorized, seasons(services));
+  app.use("/status", authorized, status(statusService));
   app.use("/schedule", authorized, schedule(services));
   app.use("/support", authorized, support(prompt));
 

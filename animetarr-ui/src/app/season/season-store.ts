@@ -6,6 +6,9 @@ import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
 
+/** Far longer than any season takes, for a connection that has quietly died. */
+const TIMEOUT_MS = 180_000;
+
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()
 export class SeasonStore {
@@ -17,7 +20,7 @@ export class SeasonStore {
    */
   private readonly resource = httpResource<SeasonResult>(() => {
     const season = this.season();
-    return season && Api.seasonUrl(season);
+    return season && { url: Api.seasonUrl(season), timeout: TIMEOUT_MS };
   });
 
   private readonly result = computed(() =>
