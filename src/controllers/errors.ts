@@ -1,7 +1,7 @@
 import { STATUS_CODES } from "node:http";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { describeUnexpected, HttpError } from "../errors";
+import { describeUnexpected, HttpError, printable } from "../errors";
 
 export const notFound: RequestHandler = () => {
   throw new HttpError(404, "Not found.");
@@ -21,7 +21,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
   const { status, message } = toResponse(error);
   if (status >= 500) {
     const detail = error instanceof HttpError ? error.message : describeUnexpected(error);
-    console.error(`${req.method} ${req.baseUrl}${req.path} failed (${status}): ${detail}`);
+    console.error(`${req.method} ${printable(req.baseUrl + req.path)} failed (${status}): ${detail}`);
   }
   if (res.destroyed) return;
   if (res.headersSent) {

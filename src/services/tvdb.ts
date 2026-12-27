@@ -1,4 +1,4 @@
-import { UpstreamError } from "../errors";
+import { printable, UpstreamError } from "../errors";
 import {
   type TVDBSeries,
   type TVDBSeriesDetails,
@@ -52,7 +52,7 @@ export class TVDB {
    * @returns Up to `SEARCH_LIMIT` results, in an order that means little.
    */
   async searchSeries(query: string, year?: number, signal?: AbortSignal): Promise<TVDBSeries[]> {
-    console.debug(`Search: "${query}"${year ? ` (${year})` : ""}`);
+    console.debug(`Search: ${printable(JSON.stringify(query))}${year ? ` (${year})` : ""}`);
     const params = new URLSearchParams({ query, type: "series", limit: String(SEARCH_LIMIT) });
     if (year !== undefined) params.set("year", String(year));
 
