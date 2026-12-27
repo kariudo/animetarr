@@ -36,7 +36,6 @@ export function createApp({
   const authorized = isAuthorized(password);
 
   app.use(express.json());
-  app.set("json spaces", 2);
   app.use(express.urlencoded({ extended: true }));
 
   // Routes

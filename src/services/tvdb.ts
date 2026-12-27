@@ -1,8 +1,10 @@
 import { printable, UpstreamError } from "../errors";
 import {
+  type TVDBMovie,
   type TVDBSeries,
   type TVDBSeriesDetails,
   tvdbLoginSchema,
+  tvdbRemoteIdReplySchema,
   tvdbSearchSchema,
   tvdbSeriesReplySchema,
   tvdbSeriesSchema,
@@ -74,6 +76,18 @@ export class TVDB {
       throw error;
     }
     return this.client.parse(tvdbSeriesReplySchema, reply).data;
+  }
+
+  /** @returns The movies that TheTVDB has this TMDB id for. Usually that is one. */
+  async getMoviesByTmdbId(tmdbId: number, signal?: AbortSignal): Promise<TVDBMovie[]> {
+    let reply: unknown;
+    try {
+      reply = await this.authorizedGet(`/search/remoteid/${tmdbId}`, signal);
+    } catch (error) {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) return [];
+      throw error;
+    }
+    return this.client.parse(tvdbRemoteIdReplySchema, reply).data.map(({ movie }) => movie);
   }
 
   /**
