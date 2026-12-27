@@ -27,7 +27,24 @@ export function categoryOf({ format, duration }: Pick<AnichartMedia, "format" | 
 export function continuityOf(show: AnichartMedia): Continuity {
   if (relatedAnime(show, "PREQUEL").length > 0) return "sequel";
   if (relatedAnime(show, "PARENT").length > 0) return "spin-off";
-  return describeShow(show).isSequel ? "sequel" : "new";
+  const { isSequel, season, part } = describeShow(show);
+  // A title can also say that it is the first season or part.
+  const isFirst = (season ?? part) !== undefined && (season ?? 1) <= 1 && (part ?? 1) <= 1;
+  return isSequel && !isFirst ? "sequel" : "new";
+}
+
+/** An id of YouTube on its own, or in the address of a video. */
+const YOUTUBE_ID = /(?:^|[/=])([\w-]{11})(?=$|[/?&#])/;
+
+/** AniList has what somebody typed there: also whole addresses, or with a space or slash. */
+function trailerOf({ trailer }: AnichartMedia): Media["trailer"] {
+  const id = trailer?.id?.trim();
+  const site = trailer?.site;
+  if (!id || !site) return null;
+  if (site !== "youtube") return /^[\w-]+$/.test(id) ? { ...trailer, id } : null;
+  const video = YOUTUBE_ID.exec(id)?.[1];
+  // The thumbnail of AniList has the same mistake in its address.
+  return video ? { id: video, site, thumbnail: `https://i.ytimg.com/vi/${video}/hqdefault.jpg` } : null;
 }
 
 /** Only addresses that are safe to link to. */
@@ -35,7 +52,6 @@ const isWebAddress = (url: string | null) => url === null || /^https?:\/\//i.tes
 
 /** Leaves out what a UI has no use for, such as `rankings`. */
 export function toMedia(show: AnichartMedia): Media {
-  const { trailer } = show;
   return {
     id: show.id,
     idMal: show.idMal,
@@ -65,7 +81,7 @@ export function toMedia(show: AnichartMedia): Media {
     siteUrl: show.siteUrl,
     coverImage: show.coverImage,
     bannerImage: show.bannerImage,
-    trailer: trailer?.id && trailer.site ? trailer : null,
+    trailer: trailerOf(show),
     externalLinks: show.externalLinks.filter(({ url }) => isWebAddress(url)),
     relations: { edges: (show.relations?.edges ?? []).filter(({ node }) => node.type === "ANIME") },
   };

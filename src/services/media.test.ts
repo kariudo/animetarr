@@ -41,6 +41,10 @@ it("tells new shows from sequels and spin-offs", () => {
   expect(continuity("A Show", related("PREQUEL"), related("PARENT"))).toBe("sequel");
   expect(continuity("A Show: Mini", related("PARENT"))).toBe("spin-off");
   expect(continuity("A Show Season 2")).toBe("sequel");
+  expect(continuity("A Show The Final Season")).toBe("sequel");
+  expect(continuity("A Show Season 1 Part 2")).toBe("sequel");
+  expect(continuity("A Show Season 1")).toBe("new");
+  expect(continuity("A Show Part 1")).toBe("new");
   // The manga that it is based on doesn't make it a sequel, nor does a remake.
   expect(continuity("A Show", related("PREQUEL", "MANGA"), related("ALTERNATIVE"))).toBe("new");
 });
@@ -48,7 +52,7 @@ it("tells new shows from sequels and spin-offs", () => {
 it("returns only what is safe and useful", () => {
   const shown = media({
     description: "<i>Text</i><br>",
-    trailer: { id: "abc", site: "youtube", thumbnail: null },
+    trailer: { id: "vfXg_Jy38AE", site: "youtube", thumbnail: null },
     externalLinks: [
       { site: "Official Site", url: "https://show.test/" },
       { site: "Bad", url: "javascript:alert(1)" },
@@ -57,11 +61,32 @@ it("returns only what is safe and useful", () => {
   });
   expect(shown).toMatchObject({
     description: "Text",
-    trailer: { id: "abc", site: "youtube" },
+    trailer: { id: "vfXg_Jy38AE", site: "youtube" },
     externalLinks: [{ site: "Official Site" }],
     relations: { edges: [{ relationType: "SEQUEL" }] },
   });
   expect(shown).not.toHaveProperty("rankings");
-  expect(media({ trailer: { id: "abc", site: null, thumbnail: null } }).trailer).toBeNull();
   expect(media({ description: "<br>" }).description).toBeNull();
+});
+
+it.each([
+  ["youtube", "vfXg_Jy38AE", "vfXg_Jy38AE"],
+  ["youtube", "/vfXg_Jy38AE", "vfXg_Jy38AE"],
+  ["youtube", "8TXDk-isqLE ", "8TXDk-isqLE"],
+  ["youtube", "https://www.youtube.com/watch?v=plPW5GA1HOQ", "plPW5GA1HOQ"],
+  ["youtube", "https://www.youtube.com/watch?t=5&v=plPW5GA1HOQ&list=x", "plPW5GA1HOQ"],
+  ["youtube", "https://youtu.be/plPW5GA1HOQ?si=abc", "plPW5GA1HOQ"],
+  ["youtube", "https://www.youtube.com/@channel", undefined],
+  ["youtube", "abc", undefined],
+  ["youtube", 'plPW5GA1HOQ"onload', undefined],
+  ["youtube", null, undefined],
+  ["dailymotion", "x7tfm2d", "x7tfm2d"],
+  ["dailymotion", "https://www.dailymotion.com/video/x7tfm2d", undefined],
+  [null, "vfXg_Jy38AE", undefined],
+])("finds the id of a trailer on %s in %j", (site, id, expected) => {
+  const { trailer } = media({ trailer: { id, site, thumbnail: `https://i.ytimg.com/vi/${id}/x.jpg` } });
+  expect(trailer?.id).toBe(expected);
+  if (trailer && site === "youtube") {
+    expect(trailer.thumbnail).toBe(`https://i.ytimg.com/vi/${expected}/hqdefault.jpg`);
+  }
 });
