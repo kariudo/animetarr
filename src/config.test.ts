@@ -33,6 +33,17 @@ describe("parseConfig", () => {
         rootFolderPath: "/downloads/anime/",
       },
       tvdb: { apiKey: "custom", pin: "1234" },
+      data: { dir: "data", isDefault: true, inImage: false },
+    });
+  });
+
+  it("prefers DATA_DIR to the directory of the image", () => {
+    const image = { ...valid, IMAGE_DATA_DIR: "/data" };
+    expect(parseConfig(image).data).toEqual({ dir: "/data", isDefault: true, inImage: true });
+    expect(parseConfig({ ...image, DATA_DIR: " /other " }).data).toEqual({
+      dir: "/other",
+      isDefault: false,
+      inImage: true,
     });
   });
 

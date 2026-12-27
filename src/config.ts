@@ -50,6 +50,9 @@ const settings = z.object({
   SONARR_BASE_PATH: required,
   TVDB_API_KEY: optional,
   TVDB_PIN: optional,
+  DATA_DIR: optional,
+  /** Set by the image, not by users, so that a mounted .env can set DATA_DIR. */
+  IMAGE_DATA_DIR: optional,
 });
 
 export interface Config {
@@ -69,6 +72,13 @@ export interface Config {
     /** Overrides the built-in application key. */
     apiKey?: string;
     pin?: string;
+  };
+  data: {
+    dir: string;
+    /** The user did not choose the directory. */
+    isDefault: boolean;
+    /** Running in Animetarr's image, where data needs a mounted volume. */
+    inImage: boolean;
   };
 }
 
@@ -102,6 +112,11 @@ export function parseConfig(env: Env): Config {
       rootFolderPath: values.SONARR_BASE_PATH,
     },
     tvdb: { apiKey: values.TVDB_API_KEY, pin: values.TVDB_PIN },
+    data: {
+      dir: values.DATA_DIR ?? values.IMAGE_DATA_DIR ?? "data",
+      isDefault: values.DATA_DIR === undefined,
+      inImage: values.IMAGE_DATA_DIR !== undefined,
+    },
   };
 }
 
