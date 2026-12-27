@@ -343,7 +343,13 @@ function fromOverride(override: MatchOverride): ShowMatch {
     case "not-listed":
       return { ...details, status: "not-listed", target: null, reasons: ["You marked it as not listed."] };
     case "hidden":
-      return { ...details, status: "hidden", target: null, reasons: ["You hid this show."] };
+      return {
+        ...details,
+        status: "hidden",
+        target: null,
+        reasons: ["You hid this show."],
+        restores: override.previous ?? null,
+      };
   }
 }
 

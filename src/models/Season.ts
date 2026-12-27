@@ -28,7 +28,9 @@ export type ShowMatch =
       title: string | null;
     })
   /** Nothing was found, or the user said that it isn't listed or not wanted. */
-  | (MatchDetails & { status: "unmatched" | "not-listed" | "hidden"; target: null })
+  | (MatchDetails & { status: "unmatched" | "not-listed"; target: null })
+  /** `restores` is the match that the user chose before hiding it, if any. */
+  | (MatchDetails & { status: "hidden"; target: null; restores: MatchTarget | null })
   /** It could not be looked up. That says nothing about whether it is listed. */
   | { status: "error"; target: null; message: string };
 

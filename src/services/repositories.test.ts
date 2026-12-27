@@ -32,6 +32,8 @@ describe("MatchOverrides", () => {
     { state: "not-listed", kind: "movie" },
     { state: "hidden", kind: "series" },
     { state: "hidden", kind: "movie" },
+    { state: "hidden", kind: "series", previous: { kind: "series", tvdbId: 9, season: 2 } },
+    { state: "hidden", kind: "movie", previous: { kind: "movie", tmdbId: 7 } },
   ])("stores $state, replaces it and deletes it", (decision) => {
     const overrides = new MatchOverrides(db);
     overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 5, season: 5 } });
@@ -40,6 +42,17 @@ describe("MatchOverrides", () => {
     expect(overrides.get(2)).toBeUndefined();
     overrides.delete(1);
     expect(overrides.get(1)).toBeUndefined();
+  });
+
+  it("reads a hidden entry whose kept match is damaged as one without a match", () => {
+    db.exec("INSERT INTO match_override VALUES (1, 'series', 'hidden', NULL, 3, NULL, 0)");
+    expect(new MatchOverrides(db).get(1)).toEqual({
+      anilistId: 1,
+      updatedAt: 0,
+      state: "hidden",
+      kind: "series",
+    });
+    expect(warnings).toEqual([]);
   });
 
   it("does not store what it could not read back", () => {

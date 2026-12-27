@@ -27,12 +27,21 @@ const overrideRow = z
   })
   .transform((row, context): MatchOverride => {
     const common = { anilistId: row.anilist_id, updatedAt: row.updated_at };
-    if (row.state !== "matched") return { ...common, state: row.state, kind: row.kind };
     const target = matchTargetSchema.safeParse(
       row.kind === "series"
         ? { kind: row.kind, tvdbId: row.tvdb_id, season: row.tvdb_season }
         : { kind: row.kind, tmdbId: row.tmdb_id }
     );
+    if (row.state === "not-listed") return { ...common, state: row.state, kind: row.kind };
+    // A hidden entry keeps the match it had, so that showing it restores it.
+    if (row.state === "hidden") {
+      return {
+        ...common,
+        state: row.state,
+        kind: row.kind,
+        ...(target.success ? { previous: target.data } : {}),
+      };
+    }
     if (target.success) return { ...common, state: row.state, target: target.data };
     context.addIssue({ code: "custom", message: `Not a valid ${row.kind} match` });
     return z.NEVER;
@@ -50,10 +59,15 @@ export class MatchOverrides {
 
   /** Save a decision, replacing the earlier one for this AniList entry. */
   set(anilistId: number, decision: MatchDecision): void {
-    const target = decision.state === "matched" ? decision.target : undefined;
+    const target =
+      decision.state === "matched"
+        ? decision.target
+        : decision.state === "hidden"
+          ? decision.previous
+          : undefined;
     const row = {
       anilist_id: anilistId,
-      kind: decision.state === "matched" ? decision.target.kind : decision.kind,
+      kind: decision.state === "matched" ? decision.target.kind : (target?.kind ?? decision.kind),
       state: decision.state,
       tvdb_id: target?.kind === "series" ? target.tvdbId : null,
       tvdb_season: target?.kind === "series" ? target.season : null,

@@ -18,7 +18,13 @@ export type MatchTarget = z.infer<typeof matchTargetSchema>;
 /** What the user decided about an AniList entry. */
 export type MatchDecision =
   | { state: "matched"; target: MatchTarget }
-  | { state: "not-listed" | "hidden"; kind: MatchTarget["kind"] };
+  | { state: "not-listed"; kind: MatchTarget["kind"] }
+  | {
+      state: "hidden";
+      kind: MatchTarget["kind"];
+      /** The match that the user had chosen, which showing the entry again restores. */
+      previous?: MatchTarget;
+    };
 
 export type MatchOverride = MatchDecision & {
   anilistId: number;
