@@ -8,8 +8,6 @@
 /.vscode
 /.github
 
-# Never copy real settings into the image. The example only lists their names
-# and is needed at startup.
+# Never copy settings into the image.
 **/.env*
 **/.flaskenv*
-!/.env.example

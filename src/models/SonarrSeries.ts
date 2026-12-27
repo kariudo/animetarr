@@ -1,71 +1,22 @@
-export interface SonarrSeries {
-  title: string;
-  alternateTitles: AlternateTitle[];
-  sortTitle: string;
-  seasonCount: number;
-  totalEpisodeCount: number;
-  episodeCount: number;
-  episodeFileCount: number;
-  sizeOnDisk: number;
-  status: string;
-  overview: string;
-  previousAiring: string;
-  network: string;
-  images: Image[];
-  seasons: SonarrSeason[];
-  year: number;
-  path: string;
-  profileId: number;
-  languageProfileId: number;
-  seasonFolder: boolean;
-  monitored: boolean;
-  useSceneNumbering: boolean;
-  runtime: number;
-  tvdbId: number;
-  tvRageId: number;
-  tvMazeId: number;
-  firstAired: string;
-  lastInfoSync: string;
-  seriesType: string;
-  cleanTitle: string;
-  imdbId: string;
-  titleSlug: string;
-  certification: string;
-  genres: string[];
-  tags: string[];
-  added: string;
-  ratings: Ratings;
-  qualityProfileId: number;
-  id: number;
-}
+import { z } from "zod";
 
-export interface AlternateTitle {
-  title: string;
-  sceneSeasonNumber: number;
-}
+/** A series in the Sonarr library. Its other fields are passed on unchecked. */
+export const sonarrSeriesSchema = z.looseObject({
+  tvdbId: z.number(),
+});
 
-export interface Image {
-  coverType: string;
-  url: string;
-  remoteUrl: string;
-}
+export type SonarrSeries = z.infer<typeof sonarrSeriesSchema>;
 
-export interface Ratings {
-  votes: number;
-  value: number;
-}
+/** A lookup result: the parts that are sent back to Sonarr to add the series. */
+export const sonarrLookupSchema = z.object({
+  title: z.string(),
+  titleSlug: z.string().nullish(),
+  seasons: z.array(z.unknown()).nullish(),
+  images: z.array(z.unknown()).nullish(),
+});
 
-interface SonarrSeason {
-  seasonNumber: number;
-  monitored: boolean;
-  statistics: Statistics;
-}
-
-export interface Statistics {
-  episodeFileCount: number;
-  episodeCount: number;
-  totalEpisodeCount: number;
-  sizeOnDisk: number;
-  percentOfEpisodes: number;
-  previousAiring?: string;
-}
+/** One reason why Sonarr refused a request. */
+export const sonarrFailureSchema = z.object({
+  errorMessage: z.string(),
+  errorCode: z.string().nullish(),
+});

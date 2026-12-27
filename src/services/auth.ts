@@ -1,18 +1,15 @@
-import type { Request, Response, NextFunction } from "express";
+import type { RequestHandler } from "express";
 
-export function isAuthorized(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  const storedPassword = process.env.PASSWORD || "";
-  const encodedPassword = Buffer.from(storedPassword, "binary").toString(
-    "base64"
-  );
-  const passwordFromHeader = req.headers.authorization?.split(" ")[1];
-  if (encodedPassword === passwordFromHeader) {
-    return next();
-  } else {
-    res.sendStatus(401);
-  }
+import { HttpError } from "../errors";
+
+/** Let a request through only if it carries the password. */
+export function isAuthorized(password: string): RequestHandler {
+  const encodedPassword = Buffer.from(password, "binary").toString("base64");
+  return (req, _res, next) => {
+    const passwordFromHeader = req.headers.authorization?.split(" ")[1];
+    if (encodedPassword !== passwordFromHeader) {
+      throw new HttpError(401, "Unauthorized");
+    }
+    next();
+  };
 }

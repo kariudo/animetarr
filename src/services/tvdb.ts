@@ -1,7 +1,14 @@
-import { SeriesData } from "../models/SeriesData";
-import type { TVDBSeries } from "../models/TVDBSeries";
-import { Season } from "../models/Season.enum";
-import fetch from "node-fetch";
+import { UpstreamError } from "../errors";
+import {
+  type AnichartMedia,
+  Season,
+  type SeriesData,
+  type TVDBSeries,
+  tvdbLoginSchema,
+  tvdbSearchSchema,
+  tvdbSeriesSchema,
+} from "../models";
+import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
 /**
  * Animetarr's public application key, issued by TheTVDB for this project.
@@ -10,309 +17,225 @@ import fetch from "node-fetch";
  */
 const DEFAULT_TVDB_API_KEY = "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb";
 
-class KeyRejectedError extends Error {}
+/** TheTVDB can't be used at all, so there is no point in trying other titles. */
+export class TVDBLoginError extends UpstreamError {}
 
-const LOGIN_TIMEOUT_MS = 10_000;
-
-type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
-type FetchSignal = NonNullable<FetchInit["signal"]>;
-
-/**
- * Run `run` with an abort signal, rejecting (and aborting) if it has not
- * settled within `ms`. The timer is always cleared.
- */
-async function withTimeout<T>(
-  ms: number,
-  run: (signal: FetchSignal) => Promise<T>
-): Promise<T> {
-  const controller = new AbortController();
-  let rejectTimeout: (error: Error) => void = () => undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    rejectTimeout = reject;
-  });
-  const timer = setTimeout(() => {
-    controller.abort();
-    rejectTimeout(new Error(`TVDB login timed out after ${ms / 1000} seconds.`));
-  }, ms);
-  // node-fetch's signal type is narrower than some @types/node versions' own.
-  const pending = run(controller.signal as FetchSignal);
-  // Avoid an unhandled rejection if the request fails after the timeout.
-  pending.catch(() => undefined);
-  try {
-    return await Promise.race([pending, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-class TVDB {
-  private apiKey: string;
-  private token = "";
-  private loginPromise?: Promise<void>;
+export class TVDB {
+  private readonly client: UpstreamClient;
+  private readonly customKey?: string;
+  private readonly pin?: string;
   private customKeyRejected = false;
+  private token?: string;
+  private loginPromise?: Promise<string>;
 
-  constructor(apiKey?: string) {
-    this.apiKey = apiKey?.trim() ?? "";
-  }
-
-  /** True when a custom TVDB_API_KEY is in use (otherwise the built-in key). */
-  get usesCustomKey(): boolean {
-    return this.apiKey.length > 0;
-  }
-
-  private get isLoggedIn(): boolean {
-    return this.token.length > 0;
+  constructor(
+    credentials: { apiKey?: string; pin?: string } = {},
+    options: Partial<UpstreamOptions> = {}
+  ) {
+    this.customKey = credentials.apiKey;
+    this.pin = credentials.pin;
+    this.client = new UpstreamClient({
+      service: "TheTVDB",
+      baseUrl: "https://api4.thetvdb.com/v4",
+      timeoutMs: 10_000,
+      maxConcurrent: 8,
+      ...options,
+    });
   }
 
   /**
-   * Get login token.
+   * Search for a series.
    *
-   * Token is good for one month.
+   * @returns The first result, or undefined if there are none.
    */
-  login(): Promise<void> {
-    // Share one in-flight login between concurrent callers; cleared when it
-    // settles so a failed login can be retried by a later request.
-    if (!this.loginPromise) {
-      this.loginPromise = this.doLogin().finally(() => {
-        this.loginPromise = undefined;
-      });
+  async searchSeries(
+    query: string,
+    year?: number,
+    signal?: AbortSignal
+  ): Promise<TVDBSeries | undefined> {
+    console.debug(`Search: "${query}"${year ? ` (${year})` : ""}`);
+    // TODO: Series should be cached
+    const params = new URLSearchParams({ query, type: "series" });
+    if (year !== undefined) params.set("year", String(year));
+
+    const reply = await this.authorizedGet(`/search?${params.toString()}`, signal);
+    const { data } = this.client.parse(tvdbSearchSchema, reply);
+    return this.client.parseItems(tvdbSeriesSchema, data ?? [], "search result").at(0);
+  }
+
+  /** Send a GET request, logging in again once if the login has expired. */
+  private async authorizedGet(path: string, signal?: AbortSignal): Promise<unknown> {
+    const get = (token: string) =>
+      this.client.request(path, { headers: { Authorization: `Bearer ${token}` }, signal });
+
+    const token = this.token ?? (await this.login());
+    try {
+      return await get(token);
+    } catch (error) {
+      if (!isUnauthorized(error)) throw error;
     }
+    // Another request may have renewed the login in the meantime.
+    if (this.token === token) this.token = undefined;
+    const renewed = this.token ?? (await this.login());
+    try {
+      return await get(renewed);
+    } catch (error) {
+      if (!isUnauthorized(error)) throw error;
+      throw loginError(error, "TheTVDB keeps rejecting the login.");
+    }
+  }
+
+  /**
+   * Get a login token, which is good for one month.
+   *
+   * Concurrent callers share one login. It is forgotten once it settles, so a
+   * failed login can be retried by a later request.
+   */
+  private login(): Promise<string> {
+    this.loginPromise ??= this.requestLogin().finally(() => {
+      this.loginPromise = undefined;
+    });
     return this.loginPromise;
   }
 
-  private async doLogin(): Promise<void> {
-    if (this.usesCustomKey && !this.customKeyRejected) {
-      const pin = process.env.TVDB_PIN?.trim() || undefined;
+  private async requestLogin(): Promise<string> {
+    if (this.customKey && !this.customKeyRejected) {
       try {
-        await this.requestToken(this.apiKey, pin);
-        return;
-      } catch (e) {
-        if (!(e instanceof KeyRejectedError)) throw e;
+        return await this.requestToken(this.customKey, this.pin);
+      } catch (error) {
+        if (!isUnauthorized(error)) throw error;
         this.customKeyRejected = true;
         console.warn(
           `TVDB rejected the configured TVDB_API_KEY${
-            pin ? " (or TVDB_PIN)" : ""
+            this.pin ? " (or TVDB_PIN)" : ""
           }; falling back to the built-in key. Set a valid ${
-            pin ? "TVDB_API_KEY and TVDB_PIN or remove them" : "TVDB_API_KEY or remove it"
+            this.pin ? "TVDB_API_KEY and TVDB_PIN or remove them" : "TVDB_API_KEY or remove it"
           }.`
         );
       }
     }
+    return this.requestToken(DEFAULT_TVDB_API_KEY);
+  }
+
+  /** @throws TVDBLoginError, with upstreamStatus 401 if the key was rejected. */
+  private async requestToken(apikey: string, pin?: string): Promise<string> {
     try {
-      await this.requestToken(DEFAULT_TVDB_API_KEY);
-    } catch (e) {
-      if (e instanceof KeyRejectedError) {
-        const err = new Error(
-          "TVDB rejected the API key. Set TVDB_API_KEY to a valid key."
-        );
-        console.error(err.message);
-        throw err;
-      }
-      throw e;
-    }
-  }
-
-  /**
-   * Log in with the given key (and optional PIN). Throws KeyRejectedError on a 401.
-   */
-  private async requestToken(apikey: string, pin?: string) {
-    // The timeout covers the whole request, including reading the body.
-    const json: unknown = await withTimeout(LOGIN_TIMEOUT_MS, async (signal) => {
-      const res = await fetch("https://api4.thetvdb.com/v4/login", {
+      const reply = await this.client.request("/login", {
         method: "POST",
-        headers: {
-          accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ apikey, ...(pin ? { pin } : {}) }),
-        signal,
+        body: { apikey, pin },
+        repeatable: true,
       });
-      if (res.status === 401) {
-        throw new KeyRejectedError("Invalid API Key");
-      }
-      return res.json();
-    });
-    const { status, data } = (json ?? {}) as {
-      status?: unknown;
-      data?: { token?: unknown };
-    };
-    if (status !== "success" || typeof data?.token !== "string") {
-      throw new Error(String(status ?? "Unexpected TVDB login response."));
+      this.token = this.client.parse(tvdbLoginSchema, reply).data.token;
+      return this.token;
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      throw loginError(
+        error,
+        error.upstreamStatus === 401
+          ? "TheTVDB rejected the API key. Set TVDB_API_KEY to a valid key."
+          : `Unable to log in to TheTVDB: ${error.message}`
+      );
     }
-    this.token = data.token;
-  }
-
-  // async getSeriesById(id: number): Promise<TVDBSeries> {
-  //   if (!this.isLoggedIn) {
-  //     await this.login();
-  //   }
-  //   const res = await fetch(`https://api4.thetvdb.com/v4/series/${id}`, {
-  //     headers: {
-  //       accept: "application/json",
-  //       Authorization: `Bearer ${this.token}`,
-  //     },
-  //   });
-  //   if (res.status !== 200) {
-  //     throw new Error("Search failed.");
-  //   }
-  //   const json: any = await res.json();
-  //   if (json.status !== "success") {
-  //     throw new Error(`Search failed with status '${json.status}'.`);
-  //   }
-  //   return json.data;
-  // }
-
-  async searchSeries(query: string, year?: number): Promise<TVDBSeries> {
-    // eslint-disable-next-line prefer-rest-params
-    console.debug(`Search: "${query}"${year ? " (" + year + ")" : ""}`);
-    // TODO: Series should be cached
-    if (!this.isLoggedIn) {
-      await this.login();
-    }
-    let url = `https://api4.thetvdb.com/v4/search?query=${encodeURIComponent(
-      query
-    )}&type=series`;
-    if (typeof year === "number") {
-      url += `&year=${year}`;
-    }
-    const res = await fetch(url, {
-      headers: {
-        accept: "application/json",
-        Authorization: `Bearer ${this.token}`,
-      },
-    });
-    if (res.status !== 200) {
-      throw new Error("Search failed.");
-    }
-    const json: any = await res.json();
-    if (json.status !== "success") {
-      throw new Error(`Search failed with status '${json.status}'.`);
-    }
-    if (json.data.length === 0) {
-      throw new Error("No results for TVDB search.");
-    }
-    const d = json.data[0];
-    return {
-      aliases: d.aliases,
-      banner: d.image_url,
-      firstAired: d.first_air_time,
-      id: +d.tvdb_id,
-      image: d.image_url,
-      network: d.network,
-      overview:
-        d.overviews?.["eng"] ??
-        "No overview available. [Consider contributing to the TVDB.]",
-      poster: d.image_url,
-      seriesName: d.translations["eng"],
-      slug: d.slug,
-      status: d.status,
-    };
   }
 }
 
-export const tvdb = new TVDB(process.env.TVDB_API_KEY);
+function isUnauthorized(error: unknown): error is UpstreamError {
+  return error instanceof UpstreamError && error.upstreamStatus === 401;
+}
+
+function loginError(cause: UpstreamError, message: string): TVDBLoginError {
+  return new TVDBLoginError(cause.service, cause.kind, message, {
+    upstreamStatus: cause.upstreamStatus,
+  });
+}
 
 /**
- * Look up an TVDB entry based on series title.
+ * Look up a TVDB entry based on series title. While there are no results, the
+ * search is repeated with a shorter title.
  *
  * @param title Title to search for.
- * @param originalTitle Optional original title (used when retrying).
- *
- * @returns Promise of SeriesData or an Error.
+ * @returns The match, or undefined if no version of the title has results.
+ * @throws UpstreamError if TheTVDB can't answer; that is never "no results".
  */
 export async function matchSeriesTitle(
+  tvdb: TVDB,
   title: string,
-  originalTitle?: string,
-  year?: number,
-  season?: Season,
-  data: object = {}
-): Promise<SeriesData> {
-  try {
-    const series = await tvdb.searchSeries(title, year);
-    const seriesData: SeriesData = new SeriesData({
-      tvdbId: series.id,
-      title: series.seriesName,
-      queryYear: year,
-      airdate: new Date(series.firstAired),
-      description: series.overview,
-      imageUrl: series.image,
-      posterUrl: series.poster, // these seem to be the same...
-      aliases: series.aliases ?? [],
-      season: season,
-      matchedQuery: title,
-      originalTitle: originalTitle ?? title,
-      status: series.status,
-      data: data,
-    });
-    // Correct sesason if not from this year or not provided by direct match.
-    const airMonth = seriesData.airdate?.getMonth();
-    const airYear = seriesData.airdate?.getFullYear();
-    if (seriesData.queryYear !== airYear && typeof airYear === "number") {
-      switch (airMonth) {
-        case 11:
-        case 0:
-        case 1:
-          seriesData.season = Season.winter;
-          break;
-        case 2:
-        case 3:
-        case 4:
-          seriesData.season = Season.spring;
-          break;
-        case 5:
-        case 6:
-        case 7:
-          seriesData.season = Season.summer;
-          break;
-        default:
-          seriesData.season = Season.fall;
-          break;
-      }
-      // Backfill the year for rendering.
-      seriesData.queryYear = airYear;
-    }
-
-    console.debug(
-      `Found: ${seriesData.title} (${seriesData.season} ${seriesData.queryYear})`
-    );
-    return seriesData;
-  } catch (err) {
-    try {
-      return retryWithShorterName(title, originalTitle, year, season, data);
-    } catch (retryErr) {
-      // eslint-disable-next-line prefer-rest-params
-      console.debug("Error when searching for:", arguments);
-      throw new Error("Exhausted shorter name retry attempts with no result.");
-    }
+  year: number,
+  season: Season,
+  show: AnichartMedia,
+  signal?: AbortSignal
+): Promise<SeriesData | undefined> {
+  let query = title;
+  let queryYear: number | undefined = year;
+  while (query) {
+    const series = await tvdb.searchSeries(query, queryYear, signal);
+    if (series) return toSeriesData(series, { title, query, queryYear, season, show });
+    query = removeLastWord(query);
+    // Do not include year in truncated searches, since it is most likely continuing.
+    queryYear = undefined;
   }
+  return undefined;
 }
 
-/**
- * Retry query with a shorter version of the title.
- *
- * @param title Title
- * @param originalTitle Original title
- * @returns Promise of SeriesData or Error.
- */
-async function retryWithShorterName(
-  title: string,
-  originalTitle?: string,
-  year?: number,
-  season?: Season,
-  data?: object
-): Promise<SeriesData> {
-  const shortenedTitle =
-    typeof year === undefined ? title : removeLastWord(title);
-  if (shortenedTitle) {
-    return matchSeriesTitle(
-      shortenedTitle,
-      originalTitle ?? title,
-      undefined, // Do not include year in truncated searches, since it is most likely continuing.
-      season,
-      data
-    );
-  } else {
-    throw new Error("Name cannot be shortened");
+function toSeriesData(
+  series: TVDBSeries,
+  match: {
+    title: string;
+    query: string;
+    queryYear?: number;
+    season: Season;
+    show: AnichartMedia;
+  }
+): SeriesData {
+  const airdate = parseDate(series.first_air_time);
+  const seriesData: SeriesData = {
+    tvdbId: series.tvdb_id,
+    title: series.translations?.eng ?? series.name ?? match.title,
+    queryYear: match.queryYear,
+    originalTitle: match.title,
+    matchedQuery: match.query,
+    status: series.status ?? "",
+    season: match.season,
+    description:
+      series.overviews?.eng ?? "No overview available. [Consider contributing to the TVDB.]",
+    imageUrl: series.image_url ?? "",
+    airdate,
+    posterUrl: series.image_url ?? "",
+    aliases: series.aliases,
+    tags: match.show.genres,
+    data: match.show,
+  };
+  // Correct the season if it is not from this year or not provided by direct match.
+  if (airdate && airdate.getFullYear() !== match.queryYear) {
+    seriesData.season = seasonOfMonth(airdate.getMonth());
+    // Backfill the year for rendering.
+    seriesData.queryYear = airdate.getFullYear();
+  }
+  console.debug(`Found: ${seriesData.title} (${seriesData.season} ${seriesData.queryYear ?? "?"})`);
+  return seriesData;
+}
+
+function parseDate(value: string | null | undefined): Date | undefined {
+  const date = new Date(value ?? "");
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+function seasonOfMonth(month: number): Season {
+  switch (month) {
+    case 11:
+    case 0:
+    case 1:
+      return Season.winter;
+    case 2:
+    case 3:
+    case 4:
+      return Season.spring;
+    case 5:
+    case 6:
+    case 7:
+      return Season.summer;
+    default:
+      return Season.fall;
   }
 }
 

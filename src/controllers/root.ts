@@ -1,27 +1,27 @@
-import express from "express";
-import { join } from "path";
-import { existsSync } from "fs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import express, { type Router } from "express";
 
-export const root = express.Router();
-
-let uiPath: string;
-
-// Find the path to the UI directory output, varies in development vs compiled via ncc.
-const inRootDir = join(process.cwd(), "/ui");
-const inDistDir = join(process.cwd(), "/dist", "/ui");
-
-if (existsSync(inRootDir)) {
-  uiPath = inRootDir;
-} else if (existsSync(inDistDir)) {
-  uiPath = inDistDir;
-} else {
-  throw new Error("Unable to find UI path. Did you run 'ng build' for the UI?");
+/** Find the built UI, which is in ./ui or ./dist/ui. */
+export function findUiPath(): string {
+  const candidates = [join(process.cwd(), "ui"), join(process.cwd(), "dist", "ui")];
+  const uiPath = candidates.find((path) => existsSync(path));
+  if (!uiPath) {
+    throw new Error("Unable to find UI path. Did you run 'ng build' for the UI?");
+  }
+  return uiPath;
 }
 
-// Use static files middleware.
-root.use(express.static(uiPath));
+export function root(uiPath: string): Router {
+  const router = express.Router();
 
-// also serve other Angular routes as index.html
-root.get(["/dashboard", "/login"], (req, res) => {
-  res.sendFile(join(uiPath, "index.html"));
-});
+  // Use static files middleware.
+  router.use(express.static(uiPath));
+
+  // also serve other Angular routes as index.html
+  router.get(["/dashboard", "/login"], (_req, res) => {
+    res.sendFile(join(uiPath, "index.html"));
+  });
+
+  return router;
+}

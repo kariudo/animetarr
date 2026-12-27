@@ -1,109 +1,105 @@
-export interface AnichartMedia {
-  id: number;
-  idMal: number;
-  title: Title;
-  startDate: EndDateClass;
-  endDate: EndDateClass;
-  status: string;
-  season: string;
-  format: string;
-  genres: string[];
-  synonyms: string[];
-  duration: null;
-  popularity: number;
-  episodes: number;
-  source: string;
-  countryOfOrigin: string;
-  hashtag: string;
-  averageScore: null;
-  siteUrl: string;
-  description: string;
-  bannerImage: null;
-  isAdult: boolean;
-  coverImage: CoverImage;
-  trailer: Trailer;
-  externalLinks: ExternalLink[];
-  rankings: Ranking[];
-  studios: Studios;
-  relations: Relations;
-  airingSchedule: AiringSchedule;
-}
+import { z } from "zod";
 
-export interface AiringSchedule {
-  nodes: AiringScheduleNode[];
-}
+import { lenientList } from "./list";
 
-export interface AiringScheduleNode {
-  episode: number;
-  airingAt: number;
-}
+// AniList can return null for every field except the id, so the types say so.
+const title = z.object({
+  romaji: z.string().nullable(),
+  native: z.string().nullable(),
+  english: z.string().nullable(),
+});
 
-export interface CoverImage {
-  extraLarge: string;
-  color: string;
-}
+const fuzzyDate = z.object({
+  year: z.number().nullable(),
+  month: z.number().nullable(),
+  day: z.number().nullable(),
+});
 
-export interface EndDateClass {
-  year: number | null;
-  month: number | null;
-  day: number | null;
-}
+const externalLink = z.object({ site: z.string(), url: z.string().nullable() });
 
-export interface ExternalLink {
-  site: string;
-  url: string;
-}
+const ranking = z.object({
+  rank: z.number(),
+  type: z.string(),
+  season: z.string().nullable(),
+  allTime: z.boolean().nullable(),
+});
 
-export interface Ranking {
-  rank: number;
-  type: string;
-  season: null | string;
-  allTime: boolean;
-}
+const studio = z.object({
+  id: z.number(),
+  name: z.string(),
+  siteUrl: z.string().nullable(),
+});
 
-export interface Relations {
-  edges: Edge[];
-}
+const relation = z.object({
+  relationType: z.string().nullable(),
+  node: z.object({
+    id: z.number(),
+    title: title.nullable(),
+    siteUrl: z.string().nullable(),
+  }),
+});
 
-export interface Edge {
-  relationType: string;
-  node: EdgeNode;
-}
+const airing = z.object({ episode: z.number(), airingAt: z.number() });
 
-export interface EdgeNode {
-  id: number;
-  title: Title;
-  siteUrl: string;
-}
+export const anichartMediaSchema = z.object({
+  id: z.number(),
+  idMal: z.number().nullable(),
+  title,
+  startDate: fuzzyDate.nullable(),
+  endDate: fuzzyDate.nullable(),
+  status: z.string().nullable(),
+  season: z.string().nullable(),
+  format: z.string().nullable(),
+  genres: lenientList(z.string()),
+  synonyms: lenientList(z.string()),
+  /** Minutes per episode. */
+  duration: z.number().nullable(),
+  popularity: z.number().nullable(),
+  episodes: z.number().nullable(),
+  source: z.string().nullable(),
+  countryOfOrigin: z.string().nullable(),
+  hashtag: z.string().nullable(),
+  /** Percentage. */
+  averageScore: z.number().nullable(),
+  siteUrl: z.string().nullable(),
+  description: z.string().nullable(),
+  bannerImage: z.string().nullable(),
+  isAdult: z.boolean().nullable(),
+  coverImage: z
+    .object({ extraLarge: z.string().nullable(), color: z.string().nullable() })
+    .nullable(),
+  trailer: z
+    .object({
+      id: z.string().nullable(),
+      site: z.string().nullable(),
+      thumbnail: z.string().nullable(),
+    })
+    .nullable(),
+  externalLinks: lenientList(externalLink),
+  rankings: lenientList(ranking),
+  studios: z.object({ nodes: lenientList(studio) }).nullable(),
+  relations: z.object({ edges: lenientList(relation) }).nullable(),
+  airingSchedule: z.object({ nodes: lenientList(airing) }).nullable(),
+});
 
-export interface Title {
-  romaji: string;
-  native: string;
-  english: string;
-}
+export type AnichartMedia = z.infer<typeof anichartMediaSchema>;
 
-export interface Studios {
-  nodes: StudiosNode[];
-}
-
-export interface StudiosNode {
-  id: number;
-  name: string;
-  siteUrl: string;
-}
-
-export interface Trailer {
-  id: string;
-  site: string;
-  thumbnail: string;
-}
+/** One page of a season. The media are checked one by one. */
+export const anichartPageSchema = z.object({
+  data: z.object({
+    Page: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean().nullable() }),
+      media: z.array(z.unknown()),
+    }),
+  }),
+});
 
 /**
  * Get the first available title of a Anichart Media item.
  *
  * @param media AnichartMedia entry.
- * @returns A title.
+ * @returns A title, or undefined if it has none.
  */
-export function GetTitle(media: AnichartMedia): string {
-  return media.title.english ?? media.title.romaji ?? media.title.native;
+export function GetTitle(media: Pick<AnichartMedia, "title">): string | undefined {
+  return media.title.english ?? media.title.romaji ?? media.title.native ?? undefined;
 }

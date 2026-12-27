@@ -1,15 +1,22 @@
-import express from "express";
+import express, { type Router } from "express";
+import { z } from "zod";
 
-export const auth = express.Router();
+import { parseInput } from "./input";
 
-// POST /auth
-auth.post("/", async (req, res) => {
-  const password = req.body.password;
-  const valid = process.env.PASSWORD == password;
-  console.log(
-    `${new Date(Date.now()).toLocaleString()}: Authentication ${
-      valid ? "success. " : "failed."
-    }`
-  );
-  res.json(valid);
-});
+const credentials = z.object({ password: z.string() });
+
+export function auth(password: string): Router {
+  const router = express.Router();
+
+  // POST /auth
+  router.post("/", (req, res) => {
+    const input = parseInput(credentials, req.body, "A password is required.");
+    const valid = input.password === password;
+    console.log(
+      `${new Date().toLocaleString()}: Authentication ${valid ? "success. " : "failed."}`
+    );
+    res.json(valid);
+  });
+
+  return router;
+}
