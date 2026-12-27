@@ -153,6 +153,7 @@ async function start(
     radarr?: string;
     /** What the community mapping has, by AniList id. */
     mapping?: Record<number, MappedIds>;
+    patienceMs?: { total: number; least: number };
     dbPath?: string;
     db?: Database;
   } = {}
@@ -229,6 +230,7 @@ async function start(
         radarr,
         kv,
         libraryWaitMs: 100,
+        patienceMs: upstream.patienceMs,
       }),
     })
   );
@@ -1172,7 +1174,7 @@ describe("movies with Radarr", () => {
   ];
   const set = async (options: Parameters<typeof fakeRadarr>[0] = {}) => {
     const radarr = await fakeRadarr({ onTmdb, ...options });
-    return { radarr, ...(await start({ radarr: radarr.baseUrl })) };
+    return { ...(await start({ radarr: radarr.baseUrl })), radarr };
   };
   const add = (request: Awaited<ReturnType<typeof start>>["request"], body: unknown) =>
     request("/movies", { method: "POST", body: JSON.stringify(body) });
@@ -1253,6 +1255,49 @@ describe("movies with Radarr", () => {
     expect(shows).toHaveLength(40);
     expect(shows.every(({ match }) => read(z.object({ status: z.string() }), match).status === "error")).toBe(true);
     expect(radarr.requests.length).toBeLessThan(20);
+  });
+
+  it("gives a Radarr that hangs its time only once", async () => {
+    const radarr = await fakeRadarr({ override: ({ url }) => (url.includes("lookup") ? "stall" : undefined) });
+    const { candidates } = await start({
+      radarr: radarr.baseUrl,
+      mapping: { 2: { tmdbMovieIds: [55] } },
+      patienceMs: { total: 200, least: 20 },
+    });
+    // Matching took all of the time, so the search only gets the least.
+    expect(await candidates(2, "frieren")).toMatchObject({
+      status: 504,
+      body: { message: "Radarr did not answer in time." },
+    });
+  });
+
+  it("counts an added movie for the question about support, but not a failed one", async () => {
+    const { request, db } = await set();
+    const isCounted = () =>
+      JSON.stringify(db.prepare("SELECT value FROM kv WHERE key = 'support-prompt'").all()).includes("hasAdded\\\":true");
+    await add(request, { tmdbId: 404 });
+    expect(isCounted()).toBe(false);
+    await add(request, { tmdbId: 55 });
+    expect(isCounted()).toBe(true);
+  });
+
+  it("adds a movie for a session, but only if the UI asks", async () => {
+    const { baseUrl, radarr } = await set();
+    const post = (path: string, body: unknown, headers: Record<string, string>) =>
+      fetch(baseUrl + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const ui = { "x-requested-with": "animetarr" };
+    const signedIn = await post("/auth/session", { password: PASSWORD, remember: false }, ui);
+    const cookie = signedIn.headers.getSetCookie().map((one) => one.split(";")[0]).join("; ");
+    expect((await post("/movies", { tmdbId: 55 }, { cookie })).status).toBe(403);
+    const elsewhere = { ...ui, cookie, "sec-fetch-site": "cross-site" };
+    expect((await post("/movies", { tmdbId: 55 }, elsewhere)).status).toBe(403);
+    expect(radarr.added()).toEqual([]);
+    expect((await post("/movies", { tmdbId: 55 }, { ...ui, cookie })).status).toBe(200);
+    expect(radarr.added()).toHaveLength(1);
   });
 
   it("adds a movie, and the season then has it", async () => {

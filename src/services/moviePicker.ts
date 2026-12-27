@@ -23,6 +23,33 @@ const STATUS: Record<string, string> = {
   released: "Released",
 };
 
+/** The time that one request to Animetarr has for its lookups in Radarr. */
+export class Patience {
+  private readonly end: number;
+
+  constructor(
+    /** Aborted when nobody waits any more. */
+    readonly signal: AbortSignal,
+    totalMs: number,
+    /** For a lookup that starts after most of it has passed. */
+    private readonly minMs: number
+  ) {
+    this.end = Date.now() + totalMs;
+  }
+
+  /** @throws UpstreamError if it takes too long, also if it only waits for its turn. */
+  async run<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const late = AbortSignal.timeout(Math.max(this.minMs, this.end - Date.now()));
+    try {
+      return await work(AbortSignal.any([this.signal, late]));
+    } catch (error) {
+      this.signal.throwIfAborted();
+      if (!late.aborted || error instanceof UpstreamError) throw error;
+      throw new UpstreamError("Radarr", "timeout", "Radarr did not answer in time.");
+    }
+  }
+}
+
 /** Something that is known about a movie without looking it up. */
 type KnownMovie = Pick<MatchCandidate, "title" | "year">;
 
@@ -37,15 +64,15 @@ export class MoviePicker {
     tmdbId: number,
     known: KnownMovie | undefined,
     library: LibraryIds,
-    signal: AbortSignal
+    patience: Patience
   ): Promise<PickerMovie | null> {
     try {
-      const movie = this.radarr && (await this.lookUp(tmdbId, signal));
+      const movie = this.radarr && (await this.lookUp(tmdbId, patience));
       if (movie) return toPicker(movie, library);
       if (this.radarr) return null;
     } catch (error) {
       // The rest is still useful without the details.
-      if (!(error instanceof UpstreamError) || signal.aborted) throw error;
+      if (!(error instanceof UpstreamError)) throw error;
     }
     return known ? { ...unknownMovie(tmdbId, library), title: known.title, year: known.year } : null;
   }
@@ -55,9 +82,9 @@ export class MoviePicker {
     { confidence, reasons, ...known }: MatchCandidate,
     target: MovieCandidate["target"],
     library: LibraryIds,
-    signal: AbortSignal
+    patience: Patience
   ): Promise<MovieCandidate | undefined> {
-    const movie = await this.describe(target.tmdbId, known, library, signal);
+    const movie = await this.describe(target.tmdbId, known, library, patience);
     return movie ? { ...movie, target, confidence, reasons } : undefined;
   }
 
@@ -66,9 +93,10 @@ export class MoviePicker {
     title: string,
     show: AnichartMedia,
     library: LibraryIds,
-    signal: AbortSignal
+    patience: Patience
   ): Promise<MovieCandidate[]> {
-    const movies = await this.require().searchMovies(title, signal);
+    const radarr = this.require();
+    const movies = await patience.run((signal) => radarr.searchMovies(title, signal));
     for (const movie of movies) this.known.set(movie.tmdbId, movie);
     return movies
       .map((movie) => toCandidate(movie, show, library))
@@ -79,10 +107,10 @@ export class MoviePicker {
     tmdbId: number,
     show: AnichartMedia,
     library: LibraryIds,
-    signal: AbortSignal
+    patience: Patience
   ): Promise<MovieCandidate[]> {
     this.require();
-    const movie = await this.lookUp(tmdbId, signal);
+    const movie = await this.lookUp(tmdbId, patience);
     return movie ? [toCandidate(movie, show, library)] : [];
   }
 
@@ -91,8 +119,8 @@ export class MoviePicker {
    *
    * @throws HttpError 404 if it doesn't, UpstreamError if Radarr can't say so.
    */
-  async check(tmdbId: number, signal: AbortSignal): Promise<void> {
-    if (!this.radarr || (await this.lookUp(tmdbId, signal))) return;
+  async check(tmdbId: number, patience: Patience): Promise<void> {
+    if (!this.radarr || (await this.lookUp(tmdbId, patience))) return;
     throw new HttpError(404, `TMDB has no movie with the id ${tmdbId}.`, { code: "movie-not-found" });
   }
 
@@ -102,10 +130,11 @@ export class MoviePicker {
     return this.radarr;
   }
 
-  private async lookUp(tmdbId: number, signal: AbortSignal): Promise<RadarrMovie | undefined> {
+  private async lookUp(tmdbId: number, patience: Patience): Promise<RadarrMovie | undefined> {
     const known = this.known.get(tmdbId);
     if (known) return known.value;
-    const movie = await this.require().getMovie(tmdbId, signal);
+    const radarr = this.require();
+    const movie = await patience.run((signal) => radarr.getMovie(tmdbId, signal));
     this.known.set(tmdbId, movie);
     return movie;
   }
