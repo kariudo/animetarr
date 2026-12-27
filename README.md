@@ -103,13 +103,35 @@ An older version of Animetarr refuses to open a database that a newer one has ch
 
 ### Signing in
 
-You sign in with the `PASSWORD` setting. The browser then gets a cookie with a random token, and Animetarr's database a hash of that token. So a session outlasts a restart if you [keep your data](#keeping-your-data). It ends:
+You sign in with the `PASSWORD` setting, or with a [passkey](#passkeys) once you have added one. The browser then gets a cookie with a random token, and Animetarr's database a hash of that token. So a session outlasts a restart if you [keep your data](#keeping-your-data). It ends:
 
 - when you sign out in the main menu,
 - after 12 hours without use, or a week at most; with "Stay signed in", after 30 days without use, or a year at most,
-- when you change `PASSWORD`, which signs out every device.
+- when you remove the passkey that it was started with,
+- when you change `PASSWORD`, which signs out every device and turns off all passkeys.
 
 After 10 wrong passwords in 15 minutes, a visitor has to wait. After 100 from all visitors together, everyone who isn't signed in yet has to. A restart clears the counts. An IPv6 network (a /56) counts as one visitor.
+
+#### Passkeys
+
+With a passkey you sign in with your fingerprint, your face or the PIN of your device. Browsers only allow that over HTTPS and at a domain name, not at an address such as `http://192.168.1.10:3000`. The certificate must be one that your browser trusts without a warning. If you have both, for example with a [reverse proxy](#behind-a-reverse-proxy), set `PUBLIC_URL` to the address at which you open Animetarr, without a path:
+
+```yaml
+            - PUBLIC_URL=https://animetarr.home.example.com
+```
+
+Then sign in with the password, open "Settings" in the main menu and add a passkey. Animetarr asks for the password again, so that nobody can add one in a browser that you left signed in. From then on the sign-in page also offers "Sign in with a passkey". You can add one for every device; a password manager may sync one to all of them.
+
+The password always keeps working, also at other addresses. There, and without `PUBLIC_URL`, passkeys are not offered, and the settings page says why. For trying things out, `PUBLIC_URL=http://localhost:3000` works without HTTPS.
+
+- **If the address changes:** passkeys belong to the host name in `PUBLIC_URL`. With another host name they stop working, also if only `animetarr.` in front changes, so sign in with the password, remove them and add new ones. Another port, with the same host name, doesn't matter.
+- **If you lose a device:** remove its passkey in the settings, which also signs out every browser that signed in with it. A browser on that device that signed in with the password stays signed in until you change `PASSWORD`.
+- **If someone else knew the password:** change `PASSWORD` and restart Animetarr. That signs out everyone and turns off every passkey, also any that they added. Yours have to be added again, since Animetarr can't tell them apart.
+- **If no passkey works:** use the password. It is in the settings of your container, so whoever runs the server can't be locked out.
+
+Passkeys are stored in the database, so they are lost with the container unless you [keep your data](#keeping-your-data). The settings page warns you about that. Animetarr only stores the public half of a passkey, which can't be used to sign in.
+
+Passkeys that aren't registered are limited in the same way as wrong passwords, but counted separately. Registered ones never have to wait, so nobody can keep you from signing in with one.
 
 #### Behind a reverse proxy
 
@@ -155,6 +177,8 @@ Browsers only keep you signed in inside a frame if both addresses belong to the 
 
 Two different IP addresses are two sites as well, and so are two names like `ha.local` and `nas.local`.
 
+Browsers usually don't allow [passkeys](#passkeys) in a frame, because the dashboard would have to permit them and Home Assistant doesn't. The sign-in page then offers to open Animetarr in a new tab. Sign in there with the passkey and go back to the dashboard, where you are now signed in too. This needs addresses of the same site, as above. If an app such as the one for a phone opens the link in another browser, that doesn't share the sign-in, so use the password there. If your dashboard can set the permissions of a frame, `allow="publickey-credentials-get"` lets it use passkeys directly.
+
 #### Scripts
 
 A script can send the password in base64 with every request instead of signing in:
@@ -170,6 +194,7 @@ This works as it did before 3.0, except that wrong passwords are limited in the 
 - You have to sign in again. The new UI deletes the password that the old one stored in your browser.
 - Dashboards at another address, such as Home Assistant, can no longer show Animetarr in a frame, unless you [allow it](#in-home-assistant-or-another-dashboard) with `FRAME_ANCESTORS`.
 - If you use a reverse proxy, set [`TRUSTED_PROXIES`](#behind-a-reverse-proxy).
+- To sign in with [passkeys](#passkeys), set `PUBLIC_URL`. This is optional.
 - The button that marked a show as mismatched is gone. The shows you marked stay in your browser until correcting a match in the UI is possible.
 
 ### Upgrading from 2.1.1 or earlier
@@ -240,7 +265,7 @@ Replace the example tags with the new version's major, minor and full version. A
 
 After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". The button next to it leads to the trailer on YouTube.
 
-The main menu has the light and dark themes, which follow your system unless you choose one, and an About page with the sources of the data and the licenses.
+The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys), and an About page with the sources of the data and the licenses.
 
 ### Matching
 
