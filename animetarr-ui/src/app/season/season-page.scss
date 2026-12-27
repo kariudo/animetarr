@@ -41,8 +41,12 @@ h1 {
 }
 
 .music {
-  // Level with the text beside it.
-  align-self: center;
+  // Only the text of the button counts for where it is.
+  margin: 0 -12px;
+
+  @media (min-width: 900px) {
+    margin-block: -10px;
+  }
 }
 
 .sources {

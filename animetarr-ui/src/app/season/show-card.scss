@@ -117,6 +117,8 @@ footer {
 }
 
 .unsupported {
+  // In two lines, to leave room for the genres.
+  max-width: 9em;
   padding-right: 4px;
   font-size: 0.8125rem;
   line-height: 1.35;
