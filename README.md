@@ -244,10 +244,12 @@ The `+` button of the current UI adds a series with all of its seasons except th
 | `"allSeasons": true` | Added with every season monitored and searched, and later ones monitored as they appear. | Every season that isn't monitored yet is monitored and searched. |
 | neither | As `allSeasons`. | Refused. |
 
-**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. A season without dates counts as not aired if it comes after all that have.
+**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
 
 - `"laterSeasons": false` adds only the season itself. That is also the default for the specials.
-- A series that is there already keeps its own setting, Monitor New Seasons, unless you send `"laterSeasons": true`.
+- A series that is there already keeps its own setting, Monitor New Seasons, unless you send `"laterSeasons": true`. If it follows later seasons already, but one that has not aired is unmonitored, that stays so, since it may be on purpose. The reply says so, and has `"offerLaterSeasons": true`.
+- If Sonarr is too busy to look at a new series after adding it, the reply also has `"offerLaterSeasons": true`. Send the request again with `"laterSeasons": true` to finish.
+- When Sonarr finds new episodes that aired within the last 14 days in a monitored season, it searches for them by itself. So for a series that is followed, a season that TheTVDB lists late may be downloaded right away.
 - Sonarr's setting has no lower limit: if TheTVDB lists an earlier season for the first time, that is monitored too. Specials never are. Sonarr 3 doesn't have the setting, and always monitors new seasons.
 
 In a series that is there already, nothing else changes: not its other seasons, tags, quality profile or folder. All episodes of the seasons that are added become monitored. As with the search button in Sonarr, a search can also replace files that you already have, if the quality profile allows upgrades.
@@ -259,7 +261,7 @@ Some cases need more:
 - **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
 - **Searching again:** a season that is monitored already is not searched, unless you send `"searchAgain": true`.
 
-Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again.
+Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.
 
 `GET /series/library` lists the seasons of every series in Sonarr, which of them are monitored, and whether new ones will be (`monitorNewItems`).
 
