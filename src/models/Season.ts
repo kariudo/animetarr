@@ -1,7 +1,7 @@
 // The API's answers. These types are meant to be shared with the UI, so new
 // fields and new values of `status` and `method` may be added, but the existing
 // ones keep their meaning.
-import type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
+import type { MatchCandidate, MatchMethod, MatchTarget, PreviousDecision } from "./Match";
 import type { Media } from "./Media";
 import type { Season } from "./Season.enum";
 
@@ -28,7 +28,9 @@ export type ShowMatch =
       title: string | null;
     })
   /** Nothing was found, or the user said that it isn't listed or not wanted. */
-  | (MatchDetails & { status: "unmatched" | "not-listed" | "hidden"; target: null })
+  | (MatchDetails & { status: "unmatched" | "not-listed"; target: null })
+  /** `restores` is what the user had decided before hiding it, if anything. */
+  | (MatchDetails & { status: "hidden"; target: null; restores: PreviousDecision | null })
   /** It could not be looked up. That says nothing about whether it is listed. */
   | { status: "error"; target: null; message: string };
 
@@ -44,6 +46,12 @@ export interface ShowResult {
    */
   isContinuing: boolean;
 }
+
+/**
+ * A show after its match was changed. It doesn't depend on a season, so it
+ * can't say whether the show continues in one: that stays as it was listed.
+ */
+export type CorrectedShow = Omit<ShowResult, "isContinuing">;
 
 /** Whether something could be read, and if not why, as a sentence for the user. */
 export type Availability = { status: "ok" } | { status: "error"; message: string };

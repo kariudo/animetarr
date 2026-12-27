@@ -109,26 +109,48 @@ export class Matcher {
    *
    * @throws If the signal is aborted, or if the user's decisions can't be read.
    */
-  async matchAll(shows: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+  async matchAll(shows: AnichartMedia[], signal?: AbortSignal, retries = 2): Promise<ShowMatch[]> {
     await this.services.idMap.ready();
-    const decided = new Map<number, ShowMatch>();
-    for (const { id } of shows) {
-      const override = this.services.overrides.get(id);
-      if (override) decided.set(id, fromOverride(override));
-    }
-    // The decisions are not shared, so a new one counts from the next load on.
-    // Each of the others is shared with every load that lists it, whatever else
-    // that lists: another route, or the season that it continues from.
+    const { overrides } = this.services;
+    const decisions = shows.map(({ id }) => overrides.get(id));
+    const others = shows.filter((_, index) => !decisions[index]);
+    const found = await this.matchUndecided(others, signal);
+    // A decision may have been saved or removed while the others were found.
+    const isCurrent = shows.every(
+      ({ id }, index) => JSON.stringify(overrides.get(id)) === JSON.stringify(decisions[index])
+    );
+    if (!isCurrent && retries > 0) return this.matchAll(shows, signal, retries - 1);
+    let next = 0;
+    return decisions.map((decision) => (decision ? fromOverride(decision) : found[next++]));
+  }
+
+  /** What the scores are based on, for scoring other series in the same way. */
+  describe(show: AnichartMedia): ShowFacts {
+    return describeShow(show, (id) => this.services.idMap.get(id));
+  }
+
+  /**
+   * What the matcher finds on its own, whatever the user has decided.
+   *
+   * @throws If the signal is aborted.
+   */
+  async automatic(show: AnichartMedia, signal?: AbortSignal): Promise<ShowMatch> {
+    await this.services.idMap.ready();
+    const [match] = await this.matchUndecided([show], signal);
+    return match;
+  }
+
+  private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+    // Each show is shared with every load that lists it, whatever else that
+    // lists: another route, or the season that it continues from.
     const outage = new Outage();
     return Promise.all(
-      shows.map(
-        async (show) =>
-          decided.get(show.id) ??
-          this.matching.run(
-            `${show.id}:${this.inputsOf(show)}`,
-            (shared) => this.findOne(show, new Asking(outage, shared)),
-            signal
-          )
+      others.map((show) =>
+        this.matching.run(
+          `${show.id}:${this.inputsOf(show)}`,
+          (shared) => this.findOne(show, new Asking(outage, shared)),
+          signal
+        )
       )
     );
   }
@@ -207,7 +229,7 @@ export class Matcher {
       );
     }
     const lookUp = new LookUp(tvdb, asking);
-    const facts = describeShow(show, (id) => idMap.get(id));
+    const facts = this.describe(show);
     const notes: string[] = [];
 
     if (ids?.tvdbId !== undefined) {
@@ -383,7 +405,13 @@ function fromOverride(override: MatchOverride): ShowMatch {
     case "not-listed":
       return { ...details, status: "not-listed", target: null, reasons: ["You marked it as not listed."] };
     case "hidden":
-      return { ...details, status: "hidden", target: null, reasons: ["You hid this show."] };
+      return {
+        ...details,
+        status: "hidden",
+        target: null,
+        reasons: ["You hid this show."],
+        restores: override.previous ?? null,
+      };
   }
 }
 

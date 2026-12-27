@@ -1,4 +1,4 @@
-import { UpstreamError } from "../errors";
+import { printable, UpstreamError } from "../errors";
 import {
   type TVDBMovie,
   type TVDBSeries,
@@ -8,6 +8,7 @@ import {
   tvdbSearchSchema,
   tvdbSeriesReplySchema,
   tvdbSeriesSchema,
+  tvdbSlugReplySchema,
 } from "../models";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -53,7 +54,7 @@ export class TVDB {
    * @returns Up to `SEARCH_LIMIT` results, in an order that means little.
    */
   async searchSeries(query: string, year?: number, signal?: AbortSignal): Promise<TVDBSeries[]> {
-    console.debug(`Search: "${query}"${year ? ` (${year})` : ""}`);
+    console.debug(`Search: ${printable(JSON.stringify(query))}${year ? ` (${year})` : ""}`);
     const params = new URLSearchParams({ query, type: "series", limit: String(SEARCH_LIMIT) });
     if (year !== undefined) params.set("year", String(year));
 
@@ -87,6 +88,21 @@ export class TVDB {
       throw error;
     }
     return this.client.parse(tvdbRemoteIdReplySchema, reply).data.map(({ movie }) => movie);
+  }
+
+  /**
+   * @param slug The name in the address of a series' page.
+   * @returns Its id, or undefined if there is no such series.
+   */
+  async getSeriesIdBySlug(slug: string, signal?: AbortSignal): Promise<number | undefined> {
+    let reply: unknown;
+    try {
+      reply = await this.authorizedGet(`/series/slug/${encodeURIComponent(slug)}`, signal);
+    } catch (error) {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
+      throw error;
+    }
+    return this.client.parse(tvdbSlugReplySchema, reply).data.id;
   }
 
   /** Send a GET request, logging in again once if the login has expired. */

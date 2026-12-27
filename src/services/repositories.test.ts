@@ -22,6 +22,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("KeyValueStore.getAll", () => {
+  it("returns the values under a prefix that have the expected form", () => {
+    const kv = new KeyValueStore(db);
+    const numbers = z.array(z.number());
+    kv.set("season:a", [1]);
+    kv.set("season:b", [2, 3]);
+    kv.set("season:bad", ["x"]);
+    kv.set("season:gone", [4], 10);
+    kv.set("seasons", [5]);
+    kv.set("other:a", [6]);
+    kv.set("sea%:x", [7]);
+    vi.setSystemTime(1_000_100);
+    expect(kv.getAll("season:", numbers).sort()).toEqual([[1], [2, 3]]);
+    expect(kv.getAll("sea%", numbers)).toEqual([[7]]);
+    expect(kv.getAll("nothing", numbers)).toEqual([]);
+  });
+});
+
 describe("MatchOverrides", () => {
   it.each<MatchDecision>([
     { state: "matched", target: { kind: "series", tvdbId: 9, season: 2 } },
@@ -32,6 +50,17 @@ describe("MatchOverrides", () => {
     { state: "not-listed", kind: "movie" },
     { state: "hidden", kind: "series" },
     { state: "hidden", kind: "movie" },
+    {
+      state: "hidden",
+      kind: "series",
+      previous: { state: "matched", target: { kind: "series", tvdbId: 9, season: 2 } },
+    },
+    {
+      state: "hidden",
+      kind: "movie",
+      previous: { state: "matched", target: { kind: "movie", tmdbId: 7 } },
+    },
+    { state: "hidden", kind: "series", previous: { state: "not-listed" } },
   ])("stores $state, replaces it and deletes it", (decision) => {
     const overrides = new MatchOverrides(db);
     overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 5, season: 5 } });
@@ -40,6 +69,17 @@ describe("MatchOverrides", () => {
     expect(overrides.get(2)).toBeUndefined();
     overrides.delete(1);
     expect(overrides.get(1)).toBeUndefined();
+  });
+
+  it("reads a hidden entry whose kept match is damaged as one without a match", () => {
+    db.exec("INSERT INTO match_override (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at) VALUES (1, 'series', 'hidden', NULL, 3, NULL, 0)");
+    expect(new MatchOverrides(db).get(1)).toEqual({
+      anilistId: 1,
+      updatedAt: 0,
+      state: "hidden",
+      kind: "series",
+    });
+    expect(warnings).toEqual([]);
   });
 
   it("does not store what it could not read back", () => {
@@ -57,7 +97,7 @@ describe("MatchOverrides", () => {
     ["a series without an id", "'series', 'matched', NULL, 1, NULL"],
     ["a movie without an id", "'movie', 'matched', 9, NULL, NULL"],
   ])("logs and ignores a row with %s", (_case, values) => {
-    db.exec(`INSERT INTO match_override VALUES (1, ${values}, 0)`);
+    db.exec(`INSERT INTO match_override (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at) VALUES (1, ${values}, 0)`);
     expect(new MatchOverrides(db).get(1)).toBeUndefined();
     expect(warnings).toEqual([expect.stringContaining("Ignoring the stored match_override 1:")]);
   });
@@ -170,7 +210,7 @@ describe("KeyValueStore", () => {
 });
 
 it("ignores a row with a number that is too large to read", () => {
-  db.exec("INSERT INTO match_override VALUES (1, 'series', 'matched', 9007199254740993, 1, NULL, 0)");
+  db.exec("INSERT INTO match_override (anilist_id, kind, state, tvdb_id, tvdb_season, tmdb_id, updated_at) VALUES (1, 'series', 'matched', 9007199254740993, 1, NULL, 0)");
   expect(new MatchOverrides(db).get(1)).toBeUndefined();
   expect(warnings).toEqual(["Ignoring the stored match_override 1: it holds a number that is too large"]);
 });

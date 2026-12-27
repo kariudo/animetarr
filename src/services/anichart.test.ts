@@ -47,14 +47,15 @@ it("never asks for more than its limit counts", async () => {
   const { baseUrl, requests } = await stubService((_request, count) => ({
     json: anilistPage([], count % 2 === 1),
   }));
-  const anilist = new AniList({ baseUrl, maxPerWindow: 8, maxWaitMs: 20 });
+  const anilist = new AniList({ baseUrl, maxPerWindow: 9, maxWaitMs: 20 });
   await anilist.getSeasonMedia(2026, Season.fall);
   await anilist.getMusic(2026, Season.fall);
   await anilist.getContinuingMedia(2026, Season.fall);
+  await anilist.getMedia(1);
   const charged = requests.map(({ body }) => JSON.stringify(body).match(/\bPage\s*\(/g)?.length);
-  expect(charged).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+  expect(charged).toEqual(Array.from({ length: 9 }, () => 1));
   await expect(anilist.getMusic(2025, Season.fall)).rejects.toMatchObject({ kind: "rate-limited" });
-  expect(requests).toHaveLength(8);
+  expect(requests).toHaveLength(9);
 });
 
 it("gets the shows that still go on", async () => {

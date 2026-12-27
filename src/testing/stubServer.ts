@@ -65,12 +65,10 @@ export async function stubService(
   return { baseUrl, requests };
 }
 
-/** An address where nothing listens. */
-export async function unusedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (address === null || typeof address === "string") throw new Error("No port.");
-  return `http://127.0.0.1:${address.port}`;
+/**
+ * An address where nothing listens. A port that was just closed won't do: a stub server of a test
+ * file running at the same time can be given it. Port 1 is never handed out automatically.
+ */
+export function unusedAddress(): Promise<string> {
+  return Promise.resolve("http://127.0.0.1:1");
 }

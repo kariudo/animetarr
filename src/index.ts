@@ -9,6 +9,7 @@ import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
 import { StorageError } from "./services/db";
 import { IdMap } from "./services/idMap";
+import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Sonarr } from "./services/sonarr";
@@ -71,21 +72,21 @@ const idMap = new IdMap(kv);
 const sonarr = new Sonarr(config.sonarr);
 const tvdbCalls = new RecentCalls("TheTVDB", "TVDB_API_KEY");
 const anilistCalls = new RecentCalls("AniList");
+const anilist = new AniList({ onResult: anilistCalls.record });
+const tvdb = new TVDB(config.tvdb, { onResult: tvdbCalls.record });
+const overrides = new MatchOverrides(storage.db);
+const matcher = new Matcher(
+  { tvdb, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
+  config.matchThreshold
+);
 const server = createServer(
   createApp({
     password: config.password,
     uiPath: findUiPath(),
-    anilist: new AniList({ onResult: anilistCalls.record }),
-    matcher: new Matcher(
-      {
-        tvdb: new TVDB(config.tvdb, { onResult: tvdbCalls.record }),
-        idMap,
-        overrides: new MatchOverrides(storage.db),
-        cache: new MatchCache(storage.db, MATCHER_VERSION),
-      },
-      config.matchThreshold
-    ),
+    anilist,
+    matcher,
     sonarr,
+    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr, kv }),
     kv,
     status: new StatusService({ sonarr, tvdb: tvdbCalls, anilist: anilistCalls }),
   })
