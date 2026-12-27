@@ -48,6 +48,19 @@ export class Session {
     return signedIn;
   }
 
+  /**
+   * Whether this browser has been signed in elsewhere, such as in another tab,
+   * since the sign-in page was opened.
+   */
+  async isSignedInElsewhere(): Promise<boolean> {
+    const { signedIn } = await firstValueFrom(this.api.session());
+    if (signedIn) {
+      this.signedIn.set(true);
+      this.hasExpired.set(false);
+    }
+    return signedIn;
+  }
+
   /** @throws if the server can't be reached, since the session then goes on. */
   async signOut(): Promise<void> {
     await firstValueFrom(this.api.signOut());

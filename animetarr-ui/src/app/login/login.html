@@ -18,7 +18,7 @@
         [type]="isVisible() ? 'text' : 'password'"
         [ngModel]="password()"
         (ngModelChange)="password.set($event)"
-        [attr.aria-invalid]="error() ? true : null"
+        [attr.aria-invalid]="isPasswordRefused() || null"
         aria-describedby="sign-in-error sign-in-hint"
       />
       <button
@@ -43,8 +43,30 @@
     </mat-checkbox>
 
     <button mat-flat-button type="submit" [disabled]="isBusy()" disabledInteractive>
-      {{ isBusy() ? "Signing in…" : "Sign in" }}
+      {{ busyWith() === "password" ? "Signing in…" : "Sign in" }}
     </button>
-    <!-- Signing in with a passkey belongs here, below the password. -->
+
+    @switch (passkeySupport()) {
+      @case ("ready") {
+        <p class="or" aria-hidden="true">or</p>
+        <button
+          mat-stroked-button
+          class="passkey"
+          type="button"
+          [disabled]="isBusy()"
+          disabledInteractive
+          (click)="signInWithPasskey()"
+        >
+          <mat-icon svgIcon="key" />Sign in with a passkey
+        </button>
+      }
+      @case ("own-tab") {
+        <p class="or" aria-hidden="true">or</p>
+        <p class="tab-hint">
+          <a target="_blank" rel="noopener" [href]="destination()">Sign in with a passkey in a new tab</a>.
+          Passkeys can't be used inside this page. Once you have signed in there, come back here.
+        </p>
+      }
+    }
   </form>
 </main>

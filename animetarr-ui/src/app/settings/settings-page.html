@@ -1,0 +1,149 @@
+<header>
+  <a class="home" routerLink="/" aria-label="Animetarr, current season"><app-wordmark /></a>
+  <a mat-button routerLink="/"><mat-icon svgIcon="arrow-back" />Back to the shows</a>
+</header>
+
+<main>
+  <h1>Settings</h1>
+
+  <section aria-labelledby="passkeys-heading" [attr.aria-busy]="!settings() && !error()">
+    <h2 #heading id="passkeys-heading" tabindex="-1">Passkeys</h2>
+    <p class="intro">
+      Sign in with your fingerprint, your face or the PIN of your device instead of the password. The
+      password keeps working.
+    </p>
+
+    @if (error(); as message) {
+      <div class="banner warn" role="alert">
+        <mat-icon svgIcon="cloud-off" aria-hidden="true" />
+        <p>The passkeys could not be loaded. {{ message }}</p>
+        <button mat-button type="button" (click)="reload()">Try again</button>
+      </div>
+    } @else if (settings(); as current) {
+      @if (current.dataLifetime !== "lasting") {
+        <div class="banner warn">
+          <mat-icon svgIcon="warning" aria-hidden="true" />
+          <p>
+            @if (current.dataLifetime === "process") {
+              <strong>Passkeys will be lost whenever the server stops,</strong> because Animetarr can't
+              write to its data directory.
+            } @else {
+              <strong>Passkeys will be lost when the container is recreated,</strong> for example by an
+              update, because no volume is mounted for its data.
+            }
+            <a target="_blank" rel="noopener" [href]="links.keepingData">How to keep your data</a>
+          </p>
+        </div>
+      }
+
+      @if (current.passkeys.length > 0) {
+        <ul class="passkeys">
+          @for (passkey of current.passkeys; track passkey.id) {
+            <li>
+              <mat-icon svgIcon="key" aria-hidden="true" />
+              <div class="about">
+                <h3>{{ passkey.name }}</h3>
+                <p>
+                  Added {{ formatDate(passkey.createdAt) }} ·
+                  {{ passkey.lastUsedAt ? "Last used " + formatTime(passkey.lastUsedAt) : "Never used" }}
+                </p>
+                @if (passkey.isCurrent) {
+                  <p>You are signed in with it here.</p>
+                }
+                @switch (passkey.problem) {
+                  @case ("other-host") {
+                    <p class="problem">
+                      Doesn't work any more: it was made for {{ passkey.host }}. Remove it, and add a new one.
+                    </p>
+                  }
+                  @case ("password-changed") {
+                    <p class="problem">
+                      Doesn't work any more: the password was changed. Remove it, and add a new one.
+                    </p>
+                  }
+                }
+              </div>
+              <div class="actions">
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Rename"
+                  [attr.aria-label]="'Rename ' + passkey.name"
+                  (click)="rename(passkey)"
+                >
+                  <mat-icon svgIcon="edit" />
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Remove"
+                  [attr.aria-label]="'Remove ' + passkey.name"
+                  (click)="remove(passkey)"
+                >
+                  <mat-icon svgIcon="delete" />
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+
+      @switch (situation()) {
+        @case ("ready") {
+          <button mat-flat-button type="button" (click)="add()">
+            <mat-icon svgIcon="add" />Add a passkey
+          </button>
+        }
+        @case ("own-tab") {
+          <div class="banner">
+            <mat-icon svgIcon="info" aria-hidden="true" />
+            <p>
+              Your browser doesn't let Animetarr add passkeys while another page shows it.
+              <a target="_blank" rel="noopener" href="/settings">Open the settings in their own tab</a>
+            </p>
+          </div>
+        }
+        @default {
+          <div class="banner">
+            <mat-icon svgIcon="info" aria-hidden="true" />
+            <p>
+              @switch (situation()) {
+                @case ("not-set") {
+                  Passkeys are off. They need HTTPS and a domain name. If you have both, set
+                  <code>PUBLIC_URL</code> on your server to the address at which you open Animetarr.
+                }
+                @case ("not-https") {
+                  Passkeys are off, because browsers only allow them over HTTPS and
+                  <code>PUBLIC_URL</code> is <code>{{ current.origin }}</code>.
+                }
+                @case ("ip-address") {
+                  Passkeys are off, because browsers only allow them at a domain name, not at an IP address,
+                  and <code>PUBLIC_URL</code> is <code>{{ current.origin }}</code>.
+                }
+                @case ("elsewhere") {
+                  Passkeys only work at the address in <code>PUBLIC_URL</code>, and you opened Animetarr at
+                  <code>{{ here }}</code>. Go to
+                  <a target="_blank" rel="noopener" [href]="current.origin + '/settings'">{{ current.origin }}</a>
+                  to add one.
+                }
+                @case ("unsupported") {
+                  This browser doesn't support passkeys.
+                }
+              }
+              <a target="_blank" rel="noopener" [href]="links.passkeys">More about passkeys</a>
+            </p>
+          </div>
+        }
+      }
+
+      @if (current.passkeys.length > 0) {
+        <p class="note">
+          Removing a passkey signs out every browser that signed in with it. Changing the
+          <code>PASSWORD</code> setting turns off all passkeys and signs out everyone.
+        </p>
+      }
+    } @else {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading the passkeys" />
+    }
+  </section>
+</main>
