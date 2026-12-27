@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createApp } from "./app";
+import { securityHeaders } from "./controllers";
 import { AniList } from "./services/anichart";
 import { Corrections } from "./services/corrections";
 import { openDatabase } from "./services/db";
@@ -21,6 +23,7 @@ import {
   stubService,
   unusedAddress,
 } from "./testing/stubServer";
+import { testAuth } from "./testing/testAuth";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -110,7 +113,7 @@ async function start(
   );
   const baseUrl = await listen(
     createApp({
-      password: PASSWORD,
+      auth: testAuth(PASSWORD, db),
       uiPath,
       kv,
       anilist: aniList,
@@ -150,31 +153,113 @@ async function start(
 describe("requests", () => {
   it("serves the UI, the version and JSON for unknown paths", async () => {
     const { request } = await start();
-    expect(await request("/dashboard")).toEqual({ status: 200, body: "<app-root>" });
+    for (const path of ["/dashboard", "/dashboard/2026/fall", "/login"]) {
+      expect(await request(path)).toEqual({ status: 200, body: "<app-root>" });
+    }
     expect((await request("/version")).status).toBe(200);
     expect(await request("/nope")).toEqual({ status: 404, body: { message: "Not found." } });
   });
 
-  it("checks the password", async () => {
-    const { request, post } = await start();
-    expect(await post("/auth", { password: PASSWORD })).toEqual({ status: 200, body: true });
-    expect(await post("/auth", { password: "wrong" })).toEqual({ status: 200, body: false });
-    expect((await post("/auth", {})).status).toBe(400);
-    expect((await request("/auth", { method: "POST" })).status).toBe(400);
+  it.each([
+    "GET /series",
+    "POST /series",
+    "GET /series/ids",
+    "GET /series/library",
+    "GET /seasons/2023/fall",
+    "GET /schedule/2023/fall",
+    "GET /matches/1/candidates",
+    "PUT /matches/1",
+    "DELETE /matches/1",
+    "GET /status",
+    "POST /support/visits",
+    "POST /support/prompt",
+  ])("needs a session or the password for %s", async (route) => {
+    const [method, path] = route.split(" ");
+    const { request, anilist, sonarr } = await start();
+    const answer = await request(path, { method, headers: { authorization: "" } });
+    expect(answer.status).toBe(401);
+    expect([...anilist.requests, ...sonarr.requests]).toEqual([]);
+  });
+
+  it("accepts the password from scripts, in every request", async () => {
+    const { request } = await start({ sonarr: () => ({ json: [] }) });
+    expect((await request("/series/ids")).status).toBe(200);
     expect(
       await request("/series/ids", { headers: { authorization: "Basic wrong" } })
     ).toEqual({ status: 401, body: { message: "Unauthorized" } });
     expect(log.join()).not.toContain(PASSWORD);
   });
 
+  it("limits where the UI may load from and hides its address from others", async () => {
+    const { baseUrl } = await start();
+    const { headers } = await fetch(`${baseUrl}/login`);
+    const policy = headers.get("content-security-policy")?.split("; ");
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(headers.get("referrer-policy")).toBe("same-origin");
+    expect(headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("may be shown in a frame by the origins in the settings", async () => {
+    const app = express()
+      .use(securityHeaders(["https://dash.test", "http://nas:81"]))
+      .use((_req, res) => res.end());
+    const { headers } = await fetch(await listen(app));
+    expect(headers.get("content-security-policy")?.split("; ")).toContain(
+      "frame-ancestors 'self' https://dash.test http://nas:81"
+    );
+  });
+
   it("neither returns nor logs a body that is not valid JSON", async () => {
     const { request } = await start();
-    const response = await request("/auth", { method: "POST", body: '{"password": hunter2' });
+    const response = await request("/auth/session", { method: "POST", body: '{"password": hunter2' });
     expect(response).toEqual({
       status: 400,
       body: { message: "The request body is not valid JSON." },
     });
     expect(log.join()).not.toContain("hunter2");
+  });
+});
+
+describe("the support prompt", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  it("is due only after a title was added, and is given out once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const lookup = { title: "Frieren" };
+    let refuse = true;
+    const { post } = await start({
+      sonarr: ({ method }) =>
+        method === "GET"
+          ? { json: [lookup] }
+          : refuse
+            ? { status: 400, json: { message: "No." } }
+            : { status: 201, json: { tvdbId: 5 } },
+    });
+    const visit = async () => {
+      const { body } = await post("/support/visits", { day: new Date().toISOString().slice(0, 10) });
+      return body;
+    };
+    for (let day = 0; day < 6; day++) {
+      expect(await visit()).toEqual({ show: false });
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    }
+    expect((await post("/series", { tvdbId: 5 })).status).toBe(422);
+    expect(await visit()).toEqual({ show: false });
+    refuse = false;
+    expect((await post("/series", { tvdbId: 5 })).status).toBe(200);
+    await vi.waitFor(async () => expect(await visit()).toEqual({ show: true }));
+    expect((await post("/support/prompt", {})).body).toEqual({ show: true });
+    expect((await post("/support/prompt", {})).body).toEqual({ show: false });
+    expect(await visit()).toEqual({ show: false });
+  });
+
+  it("needs a sign-in and a date", async () => {
+    const { request, post } = await start();
+    const init = { method: "POST", headers: { authorization: "" }, body: `{"day":"${today}"}` };
+    expect((await request("/support/visits", init)).status).toBe(401);
+    expect((await post("/support/visits", { day: "today" })).status).toBe(400);
   });
 });
 
@@ -536,7 +621,7 @@ describe("Sonarr", () => {
     expect(sonarr.requests).toHaveLength(1);
   });
 
-  it.each<[string, StubReply, number, string]>([
+  it.each<[string, StubReply, number, string, string?]>([
     [
       "a series that already exists",
       {
@@ -595,10 +680,25 @@ describe("Sonarr", () => {
       { json: [{ tvdbId: 1 }] },
       502,
       "Sonarr did not confirm that the series was added. Check Sonarr before trying again.",
+      "outcome-unknown",
     ],
-  ])("reports %s when adding", async (_case, reply, status, message) => {
+    [
+      "an error of a proxy in between",
+      { status: 504, text: "<html>" },
+      502,
+      "Sonarr answered with an error (HTTP 504). The series may still have been added, so check Sonarr before trying again.",
+      "outcome-unknown",
+    ],
+    [
+      "an answer that can't be read",
+      { text: "<html>" },
+      502,
+      "Sonarr sent a reply that is not valid JSON. The series may still have been added, so check Sonarr before trying again.",
+      "outcome-unknown",
+    ],
+  ])("reports %s when adding", async (_case, reply, status, message, code?) => {
     const { post, sonarr } = await start({ sonarr: adding(reply) });
-    expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message } });
+    expect(await post("/series", { tvdbId: 5 })).toEqual({ status, body: { message, code } });
     expect(sonarr.requests).toHaveLength(2);
   });
 });

@@ -1,0 +1,83 @@
+<article [attr.aria-labelledby]="'show-' + media().id" [style.--cover-color]="media().coverImage?.color">
+  <div class="cover">
+    @if (media().coverImage?.extraLarge; as url) {
+      @if (hasCover()) {
+        <!-- AniList doesn't need to know the address of this server. -->
+        <img
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          [src]="url"
+          (error)="hasCover.set(false)"
+        />
+      }
+    }
+  </div>
+
+  <div class="details">
+    <header>
+      <p class="start">{{ start() }}</p>
+      <h2 [id]="'show-' + media().id">{{ title().main }}</h2>
+      @if (title().original; as original) {
+        <p class="original" lang="ja-Latn" [title]="original">{{ original }}</p>
+      }
+      <p class="facts">
+        <span class="category">{{ category() }}</span>
+        @for (fact of facts(); track fact) {
+          <span>{{ fact }}</span>
+        }
+      </p>
+    </header>
+
+    @if (isDoubtful()) {
+      <app-match-note [match]="show().match" [subject]="title().main" />
+    }
+
+    @if (description(); as text) {
+      <app-clamped-text class="description" [text]="text" [subject]="title().main" [lines]="isDoubtful() ? 3 : 5" />
+    } @else {
+      <p class="description">There is no description yet.</p>
+    }
+
+    <footer>
+      <p class="genres">{{ media().genres.slice(0, 3).join(" · ") }}</p>
+      <!-- To play the trailer in a dialog, start from this link. -->
+      <a
+        mat-icon-button
+        target="_blank"
+        rel="noopener"
+        matTooltip="Trailer on YouTube"
+        [attr.aria-label]="'Trailer of ' + title().main + ' on YouTube'"
+        [href]="trailerLink()"
+      >
+        <mat-icon svgIcon="trailer" />
+      </a>
+      @switch (addState()) {
+        @case ("in-library") {
+          <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
+        }
+        @case ("impossible") {
+          @if (unsupported(); as reason) {
+            <p class="unsupported">{{ reason }}</p>
+          }
+        }
+        @default {
+          @let isAdding = addState() === "adding";
+          <button
+            #addButton
+            class="add"
+            type="button"
+            disabledInteractive
+            [matButton]="isDoubtful() ? 'outlined' : 'tonal'"
+            [disabled]="isAdding"
+            [attr.aria-label]="(isAdding ? 'Adding ' : 'Add ') + title().main"
+            (click)="addShow.add(show())"
+          >
+            <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : isDoubtful() ? "Add…" : "Add" }}
+          </button>
+        }
+      }
+    </footer>
+  </div>
+</article>

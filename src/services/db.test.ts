@@ -34,7 +34,7 @@ const v3 = [...v1, "ALTER TABLE a ADD COLUMN y TEXT", "UPDATE a SET y = 'new'"];
 describe("openDatabase", () => {
   it("creates the tables in a new file, with its settings", () => {
     const db = open(newFile());
-    expect(tables(db)).toEqual(["kv", "match_cache", "match_override"]);
+    expect(tables(db)).toEqual(["kv", "match_cache", "match_override", "session"]);
     expect(pragma(db, "user_version")).toEqual([MIGRATIONS.length]);
     expect(pragma(db, "journal_mode")).toEqual(["wal"]);
     expect(pragma(db, "foreign_keys")).toEqual([1]);

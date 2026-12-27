@@ -44,6 +44,8 @@ export interface UpstreamRequest {
 export class UpstreamClient {
   readonly service: string;
   private readonly limiter: RateLimiter;
+  /** Until when the log already says that requests wait. */
+  private loggedUntil = 0;
 
   constructor(private readonly options: UpstreamOptions) {
     this.service = options.service;
@@ -106,7 +108,10 @@ export class UpstreamClient {
         const wait = reply.retryAfterMs ?? retryDelayMs * 2 ** (attempt - 1);
         // Hold back every request, not just this one.
         this.limiter.pause(Math.min(wait, maxRetryAfterMs));
-        if (attempt < MAX_ATTEMPTS && wait <= maxRetryAfterMs) continue;
+        if (attempt < MAX_ATTEMPTS && wait <= maxRetryAfterMs) {
+          this.logWait(wait);
+          continue;
+        }
         throw this.error("rate-limited", "is limiting requests. Try again in a minute", reply);
       }
       if (reply.status === 304 && allowUnchanged) return reply;
@@ -118,6 +123,14 @@ export class UpstreamClient {
       }
       return reply;
     }
+  }
+
+  /** Once, although every request that was under way is told to wait. */
+  private logWait(ms: number): void {
+    const now = performance.now();
+    if (now < this.loggedUntil) return;
+    this.loggedUntil = now + ms;
+    console.warn(`${this.service} is limiting requests. Waiting ${Math.ceil(ms / 1000)} s before the next one.`);
   }
 
   /** Check a reply against its schema. */

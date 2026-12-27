@@ -1,0 +1,74 @@
+.note {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface-variant);
+  background: var(--app-quiet-surface);
+
+  &.warn {
+    background: var(--app-warn-surface);
+
+    .label,
+    mat-icon {
+      color: var(--app-warn);
+    }
+  }
+
+  &.error {
+    background: var(--app-error-surface);
+
+    .label,
+    mat-icon {
+      color: var(--mat-sys-error);
+    }
+  }
+}
+
+mat-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.body {
+  min-width: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.confidence {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+a {
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}

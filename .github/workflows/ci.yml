@@ -30,6 +30,28 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        # Without the server's packages, so that the UI can't depend on them.
+        working-directory: animetarr-ui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: animetarr-ui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -64,6 +86,9 @@ jobs:
           fi
           curl -fsS "http://localhost:$2/version"
           curl -fsS "http://localhost:$2/" | grep -q '<app-root'
+          curl -fsS "http://localhost:$2/licenses.txt" > "$RUNNER_TEMP/licenses.txt"
+          grep -q '@angular/core' "$RUNNER_TEMP/licenses.txt"
+          grep -q 'express' "$RUNNER_TEMP/licenses.txt"
           EOF
       - name: Check the container with environment variables
         run: |
