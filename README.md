@@ -191,6 +191,18 @@ A match below 85 is shown as uncertain, with the name of the series it might be.
 
 Matches are kept in the database: for a day while a show is unmatched or uncertain, and for up to 30 days once it is certain. The mapping is downloaded from GitHub (about 1 MB) when Animetarr starts, and checked for changes once a day. Without it, everything else still works, but more shows will be uncertain.
 
+OVAs, specials and shorts that belong to another show are usually among its specials on TheTVDB, or not there at all. They are always uncertain, unless they have a series or a season of their own that starts on the same day.
+
+Movies are not on Sonarr, so they get a TMDB id from the mapping. It only counts as certain if TheTVDB has a movie with the same title, year and TMDB id. Movies that the mapping doesn't have, and music videos, are not looked up.
+
+### The API for seasons
+
+`GET /seasons/2026/fall` returns everything of a season in one list. The UI still uses the older `/schedule/2026/fall`, which only has TV and web series.
+
+- `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
+- `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
+- `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
+
 ### Adding to Sonarr
 
 The `+` button of the current UI adds a series with all of its seasons except the specials, and has Sonarr search for them. The server can also add a single season, which the next UI will use. `POST /series` takes a `tvdbId` and one of these:
