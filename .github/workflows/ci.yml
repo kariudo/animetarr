@@ -69,6 +69,34 @@ jobs:
         run: |
           docker run -d --name with-env -p 3000:3000 --env-file "$RUNNER_TEMP/test.env" animetarr:ci
           bash -e "$RUNNER_TEMP/check.sh" with-env 3000
+          # Nothing is mounted at /data, as in installs from before it existed.
+          docker logs with-env 2>&1 | grep 'saved data is LOST'
+      - name: Check that data in a volume survives a new container
+        run: |
+          start() {
+            docker run -d --name "$1" -p "$2:3000" --env-file "$RUNNER_TEMP/test.env" \
+              -v animetarr-ci:/data "${@:3}" animetarr:ci
+            bash -e "$RUNNER_TEMP/check.sh" "$1" "$2"
+          }
+          sql() {
+            docker exec "$1" node -p "JSON.stringify(new (require('node:sqlite').Database)('/data/animetarr.db', { timeout: 5000 }).prepare(\`$2\`).all())"
+          }
+          start volume-1 3001
+          sql volume-1 "INSERT INTO kv VALUES ('ci', '\"kept\"', 0, NULL)"
+          # Killed, so the new container also has to recover the log.
+          docker rm -f volume-1
+          start volume-2 3002 --read-only
+          sql volume-2 "SELECT value FROM kv WHERE key = 'ci'" | grep kept
+          if docker logs volume-2 2>&1 | grep WARNING; then exit 1; fi
+          docker stop volume-2
+          docker logs volume-2 2>&1 | grep 'shutting down'
+          [ "$(docker inspect -f '{{.State.ExitCode}}' volume-2)" = 0 ]
+      - name: Check that a directory it can't write to is refused with advice
+        run: |
+          sudo install -d -o root -m 755 "$RUNNER_TEMP/root-data"
+          if timeout 30 docker run --name refused --env-file "$RUNNER_TEMP/test.env" \
+            -v "$RUNNER_TEMP/root-data:/data" animetarr:ci; then exit 1; fi
+          docker logs refused 2>&1 | grep 'chown -R 1000:1000'
       - name: Check the container with a mounted .env on another port
         run: |
           docker run -d --name with-file -p 4123:4123 -v "$RUNNER_TEMP/mounted.env:/app/.env:ro" animetarr:ci
