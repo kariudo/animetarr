@@ -11,6 +11,16 @@
             <strong>{{series.season|titlecase}} {{series.queryYear}}</strong> - <em>{{series.status}}</em>
           </div>
         </div>
+        <div class="match" *ngIf="!isMatched(series)" [matTooltip]="series.matchReasons.join(' ')">
+          <mat-icon class="side-icon" [inline]=true>help_outline</mat-icon>
+          <ng-container [ngSwitch]="series.matchStatus">
+            <span *ngSwitchCase="'needs-review'"><strong>Uncertain match:</strong>&ngsp;
+              <a [href]="matchUrl(series)" target="_blank" rel="noopener">{{series.matchTitle || 'TheTVDB ' + series.tvdbId}}</a></span>
+            <span *ngSwitchCase="'unmatched'"><strong>Not found on TheTVDB</strong></span>
+            <span *ngSwitchCase="'error'"><strong>Could not be looked up:</strong>&ngsp;{{series.matchReasons.join(' ')}}</span>
+            <span *ngSwitchDefault><strong>Not listed</strong></span>
+          </ng-container>
+        </div>
         <div class="description">
           <span *ngIf="!isMismatched">{{series.description | truncate:400:true}}
             <mat-icon class="more-description-icon" *ngIf="series.description.length > 400"
@@ -22,9 +32,9 @@
             <p>This series is marked as a mismatch.</p>
             <ul>
               <li>Original Title: <i>{{series.originalTitle}}</i></li>
-              <li>Matched Query: <i>{{series.matchedQuery}}</i></li>
+              <li>Best match: <i>{{series.matchedQuery || 'none'}}</i></li>
             </ul>
-            <p>Title names are reduced one "word" at a time until a match is hit.</p>
+            <p>{{series.matchReasons.join(' ')}}</p>
           </div>
         </div>
       </div>
@@ -54,8 +64,8 @@
         <mat-icon>check_circle</mat-icon>
       </button>
     </span>
-    <button mat-mini-fab color="accent" (click)="addToSonarr(series)"
-      [disabled]="series._isLoading || alreadyExists(series) || isMismatched">
+    <button mat-mini-fab [color]="isMatched(series)?'accent':'warn'" (click)="addToSonarr(series)"
+      [disabled]="series._isLoading || !series.tvdbId || alreadyExists(series) || isMismatched">
       <mat-icon>{{alreadyExists(series)?"check_circle":"add"}}</mat-icon>
     </button>
   </mat-card-actions>
