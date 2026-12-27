@@ -587,6 +587,16 @@ describe("loads at the same time", () => {
     await before;
   });
 
+  it("share the shows that both of them list", async () => {
+    const { matcher, requests } = stubMatcher(replies);
+    const [first, second] = await Promise.all([
+      matcher.matchAll([show(1, "A Show")]),
+      matcher.matchAll([show(2, "Other"), show(1, "A Show")]),
+    ]);
+    expect(second[1]).toEqual(first[0]);
+    expect(requests.filter((request) => request === "A Show")).toHaveLength(1);
+  });
+
   it("go on if one of them is cancelled", async () => {
     const abort = new AbortController();
     const { matcher, requests } = stubMatcher({

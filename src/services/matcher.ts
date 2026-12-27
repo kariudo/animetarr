@@ -95,7 +95,7 @@ export interface MatcherServices {
 }
 
 export class Matcher {
-  private readonly matching = new SharedWork<ShowMatch[]>();
+  private readonly matching = new SharedWork<ShowMatch>();
 
   /** @param threshold Matches with a lower confidence need to be reviewed. */
   constructor(
@@ -117,25 +117,29 @@ export class Matcher {
       if (override) decided.set(id, fromOverride(override));
     }
     // The decisions are not shared, so a new one counts from the next load on.
-    const others = shows.filter(({ id }) => !decided.has(id));
-    const key = others.map((show) => `${show.id}:${this.inputsOf(show)}`).join();
-    const found = await this.matching.run(key, (shared) => this.findAll(others, shared), signal);
-    let next = 0;
-    return shows.map(({ id }) => decided.get(id) ?? found[next++]);
+    // Each of the others is shared with every load that lists it, whatever else
+    // that lists: another route, or the season that it continues from.
+    const outage = new Outage();
+    return Promise.all(
+      shows.map(
+        async (show) =>
+          decided.get(show.id) ??
+          this.matching.run(
+            `${show.id}:${this.inputsOf(show)}`,
+            (shared) => this.findOne(show, new Asking(outage, shared)),
+            signal
+          )
+      )
+    );
   }
 
-  private findAll(shows: AnichartMedia[], signal: AbortSignal): Promise<ShowMatch[]> {
-    const outage = new Outage(signal);
-    return Promise.all(
-      shows.map(async (show) => {
-        try {
-          return this.toShowMatch(await this.findOrRecall(show, outage));
-        } catch (error) {
-          if (!(error instanceof UpstreamError)) throw error;
-          return { status: "error", target: null, message: error.message };
-        }
-      })
-    );
+  private async findOne(show: AnichartMedia, asking: Asking): Promise<ShowMatch> {
+    try {
+      return this.toShowMatch(await this.findOrRecall(show, asking));
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      return { status: "error", target: null, message: error.message };
+    }
   }
 
   private toShowMatch(match: CachedMatch): ShowMatch {
@@ -152,14 +156,14 @@ export class Matcher {
 
   private async findOrRecall(
     show: AnichartMedia,
-    outage: Outage
+    asking: Asking
   ): Promise<CachedMatch> {
     const { cache } = this.services;
     if (show.format === Format.MUSIC) return NOT_FOR_MUSIC;
     const inputs = this.inputsOf(show);
     const known = cache.get(show.id, inputs);
     if (known) return known;
-    const { match, isChecked } = await this.find(show, outage);
+    const { match, isChecked } = await this.find(show, asking);
     if (isChecked) cache.set(show.id, inputs, match, this.lifetimeOf(show, match));
     return match;
   }
@@ -193,16 +197,16 @@ export class Matcher {
   /** @returns The match, and whether TheTVDB has been asked about it. */
   private async find(
     show: AnichartMedia,
-    outage: Outage
+    asking: Asking
   ): Promise<{ match: CachedMatch; isChecked: boolean }> {
     const { tvdb, idMap } = this.services;
     const ids = idMap.get(show.id);
     if (show.format === Format.MOVIE) {
       return matchMovie(show, ids?.tmdbMovieIds ?? [], (tmdbId) =>
-        outage.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal))
+        asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal))
       );
     }
-    const lookUp = new LookUp(tvdb, outage);
+    const lookUp = new LookUp(tvdb, asking);
     const facts = describeShow(show, (id) => idMap.get(id));
     const notes: string[] = [];
 
@@ -296,42 +300,49 @@ export class Matcher {
   }
 }
 
-/**
- * Stops asking TheTVDB once it is clear that it doesn't answer, including the
- * requests that are still waiting for their turn.
- */
+/** Notices that TheTVDB doesn't answer, from the requests of one load. */
 class Outage {
   private failures = 0;
-  private error?: UpstreamError;
   private readonly over = new AbortController();
+  /** Aborted with the error once it is clear. */
+  readonly signal = this.over.signal;
+
+  succeeded(): void {
+    this.failures = 0;
+  }
+
+  failed(error: UpstreamError): void {
+    this.failures++;
+    if (error instanceof TVDBLoginError || this.failures >= MAX_FAILURES) this.over.abort(error);
+  }
+}
+
+/**
+ * Asks TheTVDB about one show, as long as somebody waits for it and there is
+ * no outage. That also stops the requests that still wait for their turn.
+ */
+class Asking {
   private readonly signal: AbortSignal;
 
-  constructor(private readonly closed?: AbortSignal) {
-    this.signal = closed ? AbortSignal.any([closed, this.over.signal]) : this.over.signal;
+  constructor(
+    private readonly outage: Outage,
+    private readonly closed: AbortSignal
+  ) {
+    this.signal = AbortSignal.any([closed, outage.signal]);
   }
 
   async guard<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    this.throwIfOver();
+    this.outage.signal.throwIfAborted();
     try {
       const result = await work(this.signal);
-      this.failures = 0;
+      this.outage.succeeded();
       return result;
     } catch (error) {
-      this.closed?.throwIfAborted();
-      this.throwIfOver();
-      if (error instanceof UpstreamError) {
-        this.failures++;
-        if (error instanceof TVDBLoginError || this.failures >= MAX_FAILURES) {
-          this.error = error;
-          this.over.abort(error);
-        }
-      }
+      this.closed.throwIfAborted();
+      this.outage.signal.throwIfAborted();
+      if (error instanceof UpstreamError) this.outage.failed(error);
       throw error;
     }
-  }
-
-  private throwIfOver(): void {
-    if (this.error) throw this.error;
   }
 }
 
@@ -339,15 +350,15 @@ class Outage {
 class LookUp {
   constructor(
     private readonly tvdb: TVDB,
-    private readonly outage: Outage
+    private readonly asking: Asking
   ) {}
 
   series(tvdbId: number): Promise<TVDBSeriesDetails | undefined> {
-    return this.outage.guard((signal) => this.tvdb.getSeries(tvdbId, signal));
+    return this.asking.guard((signal) => this.tvdb.getSeries(tvdbId, signal));
   }
 
   async search(query: string, year?: number): Promise<SeriesFacts[]> {
-    const results = await this.outage.guard((signal) =>
+    const results = await this.asking.guard((signal) =>
       this.tvdb.searchSeries(query, year, signal)
     );
     return results.map(fromSearch);
