@@ -15,7 +15,6 @@
         name="password"
         autocomplete="current-password"
         required
-        cdkFocusInitial
         [type]="isVisible() ? 'text' : 'password'"
         [ngModel]="password()"
         (ngModelChange)="password.set($event)"
@@ -43,6 +42,6 @@
     <button mat-flat-button type="submit" [disabled]="isBusy()" disabledInteractive>
       {{ isBusy() ? "Signing in…" : "Sign in" }}
     </button>
-    <!-- Signing in with a passkey belongs here (PR 13). -->
+    <!-- Signing in with a passkey belongs here, below the password. -->
   </form>
 </main>

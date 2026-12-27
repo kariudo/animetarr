@@ -18,6 +18,11 @@ async function openLogin(url = "/dashboard/2026/fall") {
 }
 
 describe("signing in", () => {
+  it("starts in the password field", async () => {
+    const app = await openLogin();
+    expect(document.activeElement).toBe(app.query("input[name=password]"));
+  });
+
   it("returns to the page that was asked for", async () => {
     const app = await openLogin();
     await app.submit("secret");

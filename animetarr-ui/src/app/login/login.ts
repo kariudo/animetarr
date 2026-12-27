@@ -1,4 +1,4 @@
-import { Component, computed, type ElementRef, inject, input, signal, viewChild } from "@angular/core";
+import { afterNextRender, Component, computed, type ElementRef, inject, input, signal, viewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -42,6 +42,11 @@ export class Login {
   );
 
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
+
+  constructor() {
+    // Also when the session has just expired: there is nothing else to do here.
+    afterNextRender(() => this.field().nativeElement.focus());
+  }
 
   protected async signIn(): Promise<void> {
     if (this.isBusy()) return;
