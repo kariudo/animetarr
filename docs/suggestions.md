@@ -8,7 +8,7 @@ It counts, and nothing more: there is no machine learning and no other service. 
 
 Your library is every series in Sonarr and every movie in Radarr that the [community mapping](matching.md) knows as an anime, or that you have matched yourself. Each counts once, by its first season. At most 2,000 of them are used, which are always about the same ones.
 
-AniList is asked what those are like: their genres, tags, studio and source (such as manga). That takes one request for 50 shows, so about 20 for 1,000 series, once. It happens in the background, with at most one request every 8 seconds, so for 1,000 series it takes about three minutes. Everything else that needs AniList goes first. The answers are kept in the database for half a year, or two weeks for shows that have not ended. The shows of a season that you open are looked up the same way.
+AniList is asked what those are like: their genres, tags, studio and source (such as manga). That takes one request for 50 shows, so about 20 for 1,000 series, once. It happens in the background, with at most one request every 8 seconds, so for 1,000 series it takes three to four minutes. Everything else that needs AniList goes first. The answers are kept in the database for half a year, or two weeks for shows that have not ended. The shows of a season that you open are looked up the same way.
 
 ## The score
 
