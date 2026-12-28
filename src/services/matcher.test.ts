@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UpstreamError } from "../errors";
 import {
@@ -781,39 +785,111 @@ describe("the title of a match", () => {
 });
 
 describe("the stored title of a choice", () => {
+  const MINUTE = 60_000;
   const target = { kind: "series" as const, tvdbId: 9, season: 1 };
-  const english = { ...details(9, "アオのハコ"), aliases: [{ language: "eng", name: "Blue Box" }] };
-  const titleIn = async ({ matcher }: ReturnType<typeof stubMatcher>) => {
-    const [match] = await matcher.matchAll([show(1, "Blue Box")]);
-    return "title" in match ? match.title : undefined;
+  const english = {
+    ...details(9, "アオのハコ"),
+    translations: { nameTranslations: [{ language: "eng", name: "Blue Box" }] },
   };
-
-  it("is looked up again if it was stored without a time, once", async () => {
-    const stub = stubMatcher({ series: () => english });
+  const setUp = (replies: Parameters<typeof stubMatcher>[0]) => {
+    const stub = stubMatcher(replies);
     stub.overrides.set(1, { state: "matched", target });
     stub.kv.set("match-title:series:9", "アオのハコ");
-    expect(await titleIn(stub)).toBe("Blue Box");
-    expect(await titleIn(stub)).toBe("Blue Box");
+    return stub;
+  };
+  const titlesIn = async ({ matcher }: ReturnType<typeof stubMatcher>, ...ids: number[]) =>
+    (await matcher.matchAll((ids.length > 0 ? ids : [1]).map((id) => show(id, "Blue Box")))).map((match) =>
+      "title" in match ? match.title : undefined
+    );
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+  /** A reply that comes when the test says so. */
+  const held = () => {
+    let release = () => {};
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    return { wait, release };
+  };
+
+  it("is looked up again in the background if it was stored without a time, once", async () => {
+    const stub = setUp({ series: () => english });
+    expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+    await settled();
+    expect(await titlesIn(stub)).toEqual(["Blue Box"]);
+    await settled();
     expect(stub.requests).toEqual(["#9"]);
-    vi.setSystemTime(NOW + 31 * 24 * 60 * 60_000);
-    await titleIn(stub);
+    vi.setSystemTime(NOW + 31 * 24 * 60 * MINUTE);
+    await titlesIn(stub);
+    await settled();
     expect(stub.requests).toEqual(["#9", "#9"]);
   });
 
-  it("is kept if TheTVDB does not answer, or no longer has the series", async () => {
-    const stub = stubMatcher({ series: down });
-    stub.overrides.set(1, { state: "matched", target });
-    stub.kv.set("match-title:series:9", "アオのハコ");
-    expect(await titleIn(stub)).toBe("アオのハコ");
-    // It is tried again, because nothing was found out.
-    await titleIn(stub);
+  it("does not hold up the others while TheTVDB hangs", async () => {
+    const { wait, release } = held();
+    const stub = setUp({ series: () => wait.then(() => english) });
+    expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+    expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+    expect(stub.requests).toEqual(["#9"]);
+    release();
+    await settled();
+    expect(await titlesIn(stub)).toEqual(["Blue Box"]);
+  });
+
+  it("is looked up once for several shows of the same series", async () => {
+    const stub = setUp({ series: () => english });
+    stub.overrides.set(2, { state: "matched", target: { ...target, season: 2 } });
+    await titlesIn(stub, 1, 2);
+    await settled();
+    expect(await titlesIn(stub, 1, 2)).toEqual(["Blue Box", "Blue Box"]);
+    expect(stub.requests).toEqual(["#9"]);
+  });
+
+  it("is looked up for two series at a time, and for none after three failures", async () => {
+    let now = 0;
+    let most = 0;
+    const stub = stubMatcher({
+      series: async () => {
+        most = Math.max(most, ++now);
+        await settled();
+        now--;
+        return down();
+      },
+    });
+    const ids = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (const id of ids) {
+      stub.overrides.set(id, { state: "matched", target: { ...target, tvdbId: id } });
+      stub.kv.set(`match-title:series:${id}`, "アオのハコ");
+    }
+    await titlesIn(stub, ...ids);
+    await vi.waitFor(() => expect(stub.requests.length).toBeGreaterThanOrEqual(3));
+    await settled();
+    await settled();
+    expect(most).toBe(2);
+    // The fourth was on its way when the third failed.
+    expect(stub.requests.length).toBeLessThanOrEqual(4);
+  });
+
+  it("is kept for some minutes if TheTVDB does not answer", async () => {
+    const stub = setUp({ series: down });
+    for (const minutes of [0, 1, 4]) {
+      vi.setSystemTime(NOW + minutes * MINUTE);
+      expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+      await settled();
+    }
+    expect(stub.requests).toEqual(["#9"]);
+    vi.setSystemTime(NOW + 6 * MINUTE);
+    await titlesIn(stub);
+    await settled();
     expect(stub.requests).toEqual(["#9", "#9"]);
-    const gone = stubMatcher({ series: () => undefined });
-    gone.overrides.set(1, { state: "matched", target });
-    gone.kv.set("match-title:series:9", "アオのハコ");
-    expect(await titleIn(gone)).toBe("アオのハコ");
-    await titleIn(gone);
-    expect(gone.requests).toEqual(["#9"]);
+  });
+
+  it("is kept if TheTVDB no longer has the series, or sends no translations", async () => {
+    for (const reply of [undefined, details(9, "青の箱")]) {
+      const stub = setUp({ series: () => reply });
+      await titlesIn(stub);
+      await settled();
+      expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+      await settled();
+      expect(stub.requests).toEqual(["#9"]);
+    }
   });
 
   it("is also renewed for a movie", async () => {
@@ -823,6 +899,79 @@ describe("the stored title of a choice", () => {
     });
     stub.overrides.set(1, { state: "matched", target: { kind: "movie", tmdbId: 7 } });
     stub.kv.set("match-title:movie:7", "映画");
-    expect(await titleIn(stub)).toBe("The Movie");
+    await titlesIn(stub);
+    await settled();
+    expect(await titlesIn(stub)).toEqual(["The Movie"]);
+  });
+
+  it("does not replace what the user saves meanwhile", async () => {
+    const { wait, release } = held();
+    const stub = setUp({ series: () => wait.then(() => english) });
+    await titlesIn(stub);
+    const other = { ...target, tvdbId: 10 };
+    stub.overrides.setTitle(target, "Saved");
+    stub.overrides.setTitle(other, "Other");
+    stub.overrides.set(1, { state: "matched", target: other });
+    release();
+    await settled();
+    expect(stub.overrides.get(1)).toMatchObject({ target: other });
+    expect(stub.overrides.titleOf(target)).toMatchObject({ title: "Saved" });
+    expect(await titlesIn(stub)).toEqual(["Other"]);
+  });
+
+  it("is used without being stored while another process holds the database", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const directory = mkdtempSync(join(tmpdir(), "animetarr-titles-"));
+    onTestFinished(() => rmSync(directory, { recursive: true }));
+    const path = join(directory, "test.db");
+    const stub = setUp({ series: () => english, path });
+    const other = new DatabaseSync(path);
+    onTestFinished(() => other.close());
+    other.exec("BEGIN IMMEDIATE");
+    const started = performance.now();
+    expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+    await settled();
+    expect(await titlesIn(stub)).toEqual(["Blue Box"]);
+    // Waiting for the lock would stop the whole server for 5 seconds.
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("in use by another process"));
+    expect(stub.overrides.titleOf(target)).toEqual({ title: "アオのハコ", checkedAt: 0 });
+    expect(stub.db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5_000 });
+
+    other.exec("ROLLBACK");
+    vi.setSystemTime(NOW + 6 * MINUTE);
+    await titlesIn(stub);
+    await settled();
+    expect(stub.overrides.titleOf(target)).toMatchObject({ title: "Blue Box" });
+    expect(stub.requests).toEqual(["#9", "#9"]);
+  });
+
+  it("is not stored any more once the matcher is stopped", async () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const { wait, release } = held();
+    const stub = setUp({ series: () => wait.then(() => english) });
+    await titlesIn(stub);
+    stub.matcher.stop();
+    const renew = vi.spyOn(stub.overrides, "renewTitle");
+    release();
+    await settled();
+    await titlesIn(stub);
+    await settled();
+    expect(renew).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(stub.requests).toEqual(["#9"]);
+  });
+
+  it("survives an unexpected error, and says so", async () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const stub = setUp({
+      series: () => {
+        throw new TypeError("a bug");
+      },
+    });
+    await titlesIn(stub);
+    await settled();
+    expect(error).toHaveBeenCalledOnce();
+    expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
   });
 });

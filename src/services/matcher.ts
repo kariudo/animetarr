@@ -35,6 +35,7 @@ import {
   UNCONFIRMED_EXTRA,
   UNKNOWN_SEASON,
 } from "./scoring";
+import { ChosenTitles } from "./chosenTitles";
 import { matchMovie, type MovieSources, titleOf } from "./movies";
 import { SharedWork } from "./sharedWork";
 import { normalizeTitle, plainTitle } from "./titles";
@@ -46,9 +47,6 @@ import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
  * Change it with them, so that matches made by the old rules are not used.
  */
 export const MATCHER_VERSION = "4";
-
-/** How long the title of a choice is used before it is looked up again. */
-const TITLE_LIFETIME_MS = 30 * DAY_MS;
 
 const CONFIDENCE = {
   override: 100,
@@ -103,13 +101,23 @@ export interface MatcherServices {
 
 export class Matcher {
   private readonly matching = new SharedWork<ShowMatch>();
-  private readonly naming = new SharedWork<string>();
+  private readonly titles: ChosenTitles;
 
   /** @param threshold Matches with a lower confidence need to be reviewed. */
   constructor(
     private readonly services: MatcherServices,
     readonly threshold: number
-  ) {}
+  ) {
+    this.titles = new ChosenTitles(services.overrides, () => {
+      const outages = newOutages();
+      return (show, target, signal) => this.lookUpTitle(show, target, new Asking(outages, signal));
+    });
+  }
+
+  /** End what runs in the background. Call this before the database is closed. */
+  stop(): void {
+    this.titles.stop();
+  }
 
   /**
    * Match every show of a season. A show that can't be looked up gets an error
@@ -122,69 +130,35 @@ export class Matcher {
     const { overrides } = this.services;
     const decisions = shows.map(({ id }) => overrides.get(id));
     const others = shows.filter((_, index) => !decisions[index]);
-    const outages = newOutages();
-    const [found, chosen] = await Promise.all([
-      this.matchUndecided(others, signal, outages),
-      Promise.all(
-        decisions.map(async (decision, index) =>
-          decision && (await this.fromOverride(decision, shows[index], outages, signal))
-        )
-      ),
-    ]);
+    for (const [index, decision] of decisions.entries()) {
+      if (decision?.state === "matched") this.titles.refresh(shows[index], decision.target);
+    }
+    const found = await this.matchUndecided(others, signal);
     // A decision may have been saved or removed while the others were found.
     const isCurrent = shows.every(
       ({ id }, index) => JSON.stringify(overrides.get(id)) === JSON.stringify(decisions[index])
     );
     if (!isCurrent && retries > 0) return this.matchAll(shows, signal, retries - 1);
     let next = 0;
-    return chosen.map((match) => match ?? found[next++]);
+    return decisions.map((decision) => (decision ? this.fromOverride(decision) : found[next++]));
   }
 
-  private async fromOverride(
-    override: MatchOverride,
-    show: AnichartMedia,
-    outages: Outages,
-    signal?: AbortSignal
-  ): Promise<ShowMatch> {
+  private fromOverride(override: MatchOverride): ShowMatch {
     const match = fromOverride(override);
-    if (match.status !== "matched") return match;
-    const { target } = match;
-    const known = this.services.overrides.titleOf(target);
-    if (!known) return match;
-    if (Date.now() - known.checkedAt < TITLE_LIFETIME_MS) return { ...match, title: known.title };
-    const title = await this.naming.run(
-      JSON.stringify([show.id, target]),
-      (shared) => this.renewTitle(show, target, known.title, new Asking(outages, shared)),
-      signal
-    );
-    return { ...match, title };
+    return match.status === "matched" ? { ...match, title: this.titles.get(match.target) } : match;
   }
 
-  /** @returns The old title if there is no other, or if it can't be looked up now. */
-  private async renewTitle(
-    show: AnichartMedia,
-    target: MatchTarget,
-    old: string,
-    asking: Asking
-  ): Promise<string> {
-    const { tvdb, overrides } = this.services;
-    try {
-      let title: string | undefined;
-      if (target.kind === "series") {
-        const series = await new LookUp(tvdb, asking).series(target.tvdbId);
-        title = series && fromDetails(series).title;
-      } else {
-        const { radarr, find, nameInEnglish } = this.movieSources(asking);
-        title = radarr
-          ? (await radarr.get(target.tmdbId))?.title
-          : await titleOf(show, await find(target.tmdbId), nameInEnglish);
-      }
-      overrides.setTitle(target, title ?? old);
-      return title ?? old;
-    } catch (error) {
-      if (!(error instanceof UpstreamError)) throw error;
-      return old;
+  private async lookUpTitle(show: AnichartMedia, target: MatchTarget, asking: Asking) {
+    if (target.kind === "series") {
+      const series = await new LookUp(this.services.tvdb, asking).series(target.tvdbId);
+      // Without the translations, the title may not be the English one.
+      return { isKnown: !series || !!series.translations, title: series && fromDetails(series).title };
     }
+    const { radarr, find, nameInEnglish } = this.movieSources(asking);
+    const title = radarr
+      ? (await radarr.get(target.tmdbId))?.title
+      : await titleOf(show, await find(target.tmdbId), nameInEnglish);
+    return { isKnown: true, title };
   }
 
   private movieSources(asking: Asking): MovieSources {
@@ -215,13 +189,10 @@ export class Matcher {
     return match;
   }
 
-  private matchUndecided(
-    others: AnichartMedia[],
-    signal?: AbortSignal,
-    outages = newOutages()
-  ): Promise<ShowMatch[]> {
+  private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
     // Each show is shared with every load that lists it, whatever else that
     // lists: another route, or the season that it continues from.
+    const outages = newOutages();
     return Promise.all(
       others.map((show) =>
         this.matching.run(

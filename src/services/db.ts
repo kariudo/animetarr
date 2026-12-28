@@ -58,6 +58,19 @@ export function openDatabase(path: string, migrations = MIGRATIONS): Database {
   }
 }
 
+/**
+ * Fail at once if another process holds the lock. Waiting for it stops the whole
+ * server, not only the request that needs it, because node:sqlite is synchronous.
+ */
+export function withoutWaiting<T>(db: Database, work: () => T): T {
+  db.exec("PRAGMA busy_timeout = 0");
+  try {
+    return work();
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  }
+}
+
 /** Block, because everything at startup needs the database. */
 function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

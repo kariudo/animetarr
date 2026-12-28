@@ -120,6 +120,7 @@ server.on("error", (error) => {
 });
 shutDownOnSignal(server, () => {
   idMap.stop();
+  matcher.stop();
   storage.db.close();
 });
 server.listen(config.port, () => {

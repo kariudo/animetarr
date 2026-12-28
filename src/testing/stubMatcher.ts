@@ -13,12 +13,14 @@ export interface StubbedReplies {
   mapping?: Record<string, MappedIds>;
   search?: (query: string, year?: number) => TVDBSeries[];
   /** Undefined stands for a series that does not exist. */
-  series?: (tvdbId: number) => TVDBSeriesDetails | undefined;
+  series?: (tvdbId: number) => TVDBSeriesDetails | undefined | Promise<TVDBSeriesDetails | undefined>;
   movies?: (tmdbId: number) => TVDBMovie[];
   /** By their ids on TheTVDB. */
   movieNames?: Record<number, string>;
   /** What Radarr finds for a title or "tmdb:1". Without it, Radarr is not set up. */
   radarr?: (term: string) => RadarrMovie[];
+  /** Of the database. By default it is in memory. */
+  path?: string;
 }
 
 /** A matcher that gets its answers from functions, and counts its questions. */
@@ -29,9 +31,9 @@ export function stubMatcher({
   movies = () => [],
   movieNames = {},
   radarr,
+  path = ":memory:",
 }: StubbedReplies) {
-  const db = openDatabase(":memory:");
-  onTestFinished(() => db.close());
+  const db = openDatabase(path);
   const requests: string[] = [];
 
   class StubTVDB extends TVDB {
@@ -89,5 +91,9 @@ export function stubMatcher({
     },
     85
   );
-  return { matcher, overrides, mapping, requests, kv };
+  onTestFinished(() => {
+    matcher.stop();
+    db.close();
+  });
+  return { matcher, db, overrides, mapping, requests, kv };
 }
