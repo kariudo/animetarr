@@ -66,11 +66,11 @@ nav {
   );
 
   &.more-before {
-    --before: 48px;
+    --before: 28px;
   }
 
   &.more-after {
-    --after: 48px;
+    --after: 28px;
   }
 
   @media (max-width: 1099px) {
