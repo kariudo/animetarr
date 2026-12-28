@@ -107,6 +107,17 @@ h2 {
   letter-spacing: -0.01em;
 }
 
+// Only gets the focus when another card has left.
+h2:focus {
+  outline: none;
+}
+
+h2:focus-visible .title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
 .title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -117,22 +128,13 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-.season {
-  padding: 1px 8px;
-  border-radius: 10px;
+.unknown {
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.5;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--mat-sys-on-surface-variant);
-  background: var(--app-quiet-surface);
-
-  &.unknown {
-    padding: 0;
-    font-weight: 400;
-    background: none;
-  }
 }
 
 .original {
@@ -154,12 +156,46 @@ h2 {
 }
 
 .facts {
+  --gap: 14px;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--gap);
+  // Cuts off the dot before the first one of a line.
+  overflow-x: clip;
   margin-top: 4px;
   font-size: 0.8125rem;
   color: var(--mat-sys-on-surface-variant);
 
-  span + span::before {
-    content: " · ";
+  .fact {
+    position: relative;
+  }
+
+  .fact + .fact::before {
+    content: "·";
+    position: absolute;
+    left: calc(-1 * var(--gap));
+    width: var(--gap);
+    text-align: center;
+  }
+
+  // Only on a narrow card.
+  .short {
+    display: none;
+  }
+
+  .season {
+    margin-right: calc(8px - var(--gap));
+    padding: 0 8px;
+    // Only seen in forced colors.
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    background: var(--app-quiet-surface);
   }
 
   .category {
@@ -307,6 +343,44 @@ footer {
     padding: 14px 12px 6px 14px;
   }
 
+  // On most phones, each of these two lines then fits.
+  .top {
+    column-gap: 6px;
+
+    &:has(app-match-menu) {
+      padding-right: 18px;
+    }
+  }
+
+  .start,
+  .number {
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+
+  .facts {
+    --gap: 10px;
+
+    .season {
+      margin-right: calc(6px - var(--gap));
+      padding: 0 6px;
+    }
+
+    .short {
+      display: inline;
+    }
+
+    // Still read by screen readers.
+    .full {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
   .genres {
     display: none;
   }
@@ -318,6 +392,13 @@ footer {
 
   .split {
     padding: 0 10px;
+  }
+}
+
+// A phone of 360px. The numbers next to the cover need the room.
+@container (max-width: 342px) {
+  article {
+    grid-template-columns: 35cqw minmax(0, 1fr);
   }
 }
 

@@ -102,7 +102,7 @@ They are environment variables. You can also mount a file with them at `/app/.en
 
 ### Adding shows
 
-You start with the current season. Choose another one at the top. It is part of the address, so you can bookmark it.
+You start with the current season. Choose another one at the top. It is part of the address, so you can bookmark it. A season that you have opened before opens at once, also while AniList is down. Animetarr renews its list in the background now and then, more often for the current and coming seasons than for old ones.
 
 **Add** gets the season on the card, has Sonarr search for it, and gets later seasons too once they are released. For a second or later season, you can turn off "Also get later seasons" first. The arrow next to the button has the other choices: only this season, or all of them. If it isn't known which season a show is, or it is one of the specials of a series, you are asked what to add.
 
@@ -119,7 +119,7 @@ The tabs divide a season into **shows**, **web** series, **movies**, **shorts**,
 The search looks at every title, in any language. You can sort by popularity, trending, score, start date or title. **Filters** has the rest:
 
 - **Produced in** Japan, China, Korea, or Taiwan and other countries. **Only Japan is chosen at first.** The page says how many shows this hides, and "Show" next to it includes them for now.
-- **Match**: those that need review, were not found, could not be looked up, or that you have hidden.
+- **Match**: those that need review, were not found, could not be looked up, or that you have hidden or [blocked](#blocking-a-franchise).
 - Genres, new titles or sequels, and the least score and popularity. Shows that have not aired rarely have a score, so asking for one hides them.
 - **Hide what is already added** leaves out what Sonarr or Radarr has.
 - **Also show what still airs from earlier seasons** adds shows that started in one of the four seasons before. That can take a minute or two.
@@ -141,7 +141,7 @@ A certain match shows the title and season from TheTVDB. The button with three d
 - **Accept**, if the guess is right. This adds nothing yet, and "Undo" takes it back.
 - **Why?** shows the reasons.
 - **Fix match** lets you choose something else: another series that was found, one that you search for by its title, its id or its address on TheTVDB, the right season, or "Not on TheTVDB yet".
-- **Hide this show** in the same place is for one that you don't want to see. It is then only listed under "Hidden" in the filters.
+- **Hide this show** in the same place is for one that you don't want to see. It is then only listed under "1 hidden" above the shows.
 - **Back to automatic** forgets what you chose.
 
 "To review" above the shows leads to all uncertain ones. Your choices are kept in the database, so [keep your data](#keeping-your-data).
@@ -150,13 +150,17 @@ If a show has no match, TheTVDB often lacks its English or romaji title. You can
 
 ### Blocking a franchise
 
-To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, spin-offs and remakes. The UI does not have this yet; the [API](docs/api.md#block-list) does. Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+"Hide this show" is for a single show. To never see a franchise again, in this season or any other, block it: press the button with three dots on the card of one of its shows, and choose "Never show this franchise". That covers its seasons, movies, specials, spin-offs and remakes. A dialog first tells which shows those are, and whether they belong to something larger that you can block instead.
+
+"1 hidden" and "2 blocked" above the shows list what is left out of the current tab. There you can show a single show all the same, or unblock the franchise. The settings have the whole list.
+
+This only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
 
 ## Running Animetarr
 
 ### Keeping your data
 
-Animetarr keeps a small database in `/data`, with your corrections, passkeys, choices and sessions. **Mount a volume there, or all of it is lost whenever the container is recreated, for example by an update.** Without one, Animetarr works, but warns you in the log and above the shows.
+Animetarr keeps a small database in `/data`, with your corrections, blocked franchises, passkeys, choices and sessions. **Mount a volume there, or all of it is lost whenever the container is recreated, for example by an update.** Without one, Animetarr works, but warns you in the log and above the shows.
 
 The [quick start](#quick-start) already does this. To add it to a Compose file that you have, add these lines to the `animetarr` service, at the same level as `image:`:
 

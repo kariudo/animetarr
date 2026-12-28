@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { type StubReply, stubService, unusedAddress } from "../testing/stubServer";
-import { RateLimiter } from "./rateLimiter";
+import { Priority, RateLimiter } from "./rateLimiter";
 import { parseRetryAfter, UpstreamClient, type UpstreamOptions } from "./upstream";
 
 function client(baseUrl: string, options: Partial<UpstreamOptions> = {}) {
@@ -183,22 +183,37 @@ describe("RateLimiter", () => {
     const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 4, windowMs: 200, maxWaitMs: 50 });
     const started = performance.now();
     const starts: [string, number][] = [];
-    const run = (name: string, lowUntil?: AbortSignal) =>
+    const run = (name: string, priority?: Priority) =>
       limiter.run(
         async () => {
           starts.push([name, performance.now() - started]);
           await sleep(1);
         },
-        { lowUntil }
+        { priority }
       );
-    const never = new AbortController().signal;
-    const low = [1, 2, 3].map((number) => run(`low ${number}`, never));
+    const low = [1, 2, 3].map((number) => run(`low ${number}`, new Priority("low")));
     await Promise.all([run("a"), run("b")]);
     expect(starts.map(([name]) => name)).toEqual(["low 1", "a", "b"]);
     // Although it waits for longer than any other may.
     await Promise.all(low);
     expect(starts.map(([name]) => name).slice(3)).toEqual(["low 2", "low 3"]);
     expect(starts[3][1]).toBeGreaterThanOrEqual(199);
+  });
+
+  it("has a middle priority, which gets more of the window than the low one", async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 10, windowMs: 300 });
+    const started = performance.now();
+    const starts: string[] = [];
+    const run = (level: "low" | "middle") =>
+      limiter.run(() => Promise.resolve(void starts.push(level)), { priority: new Priority(level) });
+    const low = Array.from({ length: 6 }, () => run("low"));
+    await Promise.all(Array.from({ length: 6 }, () => run("middle")));
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(starts.filter((level) => level === "low")).toHaveLength(1);
+    await limiter.run(() => Promise.resolve());
+    expect(performance.now() - started).toBeLessThan(250);
+    await Promise.all(low);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(299);
   });
 
   it("starts a task of low priority in every window, however many others there are", async () => {
@@ -208,7 +223,7 @@ describe("RateLimiter", () => {
       while (!isDone) await limiter.run(() => sleep(1));
     });
     const started = performance.now();
-    await limiter.run(() => Promise.resolve(), { lowUntil: new AbortController().signal });
+    await limiter.run(() => Promise.resolve(), { priority: new Priority("low") });
     isDone = true;
     expect(performance.now() - started).toBeLessThan(200);
     await Promise.all(others);
@@ -218,10 +233,10 @@ describe("RateLimiter", () => {
     const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 4, windowMs: 5_000 });
     await limiter.run(() => Promise.resolve());
     await limiter.run(() => Promise.resolve());
-    const low = new AbortController();
+    const priority = new Priority("low");
     const started = performance.now();
-    const task = limiter.run(() => Promise.resolve(), { lowUntil: low.signal });
-    low.abort();
+    const task = limiter.run(() => Promise.resolve(), { priority });
+    priority.raise("normal");
     await task;
     expect(performance.now() - started).toBeLessThan(1_000);
   });

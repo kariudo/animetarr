@@ -22,6 +22,7 @@ import { Title } from "@angular/platform-browser";
 import { Router } from "@angular/router";
 import type { CorrectedShow } from "@api";
 
+import { Blocking } from "../blocks/blocking";
 import { Connections } from "../core/connections";
 import { LINKS } from "../core/links";
 import { currentSeason, isFarAhead, parseSeason, type Season, seasonLabel, seasonPath } from "../core/season";
@@ -29,9 +30,11 @@ import { Toolbar } from "../shell/toolbar";
 import { Support } from "../support/support";
 import { SupportPrompt } from "../support/support-prompt";
 import { AcceptMatch, type ChangedMatch } from "./accept-match";
+import { AddShow } from "./add-show";
 import { Browse } from "./browse";
 import { BrowseBar } from "./browse-bar";
 import { DataWarning } from "./data-warning";
+import { nameOf } from "./heading";
 import { NoMatches } from "./no-matches";
 import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
@@ -83,6 +86,8 @@ export class SeasonPage {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly document = inject(DOCUMENT);
+  private readonly blocking = inject(Blocking);
+  private readonly addShow = inject(AddShow);
   protected readonly connections = inject(Connections);
   protected readonly store = inject(SeasonStore);
   protected readonly browse = inject(Browse);
@@ -160,6 +165,15 @@ export class SeasonPage {
     inject(AcceptMatch)
       .changed.pipe(takeUntilDestroyed())
       .subscribe((change) => this.moveOn(change));
+    this.blocking.changed.pipe(takeUntilDestroyed()).subscribe((change) => {
+      const before = this.shows().map(({ media }) => media.id);
+      const { activeElement } = this.document;
+      const at = this.cardList().findIndex((card) => card.hasFocus(activeElement));
+      this.store.changeBlocks(change);
+      // Its card may have left, and the next one is what the user would look at then.
+      const nearest = at < 0 ? [] : [...before.slice(at), ...before.slice(0, at).reverse()];
+      this.whenFocusIsLost(() => this.focusFirst(nearest));
+    });
     effect(() => this.store.withEarlier.set(this.browse.options().earlier));
     effect(() => {
       const isShown = this.store.state() === "ready" && !this.store.libraryError();
@@ -217,6 +231,23 @@ export class SeasonPage {
     if (!find()) this.focusHeading();
     // The button that was pressed may have been replaced.
     else this.whenFocusIsLost(() => this.cardOf(id)?.focusMatch());
+  }
+
+  /** Ask what to block of the franchise of a show. */
+  protected block(show: ListedShow): void {
+    const library = this.store.shows().flatMap((one) => {
+      if (!this.addShow.libraryOf(one).inLibrary) return [];
+      return [[one.media.id, one.match.target?.kind === "movie" ? "Radarr" : "Sonarr"] as const];
+    });
+    const { id } = show.media;
+    void this.blocking.open({ anilistId: id, name: nameOf(show), season: this.current(), library: new Map(library) });
+  }
+
+  /** The first of these that is still there, or else the heading. */
+  private focusFirst(ids: readonly number[]): void {
+    const card = ids.map((id) => this.cardOf(id)).find((one) => one !== undefined);
+    if (card) card.focus();
+    else this.heading().nativeElement.focus({ preventScroll: true });
   }
 
   /** After a match was accepted, or that was undone. */

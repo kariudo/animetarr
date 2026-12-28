@@ -1,0 +1,106 @@
+<section aria-labelledby="blocks-heading" [attr.aria-busy]="!entries() && !error()">
+  <h2 #heading id="blocks-heading" tabindex="-1">Blocked franchises</h2>
+  <p class="intro">
+    Shows that belong to these are never listed, in any season. That changes nothing in Sonarr or Radarr.
+  </p>
+
+  @if (error(); as message) {
+    <div class="banner warn" role="alert">
+      <mat-icon svgIcon="cloud-off" aria-hidden="true" />
+      <p>The list could not be loaded. {{ message }}</p>
+      <button mat-button type="button" (click)="reload()">Try again</button>
+    </div>
+  } @else if (entries(); as entries) {
+    @if (entries.length > 0) {
+      <ul class="items">
+        @for (entry of entries; track entry.id) {
+          <li>
+            <mat-icon svgIcon="block" aria-hidden="true" />
+            <div class="about">
+              <h3>{{ entry.name }}</h3>
+              @switch (entry.lookup.status) {
+                @case ("complete") {
+                  <p>{{ countOf(entry) }} · Last checked {{ formatDate(entry.lookup.checkedAt) }}</p>
+                  @if (entry.lookup.refreshError; as message) {
+                    <p class="problem">New shows may be missing, because the last check failed. {{ message }}</p>
+                  }
+                }
+                @case ("looking-up") {
+                  <p>{{ countOf(entry) }} so far · Still looking up what belongs to it…</p>
+                }
+                @case ("error") {
+                  <p>{{ countOf(entry) }} so far</p>
+                  <p class="problem">
+                    Not everything that belongs to it is known. {{ entry.lookup.message }} Animetarr tries again by itself.
+                  </p>
+                }
+              }
+              @if (largerOf(entry); as larger) {
+                <p class="larger">
+                  {{ moreText(larger) }}
+                  <button
+                    type="button"
+                    [attr.aria-label]="'Block all of them: ' + larger.name"
+                    [disabled]="blocking.isSaving(entry.id)"
+                    (click)="widen(entry, larger)"
+                  >
+                    Block all of them
+                  </button>
+                  <button
+                    type="button"
+                    [attr.aria-label]="'No, thanks: ' + larger.name"
+                    [disabled]="blocking.isSaving(entry.id)"
+                    (click)="declineLarger(entry)"
+                  >
+                    No, thanks
+                  </button>
+                </p>
+              }
+              @if (entry.exceptions.length > 0) {
+                <h4>Listed all the same</h4>
+                <ul class="exceptions">
+                  @for (one of entry.exceptions; track one.anilistId) {
+                    <li>
+                      {{ one.title }}
+                      <button
+                        type="button"
+                        [attr.aria-label]="'Block it too: ' + one.title"
+                        [disabled]="blocking.isSaving(entry.id)"
+                        (click)="unexcept(entry, one)"
+                      >
+                        Block it too
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+            <div class="actions">
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Remove"
+                disabledInteractive
+                [disabled]="blocking.isSaving(entry.id)"
+                [attr.aria-label]="'Remove ' + entry.name"
+                (click)="remove(entry)"
+              >
+                <mat-icon svgIcon="delete" />
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    } @else {
+      <div class="banner">
+        <mat-icon svgIcon="info" aria-hidden="true" />
+        <p>
+          Nothing is blocked. If you never want to see a franchise, open the menu with the three dots on the card of one
+          of its shows, and choose “Never show this franchise”.
+        </p>
+      </div>
+    }
+  } @else {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading the blocked franchises" />
+  }
+</section>

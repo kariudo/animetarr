@@ -642,13 +642,13 @@ describe("the preview", () => {
     const preview = previewSchema.parse(body);
     expect(preview).toMatchObject({
       anilistId: FILM_RED,
-      name: "One Piece Film: Red",
+      name: "ONE PIECE",
       lookup: { status: "complete" },
       blockedBy: null,
       inSeason: { year: 2026, season: "FALL" },
     });
     expect(preview.shows).toHaveLength(67);
-    expect(preview.shows[0].reason).toBe("The franchise was blocked with this show.");
+    expect(preview.shows[0].reason).toBe("The franchise starts from this show.");
     expect(preview.inSeason?.shows).toEqual([
       {
         anilistId: FAN_LETTER,
@@ -687,7 +687,8 @@ describe("the franchise that a show is only a part of", () => {
     ["Yu-Gi-Oh! SEVENS", 114072, "Yu-Gi-Oh!", 22],
     ["Code Geass: Akito the Exiled", 8888, "Code Geass", 30],
     ["BanG Dream! YUME∞MITA", 198376, "BanG Dream!", 32],
-    // Its only relative is a video about all of them.
+    // Its only relative is that of the row above, or a video about all of them.
+    ["BanG Dream! Yume∞Mita (Shinsaku Animation)", 220125, "BanG Dream!", 32],
     ["Transformers: Cybertron", 928, "Transformers", 16],
   ])("is offered for %s", async (_title, id, name, showCount) => {
     const { wider, request, block, settled } = await start({ season: [media(id)] });
@@ -696,7 +697,7 @@ describe("the franchise that a show is only a part of", () => {
     // Nothing is blocked by looking, and what is offered covers the show.
     expect((await request("GET", "/blocks")).body).toEqual({ entries: [] });
     const { franchise } = z.object({ franchise: z.object({ anilistId: z.number() }) }).parse(answer);
-    expect(await block(franchise.anilistId, name)).toMatchObject({ status: 201, body: { name } });
+    expect(await block(franchise.anilistId)).toMatchObject({ status: 201, body: { name, hasOwnName: false } });
     expect(await settled()).toMatchObject([{ showCount }]);
     expect((await request("GET", `/blocks/preview?anilistId=${id}`)).body).toMatchObject({
       blockedBy: { id: franchise.anilistId, name },
@@ -717,7 +718,7 @@ describe("the franchise that a show is only a part of", () => {
   it("does not hold up the preview", async () => {
     const { request, lookups } = await start({
       relations: (ids) =>
-        ids.length === 1 && ids[0] === 481
+        !ids.includes(20552) && !ids.includes(481)
           ? new Promise<StubReply>(() => undefined)
           : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
     });
@@ -733,7 +734,7 @@ describe("the franchise that a show is only a part of", () => {
   it("says so if AniList fails", async () => {
     const { wider } = await start({
       relations: (ids) =>
-        ids.length === 1 && ids[0] === 481
+        !ids.includes(20552) && !ids.includes(481)
           ? { status: 403, json: {} }
           : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
     });
@@ -741,6 +742,160 @@ describe("the franchise that a show is only a part of", () => {
       status: "error",
       message: "AniList answered with an error (HTTP 403).",
     });
+  });
+});
+
+describe("the name of an entry", () => {
+  it("is the title of the show, until the lookup finds what the titles share", async () => {
+    const { block, settled, shows } = await start();
+    await shows();
+    expect((await block(FILM_RED)).body).toMatchObject({ name: "One Piece Film: Red", hasOwnName: false });
+    expect(await settled()).toMatchObject([{ name: "ONE PIECE", hasOwnName: false }]);
+    expect((await shows()).get(FAN_LETTER)?.blockedBy?.name).toBe("ONE PIECE");
+  });
+
+  it("stays what the user chose", async () => {
+    const { block, settled, serve } = await start();
+    await block(FILM_RED, "Pirates");
+    expect(await settled()).toMatchObject([{ name: "Pirates", hasOwnName: true }]);
+    expect(await (await serve()).settled()).toMatchObject([{ name: "Pirates", hasOwnName: true }]);
+  });
+
+  it("is not the user's choice if it is only the title", async () => {
+    const { block, settled } = await start();
+    await block(FILM_RED, "One Piece Film: Red");
+    expect(await settled()).toMatchObject([{ name: "ONE PIECE", hasOwnName: false }]);
+  });
+});
+
+describe("the larger franchise of an entry", () => {
+  const ARC_V = 20552;
+  const VRAINS = 98231;
+  const YUGIOH = 481;
+  const season = [media(ARC_V), media(VRAINS), frieren];
+  const offer = {
+    status: "complete",
+    franchise: { anilistId: YUGIOH, name: "Yu-Gi-Oh!", showCount: 22, moreCount: 21 },
+  };
+  const none = { status: "complete", franchise: null };
+
+  /** The entries, once their larger franchises are known too. */
+  const known = (request: Awaited<ReturnType<typeof start>>["request"]) =>
+    vi.waitFor(async () => {
+      const { entries } = listSchema.parse((await request("GET", "/blocks")).body);
+      expect(JSON.stringify(entries)).not.toContain("looking-up");
+      return entries;
+    });
+
+  it("asks for no show twice", async () => {
+    const { block, request, lookups } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    expect(new Set(lookups.flat()).size).toBe(lookups.flat().length);
+  });
+
+  it("is found without a preview, and without asking for it again", async () => {
+    const { block, request, lookups } = await start({ season });
+    expect((await block(ARC_V)).body).toMatchObject({ wider: { status: "looking-up" } });
+    await vi.waitFor(() => expect(lookups.length).toBeGreaterThan(3));
+    expect(await known(request)).toMatchObject([{ id: ARC_V, showCount: 1, wider: offer }]);
+  });
+
+  it("replaces the entry in one step, keeps its exceptions, and can be undone", async () => {
+    const { block, request, blocked } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    await request("PUT", `/blocks/${ARC_V}/exceptions/${ARC_V}`);
+    const exceptions = [{ anilistId: ARC_V, title: "Yu-Gi-Oh! ARC-V" }];
+    expect(await request("POST", "/blocks", { anilistId: YUGIOH, replaces: ARC_V })).toMatchObject({
+      status: 201,
+      body: { id: YUGIOH, name: "Yu-Gi-Oh!", showCount: 21, exceptions, wider: none },
+    });
+    expect(await known(request)).toHaveLength(1);
+    expect(await blocked()).toEqual([VRAINS]);
+
+    // An entry's own first show is no exception of it when it is blocked again.
+    expect(await request("POST", "/blocks", { anilistId: ARC_V, replaces: YUGIOH })).toMatchObject({
+      status: 201,
+      body: { id: ARC_V, exceptions: [], wider: offer },
+    });
+    expect(await known(request)).toHaveLength(1);
+    expect(await blocked()).toEqual([ARC_V]);
+  });
+
+  it("gives the exceptions to the entry that covers it already", async () => {
+    const { block, request } = await start({ season });
+    await block(ONE_PIECE);
+    await block(YUGIOH);
+    await known(request);
+    await request("PUT", `/blocks/${ONE_PIECE}/exceptions/${FILM_RED}`);
+    expect(await request("POST", "/blocks", { anilistId: ARC_V, replaces: ONE_PIECE })).toMatchObject({
+      status: 200,
+      body: { id: YUGIOH, exceptions: [{ anilistId: FILM_RED }] },
+    });
+    expect(await known(request)).toHaveLength(1);
+  });
+
+  it("is not offered once another entry covers it", async () => {
+    const { block, request } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    await block(YUGIOH);
+    expect(await known(request)).toMatchObject([
+      { id: ARC_V, wider: none },
+      { id: YUGIOH, wider: none },
+    ]);
+  });
+
+  it("is not offered again after the user has declined it", async () => {
+    const { block, request, serve } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    expect(await request("DELETE", `/blocks/${ARC_V}/wider`)).toMatchObject({
+      status: 200,
+      body: { id: ARC_V, wider: none },
+    });
+    expect(await known((await serve()).request)).toMatchObject([{ wider: none }]);
+    // Whoever asks for the preview wants to know.
+    const { body } = await request("GET", `/blocks/preview?anilistId=${ARC_V}`);
+    expect(body).toMatchObject({ wider: offer });
+  });
+
+  it("is not looked for any more when the entry is removed", async () => {
+    let answer = () => undefined as void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const { block, settled, lookups, request, blocked } = await start({
+      season,
+      relations: async (ids) => {
+        // The first two are for its own franchise.
+        if (!ids.includes(ARC_V) && !ids.includes(YUGIOH)) await slow;
+        return { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) };
+      },
+    });
+    await blocked();
+    await block(ARC_V);
+    await settled();
+    await vi.waitFor(() => expect(lookups).toHaveLength(3));
+    const count = lookups.length;
+    await request("DELETE", `/blocks/${ARC_V}`);
+    answer();
+    await blocked();
+    expect(lookups).toHaveLength(count);
+    await block(ARC_V);
+    expect(await known(request)).toMatchObject([{ wider: offer }]);
+  });
+
+  it("changes nothing if the entry to replace is not there, or if it fails", async () => {
+    const { block, request, db } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    const missing = { status: 404, body: { message: "The block list has no such entry." } };
+    expect(await request("POST", "/blocks", { anilistId: YUGIOH, replaces: FRIEREN })).toEqual(missing);
+    expect(await request("DELETE", `/blocks/${FRIEREN}/wider`)).toEqual(missing);
+    expect(await request("POST", "/blocks", { anilistId: ARC_V, replaces: ARC_V })).toMatchObject({ status: 400 });
+    db.exec("CREATE TRIGGER fail BEFORE DELETE ON block_entry BEGIN SELECT RAISE(ABORT, 'no'); END");
+    expect(await request("POST", "/blocks", { anilistId: YUGIOH, replaces: ARC_V })).toMatchObject({ status: 500 });
+    expect(await known(request)).toMatchObject([{ id: ARC_V }]);
   });
 });
 
@@ -766,6 +921,7 @@ describe("requests that are not valid", () => {
       { anilistId: 21, name: "x".repeat(201) },
       { anilistId: 21, name: "a\nb" },
       { anilistId: 21, other: 1 },
+      { anilistId: 21, replaces: "1" },
     ]) {
       expect(await request("POST", "/blocks", body), JSON.stringify(body)).toMatchObject({ status: 400 });
     }

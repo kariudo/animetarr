@@ -1,9 +1,13 @@
 import { HttpClient, HttpErrorResponse, type HttpResourceRequest } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import type {
+  AddBlockRequest,
   AddMovieRequest,
   AddPasskeyRequest,
   AddSeriesRequest,
+  BlockEntry,
+  BlockList,
+  BlockPreview,
   CorrectedShow,
   MatchChange,
   MovieAdded,
@@ -23,7 +27,7 @@ import type {
   SupportPromptAnswer,
   SupportVisitRequest,
 } from "@api";
-import { mergeMap, type Observable, of, type OperatorFunction, throwError } from "rxjs";
+import { map, mergeMap, type Observable, of, type OperatorFunction, throwError } from "rxjs";
 
 import type { Season } from "./season";
 
@@ -132,6 +136,41 @@ export class Api {
   /** Go back to the automatic match. */
   resetMatch(anilistId: number): Observable<CorrectedShow> {
     return this.http.delete<CorrectedShow>(`/matches/${anilistId}`, { timeout: TIMEOUT_MS });
+  }
+
+  blocks(): Observable<BlockList> {
+    return this.http.get<BlockList>("/blocks", { timeout: TIMEOUT_MS });
+  }
+
+  /** What blocking the franchise of a show would cover, and what of it is in a season. */
+  blockPreview(anilistId: number, season?: Season): Observable<BlockPreview> {
+    const params = { anilistId, ...(season ? { year: season.year, season: season.name } : {}) };
+    return this.http.get<BlockPreview>("/blocks/preview", { params, timeout: TIMEOUT_MS });
+  }
+
+  /** `isNew` is false if an entry covered the show already, which is then the one returned. */
+  addBlock(request: AddBlockRequest): Observable<{ entry: BlockEntry; isNew: boolean }> {
+    return this.http.post<BlockEntry>("/blocks", request, { observe: "response", timeout: TIMEOUT_MS }).pipe(
+      mergeMap(({ body, status }) => of(body).pipe(having<BlockEntry>("id", "name"), map((entry) => ({ entry, isNew: status === 201 }))))
+    );
+  }
+
+  removeBlock(id: number): Observable<unknown> {
+    return this.http.delete(`/blocks/${id}`, { timeout: TIMEOUT_MS });
+  }
+
+  /** Don't offer the larger franchise that an entry is a part of any more. */
+  declineWiderBlock(id: number): Observable<BlockEntry> {
+    return this.http.delete<BlockEntry>(`/blocks/${id}/wider`, { timeout: TIMEOUT_MS });
+  }
+
+  /** List one show of a blocked franchise all the same. */
+  addBlockException(id: number, anilistId: number): Observable<BlockEntry> {
+    return this.http.put<BlockEntry>(`/blocks/${id}/exceptions/${anilistId}`, {}, { timeout: TIMEOUT_MS });
+  }
+
+  removeBlockException(id: number, anilistId: number): Observable<BlockEntry> {
+    return this.http.delete<BlockEntry>(`/blocks/${id}/exceptions/${anilistId}`, { timeout: TIMEOUT_MS });
   }
 
   /** @param refresh Check again, instead of using a recent result. */

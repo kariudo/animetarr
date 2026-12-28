@@ -2,6 +2,7 @@
 // listed: nothing is ever changed in Sonarr or Radarr.
 import { HttpError } from "../errors";
 import type {
+  AddBlockRequest,
   AnichartMedia,
   BlockedBy,
   BlockEntry,
@@ -12,6 +13,7 @@ import type {
   MatchTarget,
   Season,
   ShowMatch,
+  WiderFranchise,
 } from "../models";
 import type { AniList } from "./anichart";
 import type { BlockStore, StoredBlock } from "./blockStore";
@@ -60,7 +62,14 @@ export class Blocks {
   list(): BlockList {
     const entries = this.services.store.getAll();
     this.services.families.keepFresh(entries.map(({ id }) => id));
-    return { entries: entries.map((entry) => this.describe(entry)) };
+    this.keepWider(entries);
+    return { entries: entries.map((entry) => this.describe(entry, entries)) };
+  }
+
+  /** The newest first, because the user has just blocked it. */
+  private keepWider(entries: StoredBlock[]): void {
+    const open = entries.filter((entry) => !entry.hasDeclinedWider);
+    this.services.families.keepWider(open.map(({ id }) => id).reverse());
   }
 
   /**
@@ -68,30 +77,43 @@ export class Blocks {
    * If an entry covers the show already, that one is kept instead, and the show
    * is no longer an exception of it.
    *
-   * @throws HttpError 404 if AniList has no such show, 409 if the list is full, and
-   * an UpstreamError if the show is not known and AniList can't be asked.
+   * With `replaces`, that entry is removed in the same step, and its exceptions
+   * go to the one that is returned.
+   *
+   * @throws HttpError 404 if AniList has no such show or there is no entry to
+   * replace, 409 if the list is full, and an UpstreamError if the show is not known
+   * and AniList can't be asked.
    */
   async add(
-    anilistId: number,
-    name: string | undefined,
+    { anilistId, name, replaces }: AddBlockRequest,
     signal: AbortSignal
   ): Promise<{ entry: BlockEntry; isNew: boolean }> {
     const { store, families, idMap } = this.services;
+    if (replaces === anilistId) throw new HttpError(400, "An entry can't replace itself.");
     const media = await this.getMedia(anilistId, signal);
     await idMap.ready();
     const known = this.known();
     const entries = store.getAll();
-    const existing = entries.find((entry) => this.cover(entry.id, [media], known).has(anilistId));
-    if (existing) {
-      store.deleteException(existing.id, anilistId);
-    } else {
-      if (entries.length >= MAX_ENTRIES) {
-        throw new HttpError(409, `The block list is full: it can have ${MAX_ENTRIES} entries. Remove one first.`);
-      }
-      store.add(anilistId, name ?? titleOf(media));
+    const others = entries.filter((entry) => entry.id !== replaces);
+    if (replaces !== undefined && others.length === entries.length) throw noSuchEntry();
+    const existing = others.find((entry) => this.cover(entry.id, [media], known).has(anilistId));
+    if (!existing && others.length >= MAX_ENTRIES) {
+      throw new HttpError(409, `The block list is full: it can have ${MAX_ENTRIES} entries. Remove one first.`);
     }
     const id = existing?.id ?? anilistId;
+    const title = titleOf(media);
+    store.atOnce(() => {
+      const hasOwnName = name !== undefined && name !== title && name !== families.nameOf(anilistId);
+      if (!existing) store.add(anilistId, hasOwnName ? name : title, hasOwnName);
+      if (replaces !== undefined) {
+        store.copyExceptions(replaces, id);
+        store.delete(replaces);
+      }
+      store.deleteException(id, anilistId);
+    });
+    if (replaces !== undefined) families.forget(replaces);
     families.keepFresh([id]);
+    this.keepWider(store.getAll());
     return { entry: this.describe(this.getEntry(id)), isNew: !existing };
   }
 
@@ -99,6 +121,13 @@ export class Blocks {
   remove(id: number): void {
     if (!this.services.store.delete(id)) throw noSuchEntry();
     this.services.families.forget(id);
+  }
+
+  /** Don't offer the larger franchise any more. @throws HttpError 404 if there is no such entry. */
+  declineWider(id: number): BlockEntry {
+    this.getEntry(id);
+    this.services.store.declineWider(id);
+    return this.describe(this.getEntry(id));
   }
 
   /** List a show although it belongs to a blocked franchise. */
@@ -136,7 +165,7 @@ export class Blocks {
     const enough = AbortSignal.any([signal, AbortSignal.timeout(previewWaitMs)]);
     await families.settled(anilistId, enough);
     // What is asked for is not held up by what else there may be.
-    const wider = await families.findWider(anilistId, media.title, isNew ? AbortSignal.abort() : enough);
+    const wider = await families.findWider(anilistId, isNew ? AbortSignal.abort() : enough);
     signal.throwIfAborted();
     const entry = store.getAll().find(({ id }) => id === anilistId);
     const describe = ({ id, title, format }: FamilyMember, reason: string): CoveredShow => ({
@@ -151,7 +180,7 @@ export class Blocks {
     const { members, lookup } = families.get(anilistId);
     return {
       anilistId,
-      name: entry?.name ?? titleOf(media),
+      name: (entry && this.nameOf(entry)) ?? families.nameOf(anilistId) ?? titleOf(media),
       lookup,
       blockedBy: (await this.check([media])).get(anilistId) ?? null,
       shows: members.map((member) => describe(member, reasonOf(member, members))),
@@ -185,7 +214,9 @@ export class Blocks {
     await idMap.ready();
     families.keepFresh(entries.map(({ id }) => id));
     const known = this.known(matches);
-    for (const { id, name, exceptions } of entries) {
+    for (const entry of entries) {
+      const { id, exceptions } = entry;
+      const name = this.nameOf(entry);
       for (const [anilistId, reason] of this.cover(id, shows, known)) {
         const isException = exceptions.some((one) => one.anilistId === anilistId);
         if (!isException && !blocked.has(anilistId)) blocked.set(anilistId, { id, name, reason });
@@ -244,17 +275,38 @@ export class Blocks {
     return entry;
   }
 
-  private describe({ id, name, createdAt, exceptions }: StoredBlock): BlockEntry {
+  /** The lookup finds a better name than the title of the show, unless the user has. */
+  private nameOf({ id, name, hasOwnName }: StoredBlock): string {
+    return (hasOwnName ? undefined : this.services.families.nameOf(id)) ?? name;
+  }
+
+  private widerThan({ id, hasDeclinedWider }: StoredBlock, entries: StoredBlock[]): WiderFranchise {
+    const { families } = this.services;
+    const none = { status: "complete" as const, franchise: null };
+    if (hasDeclinedWider) return none;
+    const wider = families.getWider(id);
+    if (wider.status !== "complete" || !wider.franchise) return wider;
+    const { anilistId } = wider.franchise;
+    const isCovered = entries.some(
+      (one) => one.id !== id && families.get(one.id).members.some((member) => member.id === anilistId)
+    );
+    return isCovered ? none : wider;
+  }
+
+  private describe(entry: StoredBlock, entries = this.services.store.getAll()): BlockEntry {
+    const { id, createdAt, hasOwnName, exceptions } = entry;
     const { members, lookup } = this.services.families.get(id);
     const isException = (member: FamilyMember) =>
       exceptions.some(({ anilistId }) => anilistId === member.id);
     return {
       id,
-      name,
+      name: this.nameOf(entry),
+      hasOwnName,
       createdAt: new Date(createdAt).toISOString(),
       lookup,
       showCount: members.filter((member) => !isException(member)).length,
       exceptions,
+      wider: this.widerThan(entry, entries),
     };
   }
 
@@ -285,7 +337,7 @@ const REASONS: Partial<Record<string, string>> = {
 };
 
 function reasonOf({ via }: FamilyMember, members: FamilyMember[]): string {
-  if (!via) return "The franchise was blocked with this show.";
+  if (!via) return "The franchise starts from this show.";
   const from = members.find(({ id }) => id === via.id)?.title ?? `AniList ${via.id}`;
   return `${REASONS[via.relation] ?? "It has the name of the franchise and is related to"} "${from}".`;
 }

@@ -179,7 +179,7 @@ describe("adding a show", () => {
     await app.shows("Adding movies needs Radarr");
     expect(app.query("[role=alert]")).toBeNull();
     expect(app.find("Add A Movie")).toBeUndefined();
-    expect(app.find("Fix match of A Movie") ?? app.find("About the match of A Movie")).toBeDefined();
+    expect(app.find("Fix match of A Movie") ?? app.find("Options for A Movie")).toBeDefined();
   });
 
   it("says why it failed, and can be tried again", async () => {

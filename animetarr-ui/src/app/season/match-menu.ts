@@ -5,7 +5,7 @@ import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatTooltipModule } from "@angular/material/tooltip";
 
-import { nameOf, seasonTextOf } from "./heading";
+import { isCertain, nameOf, seasonTextOf } from "./heading";
 import { type ListedShow, matchLinkOf, titleOf } from "./show-view";
 
 /** Below the button, or above it if there is no room. */
@@ -16,7 +16,7 @@ const POSITIONS: ConnectedPosition[] = [
 
 let nextId = 0;
 
-/** What is behind a certain match, which the card itself doesn't mention. */
+/** What can be done about a show, and what is behind a certain match, which the card itself doesn't mention. */
 @Component({
   selector: "app-match-menu",
   imports: [A11yModule, MatButtonModule, MatIconModule, MatTooltipModule, OverlayModule],
@@ -27,10 +27,10 @@ let nextId = 0;
       #origin="cdkOverlayOrigin"
       mat-icon-button
       type="button"
-      matTooltip="About the match"
+      matTooltip="Options"
       aria-haspopup="dialog"
       [attr.aria-expanded]="isOpen()"
-      [attr.aria-label]="'About the match of ' + name()"
+      [attr.aria-label]="'Options for ' + name()"
       (click)="isOpen.set(true)"
     >
       <mat-icon svgIcon="more" />
@@ -56,7 +56,7 @@ let nextId = 0;
         cdkTrapFocusAutoCapture
         [attr.aria-labelledby]="id"
       >
-        <h3 class="cdk-visually-hidden" [id]="id">The match of {{ name() }}</h3>
+        <h3 class="cdk-visually-hidden" [id]="id">{{ name() }}</h3>
         <dl>
           <dt>AniList</dt>
           <dd>
@@ -65,7 +65,7 @@ let nextId = 0;
               <span class="more" lang="ja-Latn">{{ original }}</span>
             }
           </dd>
-          @if (link(); as link) {
+          @if (isCertain() && link(); as link) {
             <dt>{{ link.site }}</dt>
             <dd>
               <a target="_blank" rel="noopener" [href]="link.url"
@@ -73,17 +73,19 @@ let nextId = 0;
               >{{ link.season ? ", " + link.season : "" }}
             </dd>
           }
-          <dt>Match</dt>
-          <dd>
-            {{ certainty() }}
-            @if (reasons().length > 0) {
-              <ul>
-                @for (reason of reasons(); track $index) {
-                  <li>{{ reason }}</li>
-                }
-              </ul>
-            }
-          </dd>
+          @if (isCertain()) {
+            <dt>Match</dt>
+            <dd>
+              {{ certainty() }}
+              @if (reasons().length > 0) {
+                <ul>
+                  @for (reason of reasons(); track $index) {
+                    <li>{{ reason }}</li>
+                  }
+                </ul>
+              }
+            </dd>
+          }
         </dl>
         <div class="actions">
           @if (seasonText(); as season) {
@@ -92,10 +94,15 @@ let nextId = 0;
             </button>
           }
           <button mat-button type="button" (click)="isOpen.set(false); fix.emit()">
-            <mat-icon svgIcon="edit" />Change match
+            <mat-icon svgIcon="edit" />{{ isCertain() ? "Change match" : "Fix match" }}
           </button>
-          <button mat-button type="button" (click)="isOpen.set(false); hide.emit()">
-            <mat-icon svgIcon="visibility-off" />Hide this show
+          @if (show().match.status !== "hidden") {
+            <button mat-button type="button" (click)="isOpen.set(false); hide.emit()">
+              <mat-icon svgIcon="visibility-off" />Hide this show
+            </button>
+          }
+          <button mat-button type="button" aria-haspopup="dialog" (click)="isOpen.set(false); block.emit()">
+            <mat-icon svgIcon="block" />Never show this franchise
           </button>
         </div>
       </div>
@@ -107,6 +114,7 @@ export class MatchMenu {
   readonly show = input.required<ListedShow>();
   readonly fix = output();
   readonly hide = output();
+  readonly block = output();
   /** To read what AniList says about the season. */
   readonly about = output();
 
@@ -114,6 +122,8 @@ export class MatchMenu {
   protected readonly positions = POSITIONS;
   protected readonly id = `match-menu-${nextId++}`;
   protected readonly isOpen = signal(false);
+  /** Otherwise, the card itself has a note on the match. */
+  protected readonly isCertain = computed(() => isCertain(this.show()));
   protected readonly name = computed(() => nameOf(this.show()));
   protected readonly anilist = computed(() => titleOf(this.show().media));
   protected readonly seasonText = computed(() => {
