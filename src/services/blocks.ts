@@ -337,7 +337,7 @@ const REASONS: Partial<Record<string, string>> = {
 };
 
 function reasonOf({ via }: FamilyMember, members: FamilyMember[]): string {
-  if (!via) return "The rest of the franchise is related to this show.";
+  if (!via) return "The franchise starts from this show.";
   const from = members.find(({ id }) => id === via.id)?.title ?? `AniList ${via.id}`;
   return `${REASONS[via.relation] ?? "It has the name of the franchise and is related to"} "${from}".`;
 }

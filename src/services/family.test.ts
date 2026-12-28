@@ -222,7 +222,7 @@ describe("what a family is a part of", () => {
       show(2, "Pocket Pets"),
       show(3, "Iolite"),
     ];
-    expect(familyOf(1, new Map(shows.map((one) => [one.id, one]))).near).toEqual([2]);
+    expect(familyOf(1, new Map(shows.map((one) => [one.id, one]))).near).toMatchObject([{ id: 2 }]);
   });
 
   it.each([
@@ -231,13 +231,23 @@ describe("what a family is a part of", () => {
     [["The Apothecary Diaries", "The Apothecary Diaries Season 2"], ["apothecary", "diaries"], "The Apothecary Diaries"],
     [["Hunter x Hunter", "Hunter x Hunter: Phantom Rouge"], ["hunter", "x"], "Hunter x Hunter"],
     [["Re:ZERO -Starting Life-"], ["re", "zero", "starting", "life"], "Re:ZERO -Starting Life-"],
-    [["Hell's Paradise: Jigokuraku"], ["hells", "paradise"], "Hell's Paradise"],
+    [["Hell's Paradise: Jigokuraku", "Hell's Paradise Season 2"], ["hells", "paradise"], "Hell's Paradise"],
+    [["Laid-Back Camp", "Laid-Back Camp Season 2"], ["camp"], "Laid-Back Camp"],
+    [["Time Bokan", "Time Patrol Tai"], ["time"], "Time Bokan"],
+    [["Please Teacher!", "Please Twins!"], ["please"], "Please Teacher!"],
     [["K", "K: SEVEN STORIES"], ["seven", "stories"], "K"],
-    [["Bakemonogatari", "Monogatari Series Second Season"], [], "Bakemonogatari"],
+    [["Sword Story 3rd Season", "Sword Story"], ["sword", "story"], "Sword Story"],
   ])("is called what the titles share, as the oldest series writes it: %s", (titles, english, name) => {
     // In another order, and with an older film.
     const members = titles.map((title, index) => startFrom(index + 2, title, "TV")).reverse();
-    expect(nameFamily([startFrom(1, "Some Film", "MOVIE"), ...members], { romaji: [], english })).toBe(name);
+    expect(nameFamily([...members, startFrom(1, "Some Film", "MOVIE")], { romaji: [], english })).toBe(name);
+  });
+
+  it("is called like the show that it starts from if the oldest series has another name", () => {
+    const words = { romaji: [], english: [] };
+    const oldest = { ...startFrom(1, "Tsubasa", "TV"), via: { id: 2, relation: "ALTERNATIVE" } };
+    expect(nameFamily([startFrom(2, "xxxHOLiC", "TV"), oldest], words)).toBe("xxxHOLiC");
+    expect(nameFamily([startFrom(2, "Tsubasa Tokyo Revelations", "OVA"), oldest], words)).toBe("Tsubasa");
   });
 
   it.each([

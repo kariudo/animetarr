@@ -16,8 +16,12 @@ import {
   familyWordsSchema,
   isCrossover,
   nameFamily,
+  nearShowSchema,
+  shareWords,
+  titleOfWords,
 } from "./family";
 import { PER_PAGE } from "./graphQLQuery";
+import { Priority } from "./rateLimiter";
 import type { KeyValueStore } from "./repositories";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,7 +43,7 @@ const storedSchema = z.object({
   members: z.array(familyMemberSchema),
   words: familyWordsSchema,
   /** See Family. Not there if it was stored by an older version. */
-  near: z.array(z.int().positive()).optional(),
+  neighbours: z.array(nearShowSchema).optional(),
   /** The titles of the show that it starts from. As above. */
   title: familyShowSchema.shape.title.optional(),
 });
@@ -53,8 +57,7 @@ const keyOf = (id: number) => `family:1:${id}`;
 interface Walk {
   ended: Promise<void>;
   cancel: AbortController;
-  /** Aborted once somebody waits for it. Until then, other requests go first. */
-  low: AbortController;
+  priority: Priority;
   /** Somebody has asked for it, whether or not it is in the block list. */
   isWanted: boolean;
 }
@@ -131,14 +134,14 @@ export class Families {
   /** Look up a family that the user waits for, before anything else. */
   hurry(id: number): void {
     this.keepFresh([id]);
-    this.raise(id);
+    this.raise(id, "normal");
   }
 
-  private raise(id: number): void {
+  private raise(id: number, level: "middle" | "normal"): void {
     const walk = this.walks.get(id);
     if (!walk) return;
     walk.isWanted = true;
-    walk.low.abort();
+    walk.priority.raise(level);
   }
 
   /** End the lookups that were only for an entry of the block list. */
@@ -222,7 +225,7 @@ export class Families {
       if (typeof answer !== "number") return answer;
       if (this.stopped.signal.aborted || (signal.aborted && !isUrgent)) return { status: "looking-up" };
       this.start(answer);
-      if (isUrgent) this.raise(answer);
+      if (isUrgent) this.raise(answer, "middle");
       if (signal.aborted) return { status: "looking-up" };
       await this.settled(answer, signal);
     }
@@ -244,7 +247,7 @@ export class Families {
       if (next !== id && (isDone.has(next) || looked++ >= MAX_WIDER)) continue;
       isDone.add(next);
       const family = this.recall(next);
-      if (!family?.near) {
+      if (!family?.neighbours) {
         const failure = this.failures.get(next);
         return failure && this.isPostponed(next) ? { status: "error", message: failure.message } : next;
       }
@@ -252,9 +255,11 @@ export class Families {
       if (own && next !== id && ids.has(id) && ids.size >= own.members.length * MIN_WIDER) {
         found.push({ id: next, family, ids });
         for (const one of ids) isDone.add(one);
-      } else {
-        // One more step: the only relative of some shows is a video about all of them.
-        queue.push(...family.near);
+      }
+      // One more step: the only relative of some shows is a video about all of them.
+      const name = own && (titleOfWords(own.words) ?? own.title);
+      for (const near of family.neighbours) {
+        if (next === id || (name && shareWords(name, near.title))) queue.push(near.id);
       }
     }
     const [largest, ...others] = found.sort((a, b) => b.ids.size - a.ids.size);
@@ -264,7 +269,12 @@ export class Families {
       ({ ids }) => [...ids].filter((one) => largest.ids.has(one)).length < ids.size / 2
     );
     const { members, words } = largest.family;
-    if (isShared || (own?.title && isCrossover(own.title, words))) {
+    // Or it is related to one that has another name, but one of its own words.
+    const name = titleOfWords(words);
+    const hasOther = own?.neighbours?.some(
+      (near) => !largest.ids.has(near.id) && name && !shareWords(name, near.title)
+    );
+    if (isShared || hasOther || (own?.title && isCrossover(own.title, words))) {
       return { status: "complete", franchise: null };
     }
     const lacking = new Set(largest.ids);
@@ -292,9 +302,9 @@ export class Families {
   private start(id: number): void {
     if (this.walks.has(id) || this.stopped.signal.aborted || this.isPostponed(id)) return;
     const cancel = new AbortController();
-    const low = new AbortController();
+    const priority = new Priority("low");
     const signal = AbortSignal.any([cancel.signal, this.stopped.signal]);
-    const ended = this.walk(id, { signal, lowUntil: low.signal })
+    const ended = this.walk(id, { signal, priority })
       .then(() => void this.failures.delete(id))
       .catch((error: unknown) => {
         if (signal.aborted) return;
@@ -307,7 +317,7 @@ export class Families {
         // It may have been cancelled, and started again since.
         if (this.walks.get(id)?.cancel === cancel) this.walks.delete(id);
       });
-    this.walks.set(id, { ended, cancel, low, isWanted: false });
+    this.walks.set(id, { ended, cancel, priority, isWanted: false });
   }
 
   private isPostponed(id: number): boolean {
@@ -317,7 +327,7 @@ export class Families {
   /** Ask about the family, then about what that relates to it, until there is nothing new. */
   private async walk(
     id: number,
-    options: { signal: AbortSignal; lowUntil: AbortSignal }
+    options: { signal: AbortSignal; priority: Priority }
   ): Promise<void> {
     const shows = this.seen.get(id) ?? new Map<number, FamilyShow>();
     this.seen.set(id, shows);
@@ -349,11 +359,11 @@ export class Families {
     // Without the show that it starts from, nothing can be said about the rest.
     const isGone = absent.has(id) && before !== undefined;
     const found = isGone
-      ? { ...before, near: before.near ?? [] }
+      ? { ...before, neighbours: before.neighbours ?? [] }
       : {
           members,
           words: family.words,
-          near: family.near,
+          neighbours: family.near,
           title: shows.get(id)?.title,
         };
     this.remember(id, { ...found, checkedAt: Date.now() });
