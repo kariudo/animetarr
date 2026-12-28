@@ -937,6 +937,34 @@ describe("removing a series", () => {
     expect(deleted()).toHaveLength(1);
   });
 
+  it("doesn't claim that files were kept if an earlier attempt may have deleted them", async () => {
+    let isDown = false;
+    const { remove, deleted, library } = await start({
+      library: [customised()],
+      override: ({ method }) => {
+        if (isDown) return { status: 503, text: "" };
+        if (method !== "DELETE") return undefined;
+        library.length = 0;
+        isDown = true;
+        return lose;
+      },
+    });
+    expect(await remove("/5?deleteFiles=true")).toMatchObject({ status: 504, body: { code: "outcome-unknown" } });
+    isDown = false;
+    expect(await remove("/5?deleteFiles=true")).toEqual({
+      status: 200,
+      body: {
+        outcome: "already-gone",
+        tvdbId: 5,
+        title: null,
+        files: "unknown",
+        message:
+          "The series is not in Sonarr any more. An earlier attempt may have removed it, and its files if they were to be deleted.",
+      },
+    });
+    expect(deleted()).toHaveLength(1);
+  });
+
   it.each<[string, StubReply, number, string | undefined]>([
     ["the answer is lost", lose, 504, "outcome-unknown"],
     ["a proxy fails", { status: 502, text: "" }, 502, "outcome-unknown"],

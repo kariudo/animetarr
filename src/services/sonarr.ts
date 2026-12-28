@@ -857,8 +857,9 @@ function alreadyGone(tvdbId: number): SeriesRemoved {
     outcome: "already-gone",
     tvdbId,
     title: null,
-    files: "kept",
-    message: "The series was not in Sonarr any more, so nothing was removed and no files were deleted.",
+    files: "unknown",
+    message:
+      "The series is not in Sonarr any more. An earlier attempt may have removed it, and its files if they were to be deleted.",
   };
 }
 

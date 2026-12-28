@@ -1,3 +1,5 @@
+import { TestBed } from "@angular/core/testing";
+import { MatDialog } from "@angular/material/dialog";
 import type { SeriesInSonarr, SeriesRemoved, ShowResult, Status } from "@api";
 import { describe, expect, it } from "vitest";
 
@@ -93,13 +95,39 @@ describe("removing a series from Sonarr", () => {
     expect(app.text()).toContain("Sonarr has no files of it.");
   });
 
-  it("stays open and claims nothing if the answer is lost", async () => {
+  it("claims nothing if the answer is lost, and asks Sonarr again first", async () => {
     const app = await openSeason(both());
     await ask(app);
-    await app.click("Remove");
+    box()?.click();
+    await settle();
+    await app.click("Remove and delete files");
     (await removal(app)).error(new ProgressEvent("error"));
-    await app.shows("It is not known whether the series was removed.");
+    await app.shows("It is not known whether the series of “Frieren” was removed.");
+    expect(app.find("Remove")?.getAttribute("aria-disabled")).toBe("true");
+    (await app.requestOf({ method: "GET", url: "/series/9" })).flush(series);
+    await settle();
+    expect(box()?.checked).toBe(false);
+    expect(app.find("Remove")?.getAttribute("aria-disabled")).not.toBe("true");
     expect(app.query("article")?.textContent).toContain("In Sonarr");
+  });
+
+  it("tells the result also if the browser has closed the dialog meanwhile", async () => {
+    const app = await openSeason(both());
+    const removeAndLeave = async () => {
+      await ask(app);
+      await app.click("Remove");
+      const request = await removal(app);
+      // As the Back button does.
+      TestBed.inject(MatDialog).closeAll();
+      await settle();
+      expect(app.query("app-remove-dialog")).toBeNull();
+      return request;
+    };
+    (await removeAndLeave()).flush({ message: "Sonarr refused." }, { status: 422, statusText: "" });
+    await app.shows("The series of “Frieren” was not removed. Sonarr refused.");
+    (await removeAndLeave()).flush(removed);
+    await app.shows("Its files were kept.");
+    expect(document.querySelectorAll("article button.add")).toHaveLength(2);
   });
 
   it("closes if the series is gone already", async () => {

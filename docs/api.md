@@ -143,8 +143,8 @@ Animetarr waits for Sonarr to finish what it is doing with the series, and often
 `DELETE /series/<tvdb id>` removes the whole series, with all its seasons and its settings in Sonarr. It is not put on Sonarr's list of exclusions, so it can be added again.
 
 - **The files are kept**, unless you send `?deleteFiles=true`. Sonarr then deletes the folder of the series with everything in it, or moves it to its recycle bin if one is set up. Anything but `true` or `false`, and any other parameter, is answered with 400, and nothing is removed.
-- The answer has a `message` and an `outcome`: `removed`, or `already-gone` if the series was not in Sonarr any more, so that nothing was changed.
-- `files` is `kept`, or `deleting` if Sonarr was told to delete them. Sonarr does that by itself and doesn't tell whether it worked. It is `unknown` if they were to be deleted, but Sonarr's answer was lost.
+- The answer has a `message` and an `outcome`: `removed`, or `already-gone` if the series was not in Sonarr any more. An earlier attempt, whose answer was lost, may have removed it.
+- `files` is `kept`, or `deleting` if Sonarr was told to delete them. Sonarr does that by itself and doesn't tell whether it worked. It is `unknown` if they were to be deleted, but Sonarr's answer was lost, and always for `already-gone`.
 
 Animetarr looks the series up right before it removes it, and looks again afterwards. It never sends the request to Sonarr twice. If Sonarr's answer is lost and the series is still there, or that can't be checked, the error has the code `outcome-unknown`: look in Sonarr before you try again. Any other error means that the series was not removed.
 

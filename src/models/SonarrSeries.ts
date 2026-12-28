@@ -117,7 +117,7 @@ export interface SeriesInSonarr {
 
 /** DELETE /series/:tvdbId */
 export interface SeriesRemoved {
-  /** `already-gone`: it was not in Sonarr any more, so nothing was changed. */
+  /** `already-gone`: it was not in Sonarr any more. An earlier attempt may have removed it. */
   outcome: "removed" | "already-gone";
   tvdbId: number;
   /** Null if it was gone before. */
@@ -126,7 +126,8 @@ export interface SeriesRemoved {
    * - `kept`: Animetarr has not had them deleted.
    * - `deleting`: Sonarr was told to delete them, which it does by itself. It
    *   does not say whether that worked.
-   * - `unknown`: they were to be deleted, but Sonarr's answer was lost.
+   * - `unknown`: they were to be deleted, but Sonarr's answer was lost, or the
+   *   series was gone already, perhaps with its files.
    */
   files: "kept" | "deleting" | "unknown";
   /** What happened, for the user. */
