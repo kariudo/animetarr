@@ -1,6 +1,6 @@
 import { inject, Injectable, signal } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
-import type { BlockedBy, BlockEntry, ShowResult } from "@api";
+import type { BlockedBy, BlockEntry, ShowResult, WiderFranchise } from "@api";
 import { firstValueFrom, Subject } from "rxjs";
 
 import { Api } from "../core/api";
@@ -14,6 +14,15 @@ const UNDO_MS = 10_000;
 /** How often to ask whether a franchise is known completely, and for how long. */
 const POLL_MS = 3_000;
 const POLL_LIMIT_MS = 10 * 60_000;
+
+/** The larger franchise that an entry is only a part of. */
+export type LargerFranchise = NonNullable<Extract<WiderFranchise, { status: "complete" }>["franchise"]>;
+
+export const largerOf = ({ wider }: Pick<BlockEntry, "wider">): LargerFranchise | null =>
+  wider.status === "complete" ? wider.franchise : null;
+
+export const moreText = ({ name, moreCount }: LargerFranchise): string =>
+  `${name} has ${moreCount === 1 ? "1 more show" : `${moreCount} more shows`}.`;
 
 /** What blocks a show now, by what blocked it before. */
 export type BlockChange = (show: Pick<ShowResult, "media">, before: BlockedBy | null) => BlockedBy | null;
@@ -33,6 +42,8 @@ export interface ChosenBlock {
   isNew: boolean;
   /** Why each show belongs to it, as far as it is known. */
   reasons: ReadonlyMap<number, string>;
+  /** Whether a larger franchise was offered. */
+  hasSeenWider: boolean;
 }
 
 /**
@@ -71,18 +82,60 @@ export class Blocking {
     if (chosen) await this.apply(chosen, data.name);
   }
 
-  private async apply({ entry, isNew, reasons }: ChosenBlock, show: string): Promise<void> {
+  private async apply({ entry, isNew, reasons, hasSeenWider }: ChosenBlock, show: string): Promise<void> {
     const { id, name } = entry;
     this.changes.next(({ media }, before) => {
       const reason = reasons.get(media.id);
       return before ?? (reason === undefined ? null : { id, name, reason });
     });
-    if (entry.lookup.status === "looking-up") void this.reloadOnceComplete(id);
+    let isUndoOpen = isNew;
+    void this.follow(entry, () => isUndoOpen && !hasSeenWider, (latest, franchise) => {
+      // Takes the place of the notice below.
+      void this.offerLarger(latest, franchise);
+    });
     if (!isNew) {
       this.notices.info(`“${show}” is blocked with “${name}”, which was on the list already.`);
       return;
     }
-    if (await this.notices.offerBriefly(`“${name}” is blocked.`, "Undo", UNDO_MS)) await this.remove(entry, false);
+    const isUndone = await this.notices.offerBriefly(`“${name}” is blocked.`, "Undo", UNDO_MS);
+    isUndoOpen = false;
+    if (isUndone) await this.remove(entry, false);
+  }
+
+  private async offerLarger(entry: BlockEntry, franchise: LargerFranchise): Promise<void> {
+    const message = `“${entry.name}” is blocked. ${moreText(franchise)}`;
+    if (await this.notices.offerBriefly(message, "Block all", UNDO_MS)) await this.widen(entry, franchise);
+  }
+
+  /** Block the larger franchise instead of the part of it that is blocked now. */
+  async widen(part: BlockEntry, franchise: LargerFranchise): Promise<void> {
+    const done = await this.save(part, `“${franchise.name}” is not blocked.`, () =>
+      firstValueFrom(this.api.addBlock({ anilistId: franchise.anilistId, replaces: part.id }))
+    );
+    if (!done) return;
+    const { id, name } = done.entry;
+    this.changes.next((_, before) => (before?.id === part.id ? { ...before, id, name } : before));
+    void this.follow(done.entry);
+    if (!done.isNew) {
+      this.notices.info(`“${part.name}” is blocked with “${name}”, which was on the list already.`);
+      return;
+    }
+    if (!(await this.notices.offerBriefly(`“${name}” is blocked.`, "Undo", UNDO_MS))) return;
+    const isBack = await this.save(done.entry, `“${name}” is still blocked.`, () =>
+      firstValueFrom(
+        this.api.addBlock({ anilistId: part.id, replaces: id, ...(part.hasOwnName ? { name: part.name } : {}) })
+      )
+    );
+    if (!isBack) return;
+    // Which shows are listed again is for the server to say.
+    this.reload();
+    this.notices.info(`Only “${part.name}” is blocked again.`);
+  }
+
+  /** Don't offer the larger franchise any more. */
+  async declineLarger(entry: BlockEntry): Promise<void> {
+    const failure = "Your answer was not saved.";
+    if (await this.save(entry, failure, () => firstValueFrom(this.api.declineWiderBlock(entry.id)))) this.reload();
   }
 
   /** @param canUndo Offer to block it again. */
@@ -93,25 +146,28 @@ export class Blocking {
       const { entries } = await firstValueFrom(this.api.blocks());
       const entry = entries.find((one) => one.id === id);
       if (entry) await firstValueFrom(this.api.removeBlock(id));
-      return { exceptions: entry?.exceptions ?? [] };
+      return { exceptions: entry?.exceptions ?? [], ownName: entry?.hasOwnName ? entry.name : undefined };
     });
     if (!removed) return;
     this.changes.next((_, before) => (before?.id === id ? null : before));
     const message = `“${name}” is no longer blocked.`;
     if (!canUndo) this.notices.info(message);
-    else if (await this.notices.offerBriefly(message, "Undo", UNDO_MS)) await this.restore(id, name, removed.exceptions);
+    else if (await this.notices.offerBriefly(message, "Undo", UNDO_MS)) await this.restore({ id, name }, removed);
   }
 
-  private async restore(id: number, name: string, exceptions: BlockEntry["exceptions"]): Promise<void> {
+  private async restore(
+    { id, name }: Pick<BlockEntry, "id" | "name">,
+    { exceptions, ownName }: { exceptions: BlockEntry["exceptions"]; ownName: string | undefined }
+  ): Promise<void> {
     const restored = await this.save({ id, name }, `“${name}” is not blocked again.`, async () => {
-      const { entry } = await firstValueFrom(this.api.addBlock({ anilistId: id, name }));
+      const { entry } = await firstValueFrom(this.api.addBlock({ anilistId: id, ...(ownName === undefined ? {} : { name: ownName }) }));
       for (const { anilistId } of exceptions) await firstValueFrom(this.api.addBlockException(entry.id, anilistId));
       return entry;
     }, false);
     // Which shows it covers is for the server to say.
     this.reload();
     if (!restored) return;
-    if (restored.lookup.status === "looking-up") void this.reloadOnceComplete(restored.id);
+    void this.follow(restored);
     this.notices.info(`“${name}” is blocked again.`);
   }
 
@@ -142,21 +198,36 @@ export class Blocking {
     this.changes.next((_, before) => before);
   }
 
-  private async reloadOnceComplete(id: number): Promise<void> {
+  /**
+   * Load the shows again once the franchise is known completely.
+   *
+   * @param isAsking Whether it is still of use to know the larger franchise.
+   */
+  private async follow(
+    { id, lookup }: Pick<BlockEntry, "id" | "lookup">,
+    isAsking = () => false,
+    onLarger: (entry: BlockEntry, franchise: LargerFranchise) => void = () => undefined
+  ): Promise<void> {
+    let isIncomplete = lookup.status === "looking-up";
     const end = performance.now() + POLL_LIMIT_MS;
-    while (performance.now() < end) {
+    while ((isIncomplete || isAsking()) && performance.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       try {
         const { entries } = await firstValueFrom(this.api.blocks());
         const entry = entries.find((one) => one.id === id);
         if (!entry) return;
-        if (entry.lookup.status === "looking-up") continue;
+        if (isIncomplete && entry.lookup.status !== "looking-up") {
+          isIncomplete = false;
+          this.reload();
+        }
+        if (!isAsking() || entry.wider.status === "looking-up") continue;
+        const larger = largerOf(entry);
+        if (larger) onLarger(entry, larger);
+        isAsking = () => false;
       } catch {
         // The season is up to date again when it is loaded the next time.
         return;
       }
-      this.reload();
-      return;
     }
   }
 

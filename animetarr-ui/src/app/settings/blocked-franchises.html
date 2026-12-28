@@ -35,6 +35,27 @@
                   </p>
                 }
               }
+              @if (largerOf(entry); as larger) {
+                <p class="larger">
+                  {{ moreText(larger) }}
+                  <button
+                    type="button"
+                    [attr.aria-label]="'Block all of them: ' + larger.name"
+                    [disabled]="blocking.isSaving(entry.id)"
+                    (click)="widen(entry, larger)"
+                  >
+                    Block all of them
+                  </button>
+                  <button
+                    type="button"
+                    [attr.aria-label]="'No, thanks: ' + larger.name"
+                    [disabled]="blocking.isSaving(entry.id)"
+                    (click)="declineLarger(entry)"
+                  >
+                    No, thanks
+                  </button>
+                </p>
+              }
               @if (entry.exceptions.length > 0) {
                 <h4>Listed all the same</h4>
                 <ul class="exceptions">

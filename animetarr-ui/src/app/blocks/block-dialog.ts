@@ -53,6 +53,7 @@ export class BlockDialog {
     const own = this.own();
     return own?.lookup.status === "complete" && own.wider.status === "looking-up";
   });
+  protected readonly hasWiderFailed = computed(() => this.own()?.wider.status === "error");
   protected readonly isWide = signal(false);
   private readonly subject = computed(() => (this.isWide() && this.wider()?.anilistId) || this.data.anilistId);
   protected readonly preview = computed(() => this.previews().get(this.subject()));
@@ -85,7 +86,9 @@ export class BlockDialog {
     const preview = this.preview();
     if (!preview || this.isIncomplete()) return "";
     const wider = this.wider();
-    const more = wider && !this.isWide() ? ` It is part of ${wider.name}, with ${showsOf(wider.showCount)}.` : "";
+    let more = "";
+    if (this.isWiderPending()) more = " It may be only a part of its franchise.";
+    else if (wider && !this.isWide()) more = ` It is part of ${wider.name}, with ${showsOf(wider.showCount)}.`;
     return `${this.name()} has ${showsOf(preview.shows.length)}, ${this.inSeason().length} of them in ${this.season}.${more}`;
   });
 
@@ -141,9 +144,7 @@ export class BlockDialog {
     const preview = this.preview();
     if (!preview || this.isSaving()) return;
     const wider = this.isWide() ? this.wider() : null;
-    const request: AddBlockRequest = wider
-      ? { anilistId: wider.anilistId, name: wider.name }
-      : { anilistId: this.data.anilistId };
+    const request: AddBlockRequest = { anilistId: wider?.anilistId ?? this.data.anilistId };
     this.isSaving.set(true);
     this.saveError.set("");
     this.dialog.disableClose = true;
@@ -155,7 +156,7 @@ export class BlockDialog {
           entry.exceptions.some((one) => one.anilistId === anilistId) ? [] : [[anilistId, reason] as const]
         )
       );
-      this.dialog.close({ entry, isNew, reasons });
+      this.dialog.close({ entry, isNew, reasons, hasSeenWider: this.wider() !== null });
     } catch (error) {
       this.saveError.set(describeError(error).message);
     } finally {

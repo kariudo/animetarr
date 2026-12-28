@@ -72,7 +72,14 @@
       <p>Asking AniList what belongs to it. For a large franchise, that can take a minute.</p>
     </div>
   } @else if (isWiderPending() && !isWide()) {
-    <p class="quiet">Still looking whether it is part of a larger franchise. You don't have to wait for that.</p>
+    <p class="quiet">
+      This may be only a part of its franchise. Animetarr is still looking for the rest, which can take a minute. If you
+      don't wait, the settings offer it later.
+    </p>
+  } @else if (hasWiderFailed() && !isWide()) {
+    <p class="quiet">
+      This may be only a part of its franchise, which could not be looked up. If there is more, the settings offer it later.
+    </p>
   }
 
   <p class="library">

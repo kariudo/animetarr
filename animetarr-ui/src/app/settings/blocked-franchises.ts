@@ -7,11 +7,14 @@ import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import type { BlockEntry, BlockList } from "@api";
 
-import { Blocking } from "../blocks/blocking";
+import { Blocking, largerOf, type LargerFranchise, moreText } from "../blocks/blocking";
 import { describeError } from "../core/api-error";
 
 /** How often to ask again while a franchise is being looked up. */
-const POLL_MS = 4_000;
+const POLL_MS = 5_000;
+
+const isLookingUp = ({ lookup, wider }: BlockEntry) =>
+  lookup.status === "looking-up" || wider.status === "looking-up";
 
 /** The franchises that are never listed, and what is listed of them all the same. */
 @Component({
@@ -23,6 +26,8 @@ const POLL_MS = 4_000;
 })
 export class BlockedFranchises {
   protected readonly blocking = inject(Blocking);
+  protected readonly largerOf = largerOf;
+  protected readonly moreText = moreText;
   private readonly resource = httpResource<BlockList>(() => "/blocks");
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
@@ -37,7 +42,7 @@ export class BlockedFranchises {
   constructor() {
     this.blocking.changed.pipe(takeUntilDestroyed()).subscribe(() => this.reload());
     effect((onCleanup) => {
-      if (this.resource.isLoading() || !this.entries()?.some(({ lookup }) => lookup.status === "looking-up")) return;
+      if (this.resource.isLoading() || !this.entries()?.some(isLookingUp)) return;
       const timer = setTimeout(() => this.refresh(), POLL_MS);
       onCleanup(() => clearTimeout(timer));
     });
@@ -62,6 +67,18 @@ export class BlockedFranchises {
   protected async unexcept(entry: BlockEntry, { anilistId, title }: BlockEntry["exceptions"][number]): Promise<void> {
     await this.blocking.unexcept(anilistId, title, entry);
     this.heading().nativeElement.focus();
+  }
+
+  protected async widen(entry: BlockEntry, franchise: LargerFranchise): Promise<void> {
+    const widening = this.blocking.widen(entry, franchise);
+    this.heading().nativeElement.focus();
+    await widening;
+  }
+
+  protected async declineLarger(entry: BlockEntry): Promise<void> {
+    const declining = this.blocking.declineLarger(entry);
+    this.heading().nativeElement.focus();
+    await declining;
   }
 
   protected countOf({ showCount }: BlockEntry): string {

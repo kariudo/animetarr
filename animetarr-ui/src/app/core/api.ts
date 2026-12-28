@@ -159,6 +159,11 @@ export class Api {
     return this.http.delete(`/blocks/${id}`, { timeout: TIMEOUT_MS });
   }
 
+  /** Don't offer the larger franchise that an entry is a part of any more. */
+  declineWiderBlock(id: number): Observable<BlockEntry> {
+    return this.http.delete<BlockEntry>(`/blocks/${id}/wider`, { timeout: TIMEOUT_MS });
+  }
+
   /** List one show of a blocked franchise all the same. */
   addBlockException(id: number, anilistId: number): Observable<BlockEntry> {
     return this.http.put<BlockEntry>(`/blocks/${id}/exceptions/${anilistId}`, {}, { timeout: TIMEOUT_MS });

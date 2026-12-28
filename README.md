@@ -378,7 +378,7 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 
 To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, recaps, spin-offs and remakes. Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
 
-Press the button with three dots on the card of one of its shows, and choose "Never show this franchise". A dialog tells how many shows that covers and which of them are in the season. If the show is only a part of something larger, you can choose to block all of that. AniList can take a minute to say what belongs to a franchise, and you can block it before that is complete.
+Press the button with three dots on the card of one of its shows, and choose "Never show this franchise". A dialog tells how many shows that covers and which of them are in the season. If the show is only a part of something larger, you can choose to block all of that. AniList can take a minute to say what belongs to a franchise. You need not wait: if there turns out to be more, the settings offer to block that as well.
 
 The shows then leave every tab at once. "2 blocked" above the others lists those of the current tab, each with the reason. There you can show a single one all the same, or unblock the franchise. The settings have the whole list, how far each franchise is known, and the shows that you still want to see.
 
