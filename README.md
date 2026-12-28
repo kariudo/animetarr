@@ -284,7 +284,7 @@ A card also shows the score on AniList and how many of its users have the show o
 
 Trailers come from YouTube, which is contacted when you play one, and not before. It then learns your IP address and the address of your Animetarr, such as `https://animetarr.home.example.com`, without which it refuses to play. The player is the one at `youtube-nocookie.com`. In a frame of Home Assistant, press play in the player itself. "Open on YouTube" may not work from there, because of how it restricts its frames; use "Copy link" then.
 
-The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review is counted above them.
+The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review, and how many could not be looked up, is counted above them.
 
 The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr can't be used, nothing can be added, and the page says why.
 

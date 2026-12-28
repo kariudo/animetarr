@@ -86,6 +86,11 @@
       {{ list.views.review }} to review
     </button>
   }
+  @if (list.views.failed && options.view !== "failed") {
+    <button type="button" class="link" (click)="browse.filter({ view: 'failed' }); focusFilters()">
+      {{ list.views.failed }} not looked up
+    </button>
+  }
   @for (filter of browse.active(); track filter.name) {
     <button
       type="button"

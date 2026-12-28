@@ -5,7 +5,7 @@ import type { ShowResult } from "@api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openApp, PREFERENCES, settle } from "../../testing/app";
-import { matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
+import { doubtful, matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
 import { Preferences } from "../core/preferences";
 
 const FALL = "/seasons/2026/fall";
@@ -274,6 +274,16 @@ describe("the filters", () => {
     (await app.requestOf("/series")).flush({ tvdbId: 1 });
     await settle();
     expect(titles()).toEqual(["Frieren"]);
+  });
+
+  it("are offered for the shows that need something done", async () => {
+    const failed = { status: "error", target: null, message: "TheTVDB did not answer." } as const;
+    const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", failed), show(3, "Doubt", doubtful(3))] });
+    expect(app.find("1 to review")).toBeDefined();
+    await app.click("1 not looked up");
+    expect(titles()).toEqual(["Akira"]);
+    expect(app.find("1 not looked up")).toBeUndefined();
+    expect(address().get("view")).toBe("failed");
   });
 
   it("close with Escape, and give the focus back", async () => {
