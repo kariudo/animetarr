@@ -39,7 +39,7 @@ export function matches(corrections: Corrections): Router {
       matchChangeSchema,
       req.body,
       'The body must be {"state":"matched","kind":"series","tvdbId":…,"season":… or null}, ' +
-        '{"state":"matched","kind":"movie","tmdbId":…}, {"state":"not-listed"}, {"state":"hidden"} or {"state":"unhide"}.'
+        '{"state":"matched","kind":"movie","tmdbId":…}, {"state":"not-listed"}, {"state":"hidden"} or {"state":"unhide"}. To take a match back, send it with the state "undo".'
     );
     const unlessDecided = parseInput(
       unlessDecidedSchema,

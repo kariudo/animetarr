@@ -273,6 +273,8 @@ export class Corrections {
         } else if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
         return { state: "matched", target };
       }
+      case "undo":
+        return !current || (current.state === "matched" && isMatchedTo(current.target, change)) ? "automatic" : current;
       case "not-listed":
         return { state: "not-listed", kind };
       case "hidden":
@@ -550,6 +552,12 @@ export class Corrections {
     this.known.set(tvdbId, details);
     return details;
   }
+}
+
+function isMatchedTo(target: MatchTarget, change: Extract<MatchChange, { state: "undo" }>): boolean {
+  return change.kind === "movie"
+    ? target.kind === "movie" && target.tmdbId === change.tmdbId
+    : target.kind === "series" && target.tvdbId === change.tvdbId && target.season === change.season;
 }
 
 function isSameTarget(a: MatchTarget, b: MatchTarget): boolean {

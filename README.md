@@ -360,6 +360,7 @@ The API does the same, for signed-in users and [scripts](#scripts):
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. If Radarr is set up, it is asked whether TMDB has the movie; if it can't say so, nothing is saved. Without Radarr, the id is stored as it is.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
   - `{"state": "unhide"}` shows a hidden show again.
+  - `{"state": "undo", "kind": "series", "tvdbId": 424536, "season": 2}` takes exactly that match back, and the show is matched automatically again. If something else was decided since, that stays. For a movie, send its `kind` and `tmdbId`.
 - `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
 
 Hiding a show keeps what you had decided for it (a match, or that it is not listed), as `restores` in the answer, and `unhide` brings it back. Choosing another match forgets it.

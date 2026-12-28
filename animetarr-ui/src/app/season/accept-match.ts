@@ -6,12 +6,15 @@ import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
 import { Notices } from "../core/notices";
 import { nameOf } from "./heading";
+import { isDecided } from "./mismatches";
 import { type ListedShow, matchLinkOf, noteOn } from "./show-view";
 
 /** Long enough to notice a mistake. Later, the match can be fixed on the card. */
 const UNDO_MS = 10_000;
 /** How long a second click or key press can still belong to the first one. */
 const DOUBLE_MS = 500;
+
+type MatchOf<S extends MatchChange["state"]> = Extract<MatchChange, { state: S }>;
 
 export interface ChangedMatch {
   show: CorrectedShow;
@@ -21,7 +24,7 @@ export interface ChangedMatch {
 }
 
 /** What accepting the guess on a card would save. Undefined if there is nothing to accept. */
-export function guessOf({ match, isReported }: ListedShow): MatchChange | undefined {
+export function guessOf({ match, isReported }: ListedShow): MatchOf<"matched"> | undefined {
   // The user has said of a reported one that it is wrong.
   if (match.status !== "needs-review" || isReported) return undefined;
   const { target } = match;
@@ -71,14 +74,12 @@ export class AcceptMatch {
     setTimeout(() => this.settling.update((settling) => (settling === id ? undefined : settling)), DOUBLE_MS);
     this.changes.next({ show: accepted, isUndone: false, isFromKeyboard });
     if (!isSame(accepted.match.target, show.match.target)) {
-      const { label, link } = noteOn({ ...accepted, isReported: false });
-      const now = `${label.toLowerCase()}${link ? ` “${link.title}”` : ""}`;
-      this.notices.info(`${title} was decided in another window meanwhile, which stays: ${now}.`);
+      this.sayDecided(accepted, title);
       return;
     }
     const link = matchLinkOf(accepted.match);
     const match = `“${link?.title ?? ""}”${link?.season ? `, ${link.season}` : ""}`;
-    if (await this.notices.offerBriefly(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, title);
+    if (await this.notices.offerBriefly(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, guess, title);
   }
 
   /** Leave a show out of the list. It keeps its match. */
@@ -94,12 +95,24 @@ export class AcceptMatch {
     if (shown) this.changes.next({ show: shown, isUndone: true, isFromKeyboard: false });
   }
 
-  /** There was no decision before, so this leaves none. */
-  private async undo(show: ListedShow, title: string): Promise<void> {
-    const undone = await this.save(show, this.api.resetMatch(show.media.id), `The match of ${title} was not undone.`);
+  /** There was no decision before, so this leaves none, except one that was made since. */
+  private async undo(show: ListedShow, guess: MatchOf<"matched">, title: string): Promise<void> {
+    const change = this.api.changeMatch(show.media.id, { ...guess, state: "undo" });
+    const undone = await this.save(show, change, `The match of ${title} was not undone.`);
     if (!undone) return;
-    this.changes.next({ show: undone, isUndone: true, isFromKeyboard: false });
+    const isUndone = !isDecided(undone.match);
+    this.changes.next({ show: undone, isUndone, isFromKeyboard: false });
+    if (!isUndone) {
+      this.sayDecided(undone, title);
+      return;
+    }
     this.notices.info(`${title} is back to its automatic match.`);
+  }
+
+  private sayDecided(show: CorrectedShow, title: string): void {
+    const { label, link } = noteOn({ ...show, isReported: false });
+    const now = `${label.toLowerCase()}${link ? ` “${link.title}”` : ""}`;
+    this.notices.info(`${title} was decided in another window meanwhile, which stays: ${now}.`);
   }
 
   private async save(

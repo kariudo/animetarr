@@ -634,6 +634,22 @@ describe("PUT /matches/:anilistId", () => {
     expect(await put(1, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
   });
 
+  it("takes back only the match that is meant", async () => {
+    const { put, request } = await start();
+    const undo = { ...series9(2), state: "undo" };
+    await put(1, series9(2));
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    await put(1, series9(1));
+    expect(await put(1, undo)).toMatchObject({ body: { match: { method: "override", target: { season: 1 } } } });
+    expect(await put(1, { state: "undo", kind: "movie", tmdbId: 9 })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    await put(1, { state: "hidden" });
+    expect(await put(1, { ...undo, season: 1 })).toMatchObject({ body: { match: { status: "hidden" } } });
+    // Which still knows what it was before.
+    expect(await put(1, { state: "unhide" })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    expect((await request("/matches/1", { method: "PUT", body: '{"state":"undo"}' })).status).toBe(400);
+  });
+
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
     expect(await put(1, series9(null))).toMatchObject({
