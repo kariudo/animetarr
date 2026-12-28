@@ -43,8 +43,8 @@ export function factsOf({ category, episodes, duration }: Media): string[] {
   ].filter((fact): fact is string => typeof fact === "string");
 }
 
-/** For a narrow card, such as "12 eps". */
-export const shortFact = (fact: string) => fact.replace(/ episode(s?)$/, " ep$1");
+/** For a narrow card, such as "12 eps" or "Web". */
+export const shortFact = (fact: string) => fact.replace(/ episode(s?)$/, " ep$1").replace(/^Web series$/, "Web");
 
 function durationOf(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;

@@ -79,9 +79,8 @@ export class ShowCard {
   protected readonly isCertain = computed(() => isCertain(this.show()));
   /** The rest of a double click must not hit what has moved to where "Accept" was. */
   protected readonly isSettling = computed(() => this.acceptMatch.isSettling(this.show()));
-  protected readonly category = computed(() => categoryLabel(this.media()));
   protected readonly shortFact = shortFact;
-  protected readonly facts = computed(() => factsOf(this.media()));
+  protected readonly facts = computed(() => [categoryLabel(this.media()), ...factsOf(this.media())]);
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => textOf(this.show()));
   /** On AniList. Nothing while there is none, or nobody has it on a list. */

@@ -54,9 +54,8 @@
         @if (heading().season && !heading().isSeasonUnknown) {
           <span class="season" aria-hidden="true">{{ heading().season }}</span>
         }
-        <span class="fact category">{{ category() }}</span>
         @for (fact of facts(); track fact) {
-          <span class="fact">
+          <span class="fact" [class.category]="$first">
             @if (shortFact(fact); as short) {
               @if (short === fact) {
                 {{ fact }}

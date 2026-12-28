@@ -395,6 +395,13 @@ footer {
   }
 }
 
+// A phone of 360px. The numbers next to the cover need the room.
+@container (max-width: 342px) {
+  article {
+    grid-template-columns: 35cqw minmax(0, 1fr);
+  }
+}
+
 @container (max-width: 339px) {
   // Leaves room for "Add season 2".
   .split mat-icon {
