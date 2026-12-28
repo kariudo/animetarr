@@ -158,7 +158,15 @@ If a show has no match, TheTVDB often lacks its English or romaji title. You can
 
 "1 hidden" and "2 blocked" above the shows list what is left out of the current tab. There you can show a single show all the same, or unblock the franchise. The settings have the whole list.
 
-This only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+Hiding and blocking only change what is listed. They never change or remove anything in Sonarr or Radarr.
+
+### Removing a series from Sonarr
+
+If Sonarr has the series of a card, the button with three dots also has "Remove from Sonarr…". **That removes the whole series with all its seasons**, not only the one on the card, and its settings in Sonarr. A dialog first tells which series that is, and how many files it has.
+
+The files stay on the disk, unless you tick "Delete the files too". Sonarr then deletes the folder of the series with everything in it. Whether that can be recovered depends on the recycle bin in Sonarr's settings.
+
+You can add the series again at once. Movies can only be removed in Radarr.
 
 ## Running Animetarr
 

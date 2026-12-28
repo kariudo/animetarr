@@ -82,6 +82,58 @@ export const librarySeriesSchema = z
 
 export type LibrarySeries = z.infer<typeof librarySeriesSchema>;
 
+const countSchema = z.int().min(0).nullish().catch(null);
+
+/** The reply to asking for one series before it is removed. None, or exactly one. */
+export const sonarrRemovableSeriesSchema = z
+  .array(
+    z.object({
+      id: z.int().positive(),
+      tvdbId: z.int().positive(),
+      title: z.string().min(1),
+      seasons: z.array(z.object({ seasonNumber: z.int().min(0) })).nullish().catch(null),
+      statistics: z
+        .object({ episodeFileCount: countSchema, sizeOnDisk: countSchema })
+        .nullish()
+        .catch(null),
+    })
+  )
+  .max(1);
+
+export type SonarrRemovableSeries = z.infer<typeof sonarrRemovableSeriesSchema>[number];
+
+/** GET /series/:tvdbId, which is what to know before a series is removed. */
+export interface SeriesInSonarr {
+  tvdbId: number;
+  /** As Sonarr calls it. */
+  title: string;
+  /** Without the specials. Null if it is unknown, like the next ones. */
+  seasonCount: number | null;
+  /** How many episode files it has. */
+  fileCount: number | null;
+  /** Their size in bytes. */
+  sizeOnDisk: number | null;
+}
+
+/** DELETE /series/:tvdbId */
+export interface SeriesRemoved {
+  /** `already-gone`: it was not in Sonarr any more. An earlier attempt may have removed it. */
+  outcome: "removed" | "already-gone";
+  tvdbId: number;
+  /** Null if it was gone before. */
+  title: string | null;
+  /**
+   * - `kept`: Animetarr has not had them deleted.
+   * - `deleting`: Sonarr was told to delete them, which it does by itself. It
+   *   does not say whether that worked.
+   * - `unknown`: they were to be deleted, but Sonarr's answer was lost, or the
+   *   series was gone already, perhaps with its files.
+   */
+  files: "kept" | "deleting" | "unknown";
+  /** What happened, for the user. */
+  message: string;
+}
+
 /** Which seasons to add. */
 export type SeasonChoice = {
   /**

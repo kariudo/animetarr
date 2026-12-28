@@ -24,7 +24,7 @@ export interface UpstreamOptions extends Partial<RateLimits> {
 }
 
 export interface UpstreamRequest {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   headers?: Record<string, string>;
   /** Sent as JSON. */
   body?: unknown;
@@ -115,7 +115,9 @@ export class UpstreamClient {
         const wait = reply.retryAfterMs ?? retryDelayMs * 2 ** (attempt - 1);
         // Hold back every request, not just this one.
         this.limiter.pause(Math.min(wait, maxRetryAfterMs));
-        if (attempt < MAX_ATTEMPTS && wait <= maxRetryAfterMs) {
+        // Nothing is deleted at a later time than the user expects.
+        const canWait = request.method !== "DELETE" && wait <= maxRetryAfterMs;
+        if (attempt < MAX_ATTEMPTS && canWait) {
           this.logWait(wait);
           continue;
         }

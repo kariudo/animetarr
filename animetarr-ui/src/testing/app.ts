@@ -14,6 +14,7 @@ import "../app/blocks/block-dialog";
 import "../app/login/login";
 import "../app/season/details-dialog";
 import "../app/season/match-dialog";
+import "../app/season/remove-dialog";
 import "../app/season/trailer-dialog";
 import "../app/season/season-page";
 import "../app/settings/settings-page";

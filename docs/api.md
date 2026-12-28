@@ -7,7 +7,7 @@ Everything that the UI does goes through this API, and scripts can use it too. I
 | `GET /version` | The version, without signing in |
 | `GET /seasons/<year>/<season>` | [The shows of a season](#seasons), with their matches |
 | `GET /matches/<anilist id>/candidates`, `PUT` and `DELETE /matches/<anilist id>` | [Correcting a match](#matches) |
-| `GET /series`, `/series/ids`, `/series/library`, `POST /series` | [Series in Sonarr](#series) |
+| `GET /series`, `/series/ids`, `/series/library`, `POST /series`, `GET` and `DELETE /series/<tvdb id>` | [Series in Sonarr](#series) |
 | `POST /movies` | [Movies in Radarr](#movies) |
 | `GET /blocks`, `/blocks/preview`, `POST /blocks`, … | [The block list](#block-list) |
 | `GET` and `PATCH /preferences` | [What the UI remembers](#preferences) |
@@ -135,6 +135,23 @@ Some cases need more:
 Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.
 
 `GET /series/library` lists the seasons of every series in Sonarr, which of them are monitored, and whether new ones will be (`monitorNewItems`).
+
+### Removing a series
+
+`GET /series/<tvdb id>` tells what one series in Sonarr has: `title`, `seasonCount` (without the specials), `fileCount` and `sizeOnDisk` in bytes. The numbers are null if Sonarr doesn't say. If the series is not in Sonarr, the answer is 404 with the code `series-not-in-library`.
+
+`DELETE /series/<tvdb id>` removes the whole series, with all its seasons and its settings in Sonarr. It is not put on Sonarr's list of exclusions, so it can be added again.
+
+- **The files are kept**, unless you send `?deleteFiles=true`. Sonarr then deletes the folder of the series with everything in it, or moves it to its recycle bin if one is set up. Anything but `true` or `false`, and any other parameter, is answered with 400, and nothing is removed.
+- The answer has a `message` and an `outcome`: `removed`, or `already-gone` if the series was not in Sonarr any more. An earlier attempt, whose answer was lost, may have removed it.
+- `files` is `kept`, or `deleting` if Sonarr was told to delete them. Sonarr does that by itself and doesn't tell whether it worked. It is `unknown` if they were to be deleted, but Sonarr's answer was lost, and always for `already-gone`.
+
+Animetarr looks the series up right before it removes it, and looks again afterwards. It never sends the request to Sonarr twice. If Sonarr's answer is lost and the series is still there, or that can't be checked, the error has the code `outcome-unknown`: look in Sonarr before you try again. Any other error means that the series was not removed.
+
+```shell
+curl -H "$AUTH" http://localhost:3000/series/424536
+curl -H "$AUTH" -X DELETE 'http://localhost:3000/series/424536?deleteFiles=false'
+```
 
 ## Movies
 

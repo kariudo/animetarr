@@ -36,6 +36,9 @@
             (fix)="fix()"
             (hide)="acceptMatch.hide(show())"
             (block)="block.emit()"
+            [isInSonarr]="isInSonarr()"
+            [removalProblem]="addShow.removalProblem(show())"
+            (remove)="removeSeries.open(show())"
             (about)="dialogs.openDetails(show(), true)"
           />
         }

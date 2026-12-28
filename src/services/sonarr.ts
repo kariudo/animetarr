@@ -12,6 +12,8 @@ import {
   readMonitorNewItems,
   type SeasonChoice,
   type SeasonsAdded,
+  type SeriesInSonarr,
+  type SeriesRemoved,
   type ServiceStatus,
   type SettingCheck,
   type SonarrCommand,
@@ -25,6 +27,8 @@ import {
   type SonarrLookup,
   sonarrLookupSchema,
   sonarrProfilesSchema,
+  type SonarrRemovableSeries,
+  sonarrRemovableSeriesSchema,
   sonarrRootFoldersSchema,
   type SonarrSeason,
   sonarrSeasonSchema,
@@ -132,16 +136,21 @@ export class Sonarr {
    * is changed, and nothing is ever unmonitored.
    */
   addSeasons(tvdbId: number, choice: SeasonChoice): Promise<SeasonsAdded> {
-    // One at a time: a series is read, changed and written as a whole, so two
-    // changes at once would undo each other.
-    const change = async () => {
+    return this.inTurn(tvdbId, async () => {
       const existing = await this.findSeries(tvdbId);
       if (existing) return this.addToSeries(existing, choice);
       if (choice.onlyExisting) {
         throw notInLibrary("The series");
       }
       return this.addSeriesWithSeasons(tvdbId, choice);
-    };
+    });
+  }
+
+  /**
+   * Make one change to a series at a time: it is read, changed and written as a
+   * whole, so two changes at once would undo each other.
+   */
+  private inTurn<T>(tvdbId: number, change: () => Promise<T>): Promise<T> {
     const turn = (this.changes.get(tvdbId) ?? Promise.resolve()).then(change, change);
     this.changes.set(tvdbId, turn);
     return turn.finally(() => {
@@ -156,6 +165,77 @@ export class Sonarr {
       (item) => sonarrSeriesSchema.safeParse(item).data?.tvdbId === tvdbId
     );
     return found === undefined ? undefined : this.client.parse(sonarrEditableSeriesSchema, found);
+  }
+
+  /** Get what the user should know before a series is removed. */
+  async getSeries(tvdbId: number): Promise<SeriesInSonarr> {
+    const series = await this.findRemovable(tvdbId);
+    if (!series) {
+      throw new HttpError(404, "The series is not in Sonarr.", { code: "series-not-in-library" });
+    }
+    const { title, seasons, statistics } = series;
+    return {
+      tvdbId,
+      title,
+      seasonCount: seasons?.filter(({ seasonNumber }) => seasonNumber > 0).length ?? null,
+      fileCount: statistics?.episodeFileCount ?? null,
+      sizeOnDisk: statistics?.sizeOnDisk ?? null,
+    };
+  }
+
+  /** Remove a whole series from Sonarr, so that it can be added again. */
+  removeSeries(tvdbId: number, deleteFiles: boolean): Promise<SeriesRemoved> {
+    return this.inTurn(tvdbId, async () => {
+      const series = await this.findRemovable(tvdbId);
+      if (!series) return alreadyGone(tvdbId);
+      const { id, title } = series;
+      let failure: UpstreamError | undefined;
+      try {
+        await this.client.request(
+          `/series/${id}?deleteFiles=${deleteFiles}&addImportListExclusion=false`,
+          { method: "DELETE", repeatable: false }
+        );
+      } catch (error) {
+        if (!(error instanceof UpstreamError)) throw error;
+        if (error.upstreamStatus === 400) throw this.refused("to remove the series", failuresIn(error.body));
+        if (isRefusal(error)) explain(error);
+        failure = error;
+      }
+
+      // The library tells more than the answer, which can be lost or empty.
+      if (await this.isStillThere(tvdbId, title, failure)) throw notRemoved(title, deleteFiles, failure);
+      if (failure?.upstreamStatus === 404) return alreadyGone(tvdbId);
+      const isLost = failure !== undefined && failure.kind !== "invalid-response";
+      const files = !deleteFiles ? "kept" : isLost ? "unknown" : "deleting";
+      return { outcome: "removed", tvdbId, title, files, message: describeRemoval(title, files) };
+    });
+  }
+
+  private async isStillThere(tvdbId: number, title: string, failure?: UpstreamError): Promise<boolean> {
+    try {
+      return (await this.findRemovable(tvdbId)) !== undefined;
+    } catch (error) {
+      if (!(error instanceof UpstreamError)) throw error;
+      const { kind, message } = failure ?? error;
+      throw new UpstreamError(
+        "Sonarr",
+        kind,
+        `${message} It could not be checked whether ${title} was removed, so check Sonarr before trying again.`,
+        OUTCOME_UNKNOWN
+      );
+    }
+  }
+
+  /**
+   * Find the one series that would be removed. Unlike `findSeries`, this never
+   * picks one from a longer reply: anything unexpected is an error.
+   */
+  private async findRemovable(tvdbId: number): Promise<SonarrRemovableSeries | undefined> {
+    const reply = await this.client.request(`/series?tvdbId=${tvdbId}`).catch(explain);
+    const { data } = sonarrRemovableSeriesSchema.safeParse(reply);
+    const series = data?.at(0);
+    if (!data || (series && series.tvdbId !== tvdbId)) throw unexpectedReply();
+    return series;
   }
 
   private async addSeriesWithSeasons(
@@ -764,6 +844,51 @@ export class Sonarr {
 /** Unless Sonarr itself refused it. A proxy in front of it sends 502 and 504. */
 function mayHaveArrived({ kind, upstreamStatus }: UpstreamError): boolean {
   return kind !== "status" || upstreamStatus === 502 || upstreamStatus === 504;
+}
+
+/** Whether Sonarr, or something in front of it, has certainly not done what it was asked. */
+function isRefusal({ kind, upstreamStatus = 0 }: UpstreamError): boolean {
+  const isRedirect = upstreamStatus >= 300 && upstreamStatus < 400;
+  return kind === "rate-limited" || upstreamStatus === 401 || upstreamStatus === 403 || isRedirect;
+}
+
+function alreadyGone(tvdbId: number): SeriesRemoved {
+  return {
+    outcome: "already-gone",
+    tvdbId,
+    title: null,
+    files: "unknown",
+    message:
+      "The series is not in Sonarr any more. An earlier attempt may have removed it, and its files if they were to be deleted.",
+  };
+}
+
+function describeRemoval(title: string, files: SeriesRemoved["files"]): string {
+  switch (files) {
+    case "kept":
+      return `Removed ${title} from Sonarr. Its files were kept.`;
+    case "deleting":
+      return `Removed ${title} from Sonarr, which was told to delete its files too.`;
+    case "unknown":
+      return `${title} is gone from Sonarr, but Sonarr's answer was lost. So it is not known whether its files were deleted.`;
+  }
+}
+
+/** The series is still in Sonarr after it was to be removed. */
+function notRemoved(title: string, deleteFiles: boolean, failure?: UpstreamError): UpstreamError {
+  // Sonarr may only have been too slow, and still do it.
+  const isPending = failure !== undefined && failure.kind !== "invalid-response" && mayHaveArrived(failure);
+  return new UpstreamError(
+    "Sonarr",
+    failure?.kind ?? "invalid-response",
+    sentences(
+      failure?.message,
+      isPending
+        ? `${title} is still in Sonarr, but may yet be removed${deleteFiles ? " and its files deleted" : ""}. Check Sonarr before trying again.`
+        : `${title} is still in Sonarr.`
+    ),
+    isPending ? OUTCOME_UNKNOWN : {}
+  );
 }
 
 function isChosen({ seasonNumber }: SonarrSeason, choice: SeasonChoice): boolean {
