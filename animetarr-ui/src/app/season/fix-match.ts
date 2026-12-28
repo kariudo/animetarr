@@ -5,11 +5,12 @@ import { firstValueFrom } from "rxjs";
 
 import { Notices } from "../core/notices";
 import { PageParts } from "../core/page-parts";
+import type { AddPlan } from "./add-plans";
 import { type ListedShow, noteOn, titleOf } from "./show-view";
 
 export interface FixMatchData {
   show: ListedShow;
-  /** The user wants to add it, which needs a match that is certain. */
+  /** The user wants to add it, which needs a match and a season that are certain. */
   isAdding: boolean;
 }
 
@@ -18,6 +19,8 @@ export interface FixedMatch {
   show: CorrectedShow;
   /** Whether to add it now. */
   add: boolean;
+  /** Which seasons, if it is a series. */
+  plan?: AddPlan;
 }
 
 /** Lets the user correct what a show is matched to. */

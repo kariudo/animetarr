@@ -15,9 +15,12 @@ import {
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
+import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import type { CorrectedShow } from "@api";
 
+import { Connections } from "../core/connections";
+import { plansOf, usualPlan } from "./add-plans";
 import { AddShow } from "./add-show";
 import { ClampedText } from "./clamped-text";
 import { FixMatch } from "./fix-match";
@@ -29,6 +32,7 @@ import {
   type ListedShow,
   missingSeason,
   needsReview,
+  seasonName,
   seriesOf,
   startOf,
   titleOf,
@@ -41,12 +45,13 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [ClampedText, MatButtonModule, MatchNote, MatIconModule, MatTooltipModule],
+  imports: [ClampedText, MatButtonModule, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
 export class ShowCard {
   protected readonly addShow = inject(AddShow);
+  private readonly connections = inject(Connections);
 
   private readonly fixMatch = inject(FixMatch);
 
@@ -61,44 +66,81 @@ export class ShowCard {
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => descriptionOf(this.media()));
   protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
-  protected readonly unsupported = computed(() => unsupportedReason(this.show()));
+  protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   protected readonly missing = computed(() =>
-    missingSeason(seriesOf(this.show().match), this.show().librarySeason)
+    missingSeason(this.show().match, this.show().librarySeason)
   );
+  protected readonly library = computed(() =>
+    this.show().match.target?.kind === "movie" ? "Radarr" : "Sonarr"
+  );
+  /** Which seasons can be added, the usual ones first. None for a movie. */
+  protected readonly plans = computed(() => {
+    const series = seriesOf(this.show().match);
+    return series ? plansOf(series.season) : [];
+  });
+  /** Such as "season 2", if Sonarr has the series but doesn't get that. */
+  protected readonly missingName = computed(() => {
+    const season = seriesOf(this.show().match)?.season;
+    return this.missing() && season ? seasonName(season).toLowerCase() : "";
+  });
+  protected readonly addLabel = computed(() =>
+    this.missingName() && !this.hasToAsk() ? `Add ${this.missingName()} of` : "Add"
+  );
+  /**
+   * For a sequel, whether to get the seasons after it too, which can be turned
+   * off before it is added. Undefined where that is no question.
+   */
+  protected readonly wantsLater = signal(true);
+  protected readonly followsLater = computed(() => {
+    const season = seriesOf(this.show().match)?.season ?? 0;
+    const state = this.addState();
+    const canAdd = state === "possible" || state === "adding";
+    return canAdd && season > 1 && !this.hasToAsk() ? this.wantsLater() : undefined;
+  });
+  /** What the button adds. */
+  protected readonly usual = computed(() => {
+    const wanted = this.followsLater() === false ? "only" : "later";
+    return this.plans().find(({ key }) => key === wanted);
+  });
+  /** If the match is doubtful, or if it isn't known which season it is. */
+  protected readonly hasToAsk = computed(() => {
+    const series = seriesOf(this.show().match);
+    return this.isDoubtful() || (series !== undefined && !usualPlan(series.season));
+  });
   protected readonly addState = computed(() => this.addShow.stateOf(this.show()));
   protected readonly hasCover = signal(true);
   private coverFailures = 0;
   private coverTimer?: ReturnType<typeof setTimeout>;
 
-  private readonly addButton = viewChild<string, ElementRef<HTMLElement>>("addButton", { read: ElementRef });
+  private readonly addParts = viewChild<string, ElementRef<HTMLElement>>("addParts", { read: ElementRef });
   private readonly inLibrary = viewChild<string, ElementRef<HTMLElement>>("inLibrary", { read: ElementRef });
 
   constructor() {
     const injector = inject(Injector);
     inject(DestroyRef).onDestroy(() => clearTimeout(this.coverTimer));
-    // The button disappears once the show was added, and the focus with it. So
+    // The buttons disappear once the show was added, and the focus with it. So
     // someone who uses a keyboard would have to start again from the top.
     effect(() => {
       if (this.addState() !== "in-library") return;
-      const button = untracked(this.addButton)?.nativeElement;
-      if (!button || button !== document.activeElement) return;
+      const buttons = untracked(this.addParts)?.nativeElement;
+      if (!buttons?.contains(document.activeElement)) return;
       afterNextRender(() => this.inLibrary()?.nativeElement.focus(), { injector });
     });
   }
 
-  /** Add the show, after asking about its match if that is doubtful. */
+  /** Add the show, after asking what is not certain. */
   protected async add(): Promise<void> {
-    if (this.addShow.problem()) return;
-    if (this.isDoubtful()) await this.fix(true);
-    else await this.addShow.add(this.show());
+    if (this.addShow.problemWith(this.show())) return;
+    if (this.hasToAsk()) await this.fix(true);
+    else await this.addShow.add(this.show(), this.usual());
   }
 
   protected async fix(isAdding = false): Promise<void> {
     const fixed = await this.fixMatch.open(this.show(), isAdding);
     if (!fixed) return;
     this.corrected.emit(fixed.show);
-    if (fixed.add) await this.addShow.add(fixed.show);
+    if (fixed.add) await this.addShow.add(fixed.show, fixed.plan);
   }
 
   /** Browsers don't try again, and a lost connection is often back soon. */

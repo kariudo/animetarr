@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
-import { matched, matchedMovie, movie, music, season, show, unmatched } from "../../testing/shows";
+import { connections, matched, matchedMovie, movie, music, season, seasonsAdded, show, unmatched } from "../../testing/shows";
 
 const FALL = "/seasons/2026/fall";
 
@@ -131,11 +131,13 @@ describe("a card", () => {
       show(3, "New", matched(3, "C", 3), true, "not-listed"),
       show(4, "Unknown", matched(4, "D", null), true),
     ]);
-    const states = [...document.querySelectorAll("footer")].map((footer) => footer.textContent.replace(/\s+/g, " "));
+    const states = [...document.querySelectorAll("article")].map((card) => card.textContent.replace(/\s+/g, " "));
     expect(states[0]).toContain("In Sonarr");
     expect(states[0]).not.toContain("but");
     expect(states[1]).toContain("In Sonarr, but season 2 not monitored");
     expect(states[2]).toContain("In Sonarr without season 3");
+    expect([app.find("Add Whole"), app.find("Add Unknown")]).toEqual([undefined, undefined]);
+    expect([app.find("Add season 2 of Listed"), app.find("Add season 3 of New")]).not.toContain(undefined);
     expect(states[3]).not.toContain("but");
     expect(app.text()).not.toContain("Adding");
   });
@@ -166,11 +168,11 @@ describe("adding a show", () => {
     await app.click("Add Frieren");
     expect(app.find("Adding Frieren")?.getAttribute("aria-disabled")).toBe("true");
     const request = await app.requestOf("/series");
-    expect(request.request.body).toEqual({ tvdbId: 9 });
-    request.flush({ tvdbId: 9 });
+    expect(request.request.body).toEqual({ tvdbId: 9, season: 1, laterSeasons: true });
+    request.flush(seasonsAdded(9));
     await settle();
     expect(document.querySelectorAll(".in-library")).toHaveLength(2);
-    expect(app.text()).toContain("Added “Frieren” to Sonarr.");
+    expect(app.text()).toContain("Added On TheTVDB to Sonarr with season 1.");
   });
 
   it("is not possible without a match", async () => {
@@ -183,9 +185,11 @@ describe("adding a show", () => {
     ["found", matchedMovie("matched")],
     ["uncertain", matchedMovie("needs-review")],
     ["not found", undefined],
-  ])("is not possible yet for a movie that is %s, which it says without alarm", async (_case, match) => {
+  ])("needs Radarr for a movie that is %s, which it says without alarm", async (_case, match) => {
     const app = await openSeason([movie(1, "A Movie", match)]);
-    expect(app.text()).toContain("Movies can't be added yet");
+    app.http.match(({ url }) => url === "/status").at(-1)?.flush(connections());
+    await app.shows("Adding movies needs Radarr");
+    expect(app.query("[role=alert]")).toBeNull();
     expect(app.find("Add A Movie")).toBeUndefined();
     expect(app.find("Fix match of A Movie")).toBeDefined();
   });
@@ -233,7 +237,7 @@ describe("adding a show", () => {
     const app = await openSeason([show(1, "Frieren", matched(8)), show(2, "Other", matched(9))]);
     app.find("Add Other")?.focus();
     await app.click("Add Other");
-    (await app.requestOf("/series")).flush({ tvdbId: 9 });
+    (await app.requestOf("/series")).flush(seasonsAdded(9));
     await settle();
     expect(document.activeElement?.textContent).toContain("In Sonarr");
     expect(document.activeElement?.closest("article")?.textContent).toContain("Other");
@@ -244,16 +248,9 @@ describe("adding a show", () => {
     app.find("Add Frieren")?.focus();
     await app.click("Add Frieren");
     app.find("Main menu")?.focus();
-    (await app.requestOf("/series")).flush({ tvdbId: 1 });
+    (await app.requestOf("/series")).flush(seasonsAdded(1));
     await settle();
     expect(document.activeElement).toBe(app.find("Main menu"));
   });
 
-  it("recognises what was already in the library", async () => {
-    const app = await openSeason([show(1, "Frieren")]);
-    await app.click("Add Frieren");
-    (await app.requestOf("/series")).flush({ message: "Already in Sonarr." }, { status: 409, statusText: "" });
-    await settle();
-    expect(app.text()).toContain("In Sonarr");
-  });
 });

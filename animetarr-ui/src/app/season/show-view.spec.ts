@@ -104,18 +104,19 @@ describe("the note on a match", () => {
   });
 
   it("says what can't be added, unless it is a series after all", () => {
-    expect(unsupportedReason(movie(1, "A"))).toBe("Movies can't be added yet");
-    expect(unsupportedReason(show(1, "A", matchedMovie("matched")))).toBe("Movies can't be added yet");
-    expect(unsupportedReason(music(1, "A"))).toBe("Music videos can't be added");
-    expect(unsupportedReason(movie(1, "A", matched(1)))).toBeUndefined();
-    expect(unsupportedReason(show(1, "A", unmatched))).toBeUndefined();
+    expect(unsupportedReason(movie(1, "A"), true)).toBe("Adding movies needs Radarr");
+    expect(unsupportedReason(show(1, "A", matchedMovie("matched")), true)).toBe("Adding movies needs Radarr");
+    expect(unsupportedReason(movie(1, "A"), false)).toBeUndefined();
+    expect(unsupportedReason(music(1, "A"), true)).toBe("Music videos can't be added");
+    expect(unsupportedReason(movie(1, "A", matched(1)), true)).toBeUndefined();
+    expect(unsupportedReason(show(1, "A", unmatched), true)).toBeUndefined();
   });
 
   it("tells a series without this season from one with it", () => {
-    const target = { kind: "series", tvdbId: 1, season: 2 } as const;
+    const target = matched(1, "A", 2);
     expect(missingSeason(target, "not-listed")).toBe("In Sonarr without season 2");
     expect(missingSeason(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
-    expect(missingSeason({ ...target, season: 0 }, "not-monitored")).toBe("In Sonarr, but specials not monitored");
+    expect(missingSeason(matched(1, "A", 0), "not-monitored")).toBe("In Sonarr, but specials not monitored");
     expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
   });
 });

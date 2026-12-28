@@ -24,13 +24,23 @@ import { currentSeason, isFarAhead, parseSeason, type Season, seasonLabel, seaso
 import { Toolbar } from "../shell/toolbar";
 import { Support } from "../support/support";
 import { SupportPrompt } from "../support/support-prompt";
-import { AddShow } from "./add-show";
 import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
 import { arrange, parseView, type View, VIEWS } from "./show-list";
 
 /** Only longer if AniList or TheTVDB makes it wait. */
 const SLOW_MS = 8000;
+
+/** What can't be done with a service at the moment, and why. Empty if all is well. */
+function describeProblem(service: string, what: string, problem: string, libraryError: string): string {
+  return [
+    problem && `Nothing can be added to ${service} at the moment.`,
+    libraryError && `It is not known which of these ${what} are already in ${service}.`,
+    problem || libraryError,
+  ]
+    .filter((text) => text !== "")
+    .join(" ");
+}
 
 @Component({
   selector: "app-season-page",
@@ -43,7 +53,6 @@ export class SeasonPage {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   protected readonly connections = inject(Connections);
-  protected readonly addShow = inject(AddShow);
   protected readonly store = inject(SeasonStore);
 
   /** From the URL, which is the only place where the season is kept. */
@@ -77,10 +86,22 @@ export class SeasonPage {
       ({ key, count }) => count > 0 || key === this.currentView()
     )
   );
-  protected readonly libraryError = computed(() => {
-    const library = this.store.library();
-    return library?.status === "error" ? library.message : "";
+  protected readonly hasMovies = computed(() =>
+    this.store.shows().some(({ media, match }) => media.category === "movie" || match.target?.kind === "movie")
+  );
+  /** What doesn't work now, for the services that this season needs. */
+  protected readonly problems = computed(() => {
+    const { sonarrProblem, radarrProblem } = this.connections;
+    const series = describeProblem("Sonarr", "shows", sonarrProblem(), this.store.libraryError());
+    const movies = describeProblem("Radarr", "movies", radarrProblem(), this.store.movieLibraryError());
+    return [series, this.hasMovies() ? movies : ""].filter((text) => text !== "");
   });
+  private readonly libraryError = computed(
+    () => this.store.libraryError() || this.store.movieLibraryError()
+  );
+  private readonly hasProblem = computed(
+    () => this.connections.sonarrProblem() !== "" || this.connections.radarrProblem() !== ""
+  );
   /** What a screen reader announces when it changes. */
   protected readonly announcement = computed(() => {
     switch (this.store.state()) {
@@ -104,7 +125,7 @@ export class SeasonPage {
       title.setTitle(`${seasonLabel(season)} · Animetarr`);
     });
     effect(() => {
-      const isShown = this.store.state() === "ready" && !this.libraryError();
+      const isShown = this.store.state() === "ready" && !this.store.libraryError();
       untracked(() => support.setSeasonShown(isShown));
     });
     effect(() => {
@@ -115,8 +136,8 @@ export class SeasonPage {
     });
     let hadProblem = false;
     effect(() => {
-      const hasProblem = this.addShow.problem() !== "";
-      // Sonarr works again, so it can say what it has.
+      const hasProblem = this.hasProblem();
+      // They work again, so they can say what they have.
       if (hadProblem && !hasProblem && untracked(this.libraryError)) this.store.reload();
       hadProblem = hasProblem;
     });
@@ -143,7 +164,7 @@ export class SeasonPage {
   }
 
   protected async checkAgain(): Promise<void> {
-    const hadProblem = this.addShow.problem() !== "";
+    const hadProblem = this.hasProblem();
     await this.connections.load(true);
     // Otherwise, it is loaded again once the problem is over.
     if (this.libraryError() && !hadProblem) this.store.reload();

@@ -38,6 +38,23 @@
       <p class="description">There is no description yet.</p>
     }
 
+    @if (missing() && addState() !== "in-library") {
+      <p class="missing">{{ missing() }}</p>
+    }
+
+    @if (followsLater() !== undefined) {
+      <label class="later">
+        <input
+          #later
+          type="checkbox"
+          [checked]="followsLater()"
+          [disabled]="addState() === 'adding'"
+          (change)="wantsLater.set(later.checked)"
+        />
+        Also get later seasons<span class="cdk-visually-hidden"> of {{ title().main }}</span>
+      </label>
+    }
+
     <footer>
       <p class="genres">{{ media().genres.slice(0, 3).join(" · ") }}</p>
       <!-- To play the trailer in a dialog, start from this link. -->
@@ -53,10 +70,7 @@
       </a>
       @switch (addState()) {
         @case ("in-library") {
-          <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
-        }
-        @case ("other-seasons") {
-          <p class="unsupported">{{ missing() }}</p>
+          <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In {{ library() }}</span>
         }
         @case ("impossible") {
           @if (unsupported(); as reason) {
@@ -65,19 +79,41 @@
         }
         @default {
           @let isAdding = addState() === "adding";
-          <button
-            #addButton
-            class="add"
-            type="button"
-            disabledInteractive
-            [matButton]="isDoubtful() ? 'outlined' : 'tonal'"
-            [disabled]="isAdding || addShow.problem() !== ''"
-            [matTooltip]="addShow.problem()"
-            [attr.aria-label]="(isAdding ? 'Adding ' : 'Add ') + title().main"
-            (click)="add()"
-          >
-            <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : isDoubtful() ? "Add…" : "Add" }}
-          </button>
+          @let problem = addShow.problemWith(show());
+          @let hasPlans = !hasToAsk() && plans().length > 0;
+          <span class="add-parts" #addParts>
+            <button
+              class="add"
+              [class.split]="hasPlans"
+              type="button"
+              disabledInteractive
+              [matButton]="hasToAsk() ? 'outlined' : 'tonal'"
+              [disabled]="isAdding || problem !== ''"
+              [matTooltip]="problem || (hasPlans ? usual()?.label : '')"
+              [attr.aria-label]="(isAdding ? 'Adding ' : addLabel() + ' ') + title().main"
+              (click)="add()"
+            >
+              <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : hasToAsk() ? "Add…" : missingName() ? "Add " + missingName() : "Add" }}
+            </button>
+            @if (hasPlans) {
+              <button
+                class="more"
+                matButton="tonal"
+                type="button"
+                disabledInteractive
+                [disabled]="isAdding || problem !== ''"
+                [matMenuTriggerFor]="menu"
+                [attr.aria-label]="'Choose the seasons of ' + title().main"
+              >
+                <mat-icon svgIcon="chevron-left" />
+              </button>
+              <mat-menu #menu xPosition="before">
+                @for (plan of plans(); track plan.key) {
+                  <button mat-menu-item type="button" (click)="addShow.add(show(), plan)">{{ plan.label }}</button>
+                }
+              </mat-menu>
+            }
+          </span>
         }
       }
     </footer>

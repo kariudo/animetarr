@@ -81,12 +81,14 @@ export function seriesOf(match: ShowMatch): SeriesTarget | undefined {
 }
 
 /** Why a show can't be added whatever its match is, if so. */
-export function unsupportedReason({ media, match }: CorrectedShow): string | undefined {
+export function unsupportedReason(
+  { media, match }: CorrectedShow,
+  isRadarrMissing: boolean
+): string | undefined {
   if (seriesOf(match)) return undefined;
   if (media.category === "music") return "Music videos can't be added";
-  // Until Radarr is supported.
-  if (media.category === "movie" || match.target?.kind === "movie") return "Movies can't be added yet";
-  return undefined;
+  const isMovie = media.category === "movie" || match.target?.kind === "movie";
+  return isMovie && isRadarrMissing ? "Adding movies needs Radarr" : undefined;
 }
 
 export const tvdbLink = (tvdbId: number) => `https://www.thetvdb.com/dereferrer/series/${tvdbId}`;
@@ -175,7 +177,8 @@ export function noteOn({ media, match, isReported }: Pick<ListedShow, "media" | 
 }
 
 /** What to say of a series that is in Sonarr without this season of it. Otherwise empty. */
-export function missingSeason(target: SeriesTarget | undefined, librarySeason: LibrarySeason | null): string {
+export function missingSeason(match: ShowMatch, librarySeason: LibrarySeason | null): string {
+  const target = seriesOf(match);
   if (!target || target.season === null || librarySeason === null || librarySeason === "monitored") return "";
   const { season } = target;
   const name = seasonName(season).toLowerCase();

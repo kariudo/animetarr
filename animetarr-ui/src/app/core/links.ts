@@ -8,6 +8,7 @@ export const LINKS = {
   license: "https://github.com/kariudo/animetarr/blob/master/LICENSE.md",
   tvdb: "https://thetvdb.com",
   tvdbSubscribe: "https://thetvdb.com/subscribe",
+  tmdb: "https://www.themoviedb.org",
   anilist: "https://anilist.co",
   mapping: "https://github.com/Fribb/anime-lists",
   odbl: "https://opendatacommons.org/licenses/odbl/1-0/",

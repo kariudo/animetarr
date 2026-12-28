@@ -17,6 +17,7 @@ import {
   pickerMovie,
   pickerSeries,
   season,
+  seasonsAdded,
   show,
   unmatched,
 } from "../../testing/shows";
@@ -52,6 +53,13 @@ const options = () => [...document.querySelectorAll<HTMLInputElement>("app-match
 const chosenIndex = () => options().findIndex(({ checked }) => checked);
 async function choose(index: number) {
   options()[index].click();
+  await settle();
+}
+async function select(selector: string, value: string) {
+  const field = document.querySelector<HTMLSelectElement>(selector);
+  if (!field) throw new Error(`There is no ${selector}.`);
+  field.value = value;
+  field.dispatchEvent(new Event("change"));
   await settle();
 }
 const seasonChoice = () => {
@@ -204,10 +212,12 @@ it("shows and finds movies with Radarr", async () => {
   const app = await openSeason([movie(1, "Frieren", match)]);
   await openDialog(app, candidates(match, { kind: "movie", currentMovie: pickerMovie(5, "On TMDB") }));
   expect(app.text()).toContain("2023 · Released · fits 95%");
-  const right = { ...pickerMovie(6, "Right"), target: { kind: "movie", tmdbId: 6 } as const, confidence: 90, reasons: [] };
+  const right = { ...pickerMovie(6, "Right"), target: { kind: "movie", tmdbId: 6 } as const, confidence: 0, reasons: [] };
   const found = { query: "right", type: "text", results: [right], message: null } as const;
   (await search(app, "right")).flush(candidates(match, { kind: "movie", search: { ...found, results: [right] } }));
   await app.shows("1 result");
+  // It is what the user searched for, so that it doesn't fit is no news.
+  expect(app.text()).not.toContain("fits 0%");
   await choose(1);
   await app.click("Use this");
   const { request } = await app.requestOf({ url: "/matches/1", method: "PUT" });
@@ -224,25 +234,27 @@ describe("adding a show with a doubtful match", () => {
     await app.click("Cancel");
 
     await openDialog(app, answer, "Add Frieren");
-    await app.click("Yes, add it");
+    // The season is unknown, so it isn't known what to add either.
+    expect(app.text()).toContain("It is not known which season this is.");
+    expect(app.find("Yes, add it")?.getAttribute("aria-disabled")).toBe("true");
+    await select("app-match-option select", "1");
+    await app.click("Use this and add");
     (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(9))));
     const adding = await app.requestOf("/series");
-    expect(adding.request.body).toEqual({ tvdbId: 9 });
-    adding.flush({ tvdbId: 9 });
-    await app.shows("Added “Frieren” to Sonarr.");
+    expect(adding.request.body).toEqual({ tvdbId: 9, season: 1, laterSeasons: true });
+    adding.flush(seasonsAdded(9));
+    await app.shows("Added On TheTVDB to Sonarr with season 1.");
     expect(app.query("article")?.textContent).toContain("In Sonarr");
   });
 
-  it("adds another one that was chosen, unless it is there already", async () => {
+  it("adds another one that was chosen", async () => {
     const app = await openSeason([show(1, "Frieren", doubtful(9))]);
     const others = [candidate(10, "Other", 1), candidate(11, "Owned", 1, { inLibrary: true })];
     await openDialog(app, candidates(doubtful(9), { candidates: others }), "Add Frieren");
-    await choose(2);
-    expect(app.find("Use this")).toBeDefined();
     await choose(1);
     await app.click("Use this and add");
     (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(10))));
-    expect((await app.requestOf("/series")).request.body).toEqual({ tvdbId: 10 });
+    expect((await app.requestOf("/series")).request.body).toEqual({ tvdbId: 10, season: 1, laterSeasons: true });
   });
 });
 

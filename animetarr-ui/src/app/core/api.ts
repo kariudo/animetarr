@@ -1,10 +1,12 @@
 import { HttpClient, type HttpResourceRequest } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import type {
+  AddMovieRequest,
   AddPasskeyRequest,
   AddSeriesRequest,
   CorrectedShow,
   MatchChange,
+  MovieAdded,
   Passkey,
   PasskeyOptions,
   PasskeyOptionsRequest,
@@ -12,6 +14,7 @@ import type {
   PasskeySignInRequest,
   PublicKeyCredentialRequestOptionsJSON,
   RenamePasskeyRequest,
+  SeasonsAdded,
   SessionInfo,
   SignInRequest,
   Status,
@@ -23,10 +26,11 @@ import type { Observable } from "rxjs";
 import type { Season } from "./season";
 
 /**
- * For slow requests, in case the connection has quietly died. When adding, the
- * server waits for Sonarr for two minutes at most (two lookups and the add).
+ * For slow requests, in case the connection has quietly died.
  */
 export const TIMEOUT_MS = 180_000;
+/** Sonarr may have to finish something and update the series from TheTVDB first. */
+const ADD_TIMEOUT_MS = 300_000;
 
 /**
  * The requests to the server. Their types are the server's own, and both are
@@ -90,8 +94,12 @@ export class Api {
     return this.http.delete(`/passkeys/${id}`);
   }
 
-  addSeries(request: AddSeriesRequest): Observable<unknown> {
-    return this.http.post("/series", request, { timeout: TIMEOUT_MS });
+  addSeries(request: AddSeriesRequest): Observable<SeasonsAdded> {
+    return this.http.post<SeasonsAdded>("/series", request, { timeout: ADD_TIMEOUT_MS });
+  }
+
+  addMovie(request: AddMovieRequest): Observable<MovieAdded> {
+    return this.http.post<MovieAdded>("/movies", request, { timeout: ADD_TIMEOUT_MS });
   }
 
   changeMatch(anilistId: number, change: MatchChange): Observable<CorrectedShow> {

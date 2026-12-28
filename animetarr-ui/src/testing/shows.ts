@@ -1,4 +1,4 @@
-import type { CandidatesResult, LibrarySeason, Media, PickerMovie, PickerSeries, SeasonResult, ShowMatch, ShowResult, Status } from "@api";
+import type { CandidatesResult, LibrarySeason, Media, PickerMovie, PickerSeries, SeasonResult, SeasonsAdded, ShowMatch, ShowResult, Status } from "@api";
 
 export function media(id: number, english: string, overrides: Partial<Media> = {}): Media {
   return {
@@ -152,6 +152,22 @@ export function pickerSeries(tvdbId: number, title: string, overrides: Partial<P
 export function pickerMovie(tmdbId: number, title: string): PickerMovie {
   const link = `https://www.themoviedb.org/movie/${tmdbId}`;
   return { kind: "movie", tmdbId, title, year: 2023, image: null, status: "Released", link, inLibrary: false };
+}
+
+/** What the server says after adding season 1. */
+export function seasonsAdded(tvdbId: number, overrides: Partial<SeasonsAdded> = {}): SeasonsAdded {
+  return {
+    outcome: "added",
+    tvdbId,
+    title: "On TheTVDB",
+    seasons: [1],
+    searching: true,
+    monitorNewItems: "all",
+    releasedLaterSeasons: [],
+    offerLaterSeasons: false,
+    message: "Added On TheTVDB to Sonarr with season 1.",
+    ...overrides,
+  };
 }
 
 /** A series that a show may be, with a season that is suggested. */

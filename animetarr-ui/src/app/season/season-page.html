@@ -32,7 +32,8 @@
       }
       <!-- TheTVDB asks for a link where its data is shown. -->
       <p class="sources">
-        Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>, shows from
+        Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a
+        >@if (hasMovies()) {&ngsp;and <a target="_blank" rel="noopener" [href]="links.tmdb">TMDB</a>}, shows from
         <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>
       </p>
     }
@@ -44,18 +45,10 @@
       This season is still far away. Shows are missing, and dates and matches may be wrong.
     </p>
   }
-  @if (libraryError() || addShow.problem()) {
+  @for (text of problems(); track text) {
     <div class="banner warn" role="alert">
       <mat-icon svgIcon="warning" aria-hidden="true" />
-      <p>
-        @if (addShow.problem()) {
-          Nothing can be added to Sonarr at the moment.
-        }
-        @if (libraryError()) {
-          It is not known which of these shows are already in Sonarr.
-        }
-        {{ addShow.problem() || libraryError() }}
-      </p>
+      <p>{{ text }}</p>
       <button
         mat-button
         type="button"

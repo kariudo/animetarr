@@ -1,4 +1,4 @@
-<h2 mat-dialog-title>{{ data.isAdding ? "Is this the same show?" : "Fix match" }}</h2>
+<h2 mat-dialog-title>{{ heading }}</h2>
 
 <mat-dialog-content>
   <div class="show">
@@ -118,8 +118,25 @@
 @if (saveError(); as message) {
   <p class="message warn failed" role="alert">This was not saved. {{ message }}</p>
 }
-@if (willAdd()) {
-  <p class="hint adds">Every season of the series is added, except the specials.</p>
+@if (plans().length > 0) {
+  <div class="adds">
+    <label>
+      Get
+      <span class="select-box">
+        <select #wanted [disabled]="isSaving()" (change)="choosePlan(wanted.value)">
+          @if (!plan()) {
+            <option value="" selected>Choose…</option>
+          }
+          @for (item of plans(); track item.key) {
+            <option [value]="item.key" [selected]="item.key === plan()?.key">{{ item.label }}</option>
+          }
+        </select>
+      </span>
+    </label>
+    @if (planHint(); as hint) {
+      <p class="hint">{{ hint }}</p>
+    }
+  </div>
 }
 <mat-dialog-actions align="end">
   <button mat-button mat-dialog-close type="button" [disabled]="isSaving()">Cancel</button>

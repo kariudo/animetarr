@@ -8,6 +8,10 @@ import type { Season } from "../core/season";
 import { isDecided, Mismatches } from "./mismatches";
 import type { ListedShow } from "./show-view";
 
+function messageOf(part: SeasonResult["library" | "movieLibrary"] | undefined): string {
+  return part?.status === "error" ? part.message : "";
+}
+
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()
 export class SeasonStore {
@@ -34,12 +38,12 @@ export class SeasonStore {
       })
     )
   );
-  readonly library = computed(() => this.result()?.library);
+  /** Why it is not known what is in Sonarr, or empty. */
+  readonly libraryError = computed(() => messageOf(this.result()?.library));
+  /** The same for Radarr. */
+  readonly movieLibraryError = computed(() => messageOf(this.result()?.movieLibrary));
   /** Why the music videos are missing, or empty. */
-  readonly musicError = computed(() => {
-    const music = this.result()?.music;
-    return music?.status === "error" ? music.message : "";
-  });
+  readonly musicError = computed(() => messageOf(this.result()?.music));
 
   /** Why the season can't be shown, or empty. */
   readonly error = computed(() => {
