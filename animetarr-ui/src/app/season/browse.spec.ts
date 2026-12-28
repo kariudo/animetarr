@@ -233,6 +233,34 @@ describe("the search", () => {
   });
 });
 
+describe("web series", () => {
+  const web = (id: number, title: string, genres: string[] = []) => ({
+    ...show(id, title),
+    media: media(id, title, { category: "web-series", format: "ONA", genres }),
+  });
+  const shows = [show(1, "Frieren"), web(7, "Edgerunners 2", ["Sci-Fi"])];
+
+  it("have their own tab, and are found from the shows", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=shows&q=edgerunners`, shows });
+    expect(titles()).toEqual([]);
+    await app.click("See 1 web series");
+    expect(address().get("tab")).toBe("web");
+    expect(titles()).toEqual(["Edgerunners 2"]);
+  });
+
+  it("are also pointed to when only a filter leaves nothing", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=shows&genre=Sci-Fi`, shows });
+    await app.click("See 1 web series");
+    expect(titles()).toEqual(["Edgerunners 2"]);
+  });
+
+  it("are not pointed to without a search or a filter", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=movies`, shows });
+    expect(titles()).toEqual([]);
+    expect(app.find("See 1 web series")).toBeUndefined();
+  });
+});
+
 describe("the filters", () => {
   it("are counted, can be left one by one or all at once, and are not remembered", async () => {
     const app = await openSeason();

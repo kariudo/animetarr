@@ -29,21 +29,26 @@ export class BrowseBar {
   private readonly filterButton = viewChild.required<ElementRef<HTMLElement>>("filterButton");
 
   constructor() {
-    // On a phone the tabs don't fit, and the current one may be out of sight.
-    afterRenderEffect(() => {
-      const index = TABS.findIndex(({ key }) => key === this.browse.options().tab);
-      const list = this.tabList().nativeElement;
-      const tab = list.children.item(index);
-      if (!(tab instanceof HTMLElement)) return;
-      list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
-    });
+    afterRenderEffect(() => this.showCurrent());
     // With the window, and with the numbers in the tabs.
-    const observer = new ResizeObserver(() => this.measure());
+    const observer = new ResizeObserver(() => {
+      this.showCurrent();
+      this.measure();
+    });
     afterRenderEffect(() => {
       const list = this.tabList().nativeElement;
       for (const element of [list, ...list.children]) observer.observe(element);
     });
     inject(DestroyRef).onDestroy(() => observer.disconnect());
+  }
+
+  /** On a phone the tabs don't fit, and the current one may be out of sight. */
+  private showCurrent(): void {
+    const index = TABS.findIndex(({ key }) => key === this.browse.options().tab);
+    const list = this.tabList().nativeElement;
+    const tab = list.children.item(index);
+    if (!(tab instanceof HTMLElement)) return;
+    list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
   }
 
   protected measure(): void {

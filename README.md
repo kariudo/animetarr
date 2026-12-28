@@ -292,7 +292,7 @@ The main menu has the light and dark themes, which follow your system unless you
 
 ### Finding shows
 
-The tabs divide a season into shows, movies, shorts, OVAs and specials, and music videos. Shorts are series with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
+The tabs divide a season into shows, web series, movies, shorts, OVAs and specials, and music videos. Web has what AniList calls an ONA: series that are released online first, which includes many made for streaming services. If you miss a show, look there, or search: when nothing is found in one tab, the page points to the others. Shorts are series, also on the web, with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
 
 The search looks at every title that AniList has, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last.
 
@@ -379,7 +379,7 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
-What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
 
 ### Adding to Sonarr
 

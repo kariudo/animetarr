@@ -15,9 +15,9 @@ describe("PreferencesStore", () => {
   it("remembers them after a restart", () => {
     const { kv, store } = start();
     expect(store.get()).toEqual(DEFAULTS);
-    store.change({ tab: "movies" });
+    store.change({ tab: "web" });
     store.change({ hideAdded: true });
-    expect(new PreferencesStore(kv).get()).toEqual({ ...DEFAULTS, tab: "movies", hideAdded: true });
+    expect(new PreferencesStore(kv).get()).toEqual({ ...DEFAULTS, tab: "web", hideAdded: true });
   });
 
   it("keeps what it knows of the preferences of another version", () => {

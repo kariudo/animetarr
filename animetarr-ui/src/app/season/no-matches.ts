@@ -74,10 +74,10 @@ export class NoMatches {
 
   protected readonly ways = computed(() => {
     const { tabs } = this.browse.list();
-    const isSearching = this.browse.query().trim() !== "";
+    const isNarrowed = this.reasons().some(({ isCountry }) => !isCountry) || this.browse.query().trim() !== "";
     return [
       // What was looked for may be of another kind.
-      ...TABS.filter(({ key }) => isSearching && tabs[key] > 0).map(({ key }) => ({
+      ...TABS.filter(({ key }) => isNarrowed && tabs[key] > 0).map(({ key }) => ({
         label: `See ${countOf(tabs[key], key)}`,
         go: () => this.browse.prefer({ tab: key }),
       })),

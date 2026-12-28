@@ -39,12 +39,13 @@ describe("the tabs", () => {
   ];
 
   it("divide the categories, and count what each would show", () => {
-    expect(ids(shows)).toEqual([1, 2, 3]);
+    expect(ids(shows)).toEqual([1, 3]);
+    expect(ids(shows, { tab: "web" })).toEqual([2]);
     expect(ids(shows, { tab: "movies" })).toEqual([4]);
     expect(ids(shows, { tab: "shorts" })).toEqual([5]);
     expect(ids(shows, { tab: "extras" })).toEqual([6, 7]);
     expect(ids(shows, { tab: "music" })).toEqual([8]);
-    expect(arrange(shows, OPTIONS).tabs).toEqual({ shows: 3, movies: 1, shorts: 1, extras: 2, music: 1 });
+    expect(arrange(shows, OPTIONS).tabs).toEqual({ shows: 2, web: 1, movies: 1, shorts: 1, extras: 2, music: 1 });
     // Where a search has found something.
     expect(arrange(shows, { ...OPTIONS, query: "show 5" }).tabs).toMatchObject({ shows: 0, shorts: 1 });
   });

@@ -5,7 +5,7 @@
   gap: 12px 24px;
   margin-bottom: 16px;
 
-  @media (max-width: 1099px) {
+  @media (max-width: 1359px) {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 12px;
@@ -47,7 +47,7 @@ nav {
     right: -6px;
   }
 
-  @media (max-width: 1099px) {
+  @media (max-width: 1359px) {
     // Where the list goes up to the edge of the window.
     .before {
       left: calc(2px - var(--app-gutter));
@@ -85,8 +85,8 @@ nav {
     --after: var(--fade);
   }
 
-  @media (max-width: 1099px) {
-    // Up to the edge of the window, so that it is clear that there is more.
+  @media (max-width: 1359px) {
+    // They have their own line here. Up to the edge of the window, so that it is clear that there is more.
     --fade: 28px;
 
     margin-inline: calc(-1 * var(--app-gutter));
