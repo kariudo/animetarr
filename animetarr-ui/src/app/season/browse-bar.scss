@@ -65,6 +65,13 @@ mat-icon {
     &[aria-current] {
       color: var(--mat-sys-on-primary);
       background: var(--mat-sys-primary);
+
+      // Without its own background, it would look like the others.
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        color: SelectedItemText;
+        background: SelectedItem;
+      }
     }
 
     @media (max-width: 599px) {
