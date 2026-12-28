@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { UpstreamError } from "../errors";
 import { type ReceivedRequest, type StubReply, stubService } from "../testing/stubServer";
 import { TVDB } from "./tvdb";
 
@@ -26,9 +27,16 @@ async function setUp(
       ? (respond.login?.(++logins) ?? token("token"))
       : (respond.search?.(request) ?? results(frieren))
   );
-  const tvdb = new TVDB(credentials, { baseUrl: stub.baseUrl, retryDelayMs: 1, timeoutMs: 500 });
+  const outcomes: (UpstreamError | undefined)[] = [];
+  const tvdb = new TVDB(credentials, {
+    baseUrl: stub.baseUrl,
+    retryDelayMs: 1,
+    timeoutMs: 500,
+    onResult: (error) => outcomes.push(error),
+  });
   return {
     tvdb,
+    outcomes,
     logins: () => stub.requests.filter(isLogin),
     searches: () => stub.requests.filter((request) => !isLogin(request)),
   };
@@ -168,8 +176,44 @@ describe("getSeries", () => {
       seasons: [],
       episodes: [{ seasonNumber: 1, aired: "2023-09-29" }],
     });
-    expect(searches()[0].url).toBe("/series/1/extended?meta=episodes&short=true");
+    expect(searches()[0].url).toBe("/series/1/extended?meta=episodes,translations&short=true");
     await expect(tvdb.getSeries(2)).resolves.toBeUndefined();
+  });
+
+  const WITH = "/extended?meta=episodes,translations&short=true";
+  const WITHOUT = "/extended?meta=episodes&short=true";
+
+  it("does without the translations for an hour if TheTVDB refuses them", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    onTestFinished(() => void vi.useRealTimers());
+    const { tvdb, searches, outcomes } = await setUp({
+      search: ({ url }) =>
+        url.includes("translations") ? { status: 400, json: {} } : { json: { status: "success", data: { id: 1 } } },
+    });
+    await expect(tvdb.getSeries(1)).resolves.toMatchObject({ id: 1 });
+    await tvdb.getSeries(2);
+    vi.setSystemTime(1_000_000 + 61 * 60_000);
+    await tvdb.getSeries(3);
+    expect(searches().map(({ url }) => url)).toEqual([
+      `/series/1${WITH}`,
+      `/series/1${WITHOUT}`,
+      `/series/2${WITHOUT}`,
+      `/series/3${WITH}`,
+      `/series/3${WITHOUT}`,
+    ]);
+    // Nothing is wrong with TheTVDB, so the status must not say so.
+    expect(outcomes.every((error) => error === undefined)).toBe(true);
+  });
+
+  it("does not blame the translations if the series is refused without them too", async () => {
+    const { tvdb, searches, outcomes } = await setUp({
+      search: ({ url }) =>
+        url.startsWith("/series/1/") ? { status: 400, json: {} } : { json: { status: "success", data: { id: 2 } } },
+    });
+    await expect(tvdb.getSeries(1)).rejects.toThrow("HTTP 400");
+    expect(outcomes.at(-1)).toMatchObject({ upstreamStatus: 400 });
+    await tvdb.getSeries(2);
+    expect(searches().at(-1)?.url).toBe(`/series/2${WITH}`);
   });
 
   it("fails for a reply of another form", async () => {

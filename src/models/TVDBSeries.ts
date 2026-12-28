@@ -38,6 +38,19 @@ export const tvdbSeriesDetailsSchema = z.object({
   id: z.int().positive(),
   name: z.string().nullish(),
   aliases: lenientList(z.object({ language: z.string(), name: z.string() })),
+  translations: z
+    .object({
+      nameTranslations: lenientList(
+        z.object({
+          language: z.string(),
+          name: z.string(),
+          /** Some of them repeat the aliases. */
+          isAlias: z.boolean().nullish(),
+        })
+      ),
+    })
+    .nullish()
+    .catch(undefined),
   firstAired: z.string().nullish(),
   year: z.string().nullish().catch(undefined),
   slug: z.string().nullish().catch(undefined),
