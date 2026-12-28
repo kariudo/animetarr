@@ -344,35 +344,6 @@ describe("a larger franchise that is found after blocking", () => {
     await settle();
   };
 
-  it("is offered in the notice while that is there", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "performance"], shouldAdvanceTime: true });
-    try {
-      const app = await openSeason();
-      await openDialog(app);
-      const looking = { status: "looking-up" } as const;
-      (await previewOf(app, 1)).flush(preview({ wider: looking }));
-      await settle();
-      await app.click("Block 3 shows");
-      await listOf(app, []);
-      const request = await app.requestOf({ url: "/blocks", method: "POST" });
-      request.flush(entry({ wider: looking }), { status: 201, statusText: "Created" });
-      await app.shows("“ONE PIECE” is blocked.");
-      await vi.advanceTimersByTimeAsync(3_100);
-      await listOf(app, [part]);
-      await app.shows("“ONE PIECE” is blocked. All Pieces has 131 more shows.");
-      await app.click("Block all");
-      await previewAll(app);
-      await listOf(app, [part]);
-      const widening = await app.requestOf({ url: "/blocks", method: "POST" });
-      expect(widening.request.body).toEqual({ anilistId: 50, replaces: 1 });
-      widening.flush(whole, { status: 201, statusText: "Created" });
-      await app.shows("“All Pieces” is blocked.");
-      expect(titles()).toEqual(["Frieren"]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("can be blocked in the settings, and undone", async () => {
     const app = await openApp("/settings");
     await listOf(app, [{ ...part, name: "Mine", hasOwnName: true }]);
@@ -433,6 +404,20 @@ describe("a larger franchise that is found after blocking", () => {
     (await app.requestOf({ url: "/blocks/1/wider", method: "DELETE" })).flush(entry());
     await app.shows("Only “ONE PIECE” is blocked again.");
   });
+
+  it.each([{ status: "looking-up" } as const, { status: "error", message: "AniList is down." } as const])(
+    "doesn't take the place of an entry that may be larger: %o",
+    async (lookup) => {
+      const app = await openSeason();
+      await openDialog(app);
+      (await previewOf(app, 1)).flush(preview());
+      await settle();
+      await app.click("Block 3 shows");
+      await listOf(app, [entry({ id: 2, name: "Mine", hasOwnName: true, showCount: 2, lookup })]);
+      const request = await app.requestOf({ url: "/blocks", method: "POST" });
+      expect(request.request.body).toEqual({ anilistId: 1 });
+    }
+  );
 
   it("takes the place of several parts", async () => {
     const app = await openApp("/settings");

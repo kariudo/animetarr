@@ -49,8 +49,6 @@ export interface AddedBlock {
 export interface ChosenBlock extends AddedBlock {
   /** Why each show belongs to it, as far as it is known. */
   reasons: ReadonlyMap<number, string>;
-  /** Whether a larger franchise was offered. */
-  hasSeenWider: boolean;
 }
 
 /**
@@ -101,8 +99,13 @@ export class Blocking {
     const ids = new Set(shows.map((show) => show.anilistId));
     const { entries } = await firstValueFrom(this.api.blocks());
     let parts = entries.filter(
-      ({ id, showCount, exceptions }) =>
-        id === part || (id !== anilistId && ids.has(id) && showCount + exceptions.length < shows.length)
+      ({ id, lookup, showCount, exceptions }) =>
+        id === part ||
+        (id !== anilistId &&
+          ids.has(id) &&
+          // Otherwise it can turn out to be the larger one.
+          lookup.status === "complete" &&
+          showCount + exceptions.length < shows.length)
     );
     // Something else covers it, so there is nothing to replace.
     if (blockedBy && !parts.some(({ id }) => id === blockedBy.id)) parts = [];
@@ -116,24 +119,19 @@ export class Blocking {
     return { entry: added.entry, isNew, replaced: parts };
   }
 
-  private async apply({ entry, isNew, replaced, reasons, hasSeenWider }: ChosenBlock, show: string): Promise<void> {
+  private async apply({ entry, isNew, replaced, reasons }: ChosenBlock, show: string): Promise<void> {
     const { id, name } = entry;
     this.changes.next(({ media }, before) => {
       if (before) return replaced.some((part) => part.id === before.id) ? { ...before, id, name } : before;
       const reason = reasons.get(media.id);
       return reason === undefined ? null : { id, name, reason };
     });
-    let isUndoOpen = isNew;
-    void this.follow(entry, () => isUndoOpen && !hasSeenWider, (latest, franchise) => {
-      // Takes the place of the notice below.
-      void this.offerLarger(latest, franchise);
-    });
+    void this.follow(entry);
     if (!isNew) {
       this.notices.info(`“${show}” is blocked with “${name}”, which was on the list already.`);
       return;
     }
     await this.offerUndo(entry, replaced);
-    isUndoOpen = false;
   }
 
   /** Only for a new entry: one that was there before must not go. */
@@ -165,11 +163,6 @@ export class Blocking {
     // Which shows are listed again is for the server to say.
     this.reload();
     this.notices.info(`Only “${part.name}” is blocked again.`);
-  }
-
-  private async offerLarger(entry: BlockEntry, franchise: LargerFranchise): Promise<void> {
-    const message = `“${entry.name}” is blocked. ${moreText(franchise)}`;
-    if (await this.notices.offerBriefly(message, "Block all", UNDO_MS)) await this.widen(entry, franchise);
   }
 
   /** Block the larger franchise instead of the part of it that is blocked now. */
@@ -254,36 +247,23 @@ export class Blocking {
     this.changes.next((_, before) => before);
   }
 
-  /**
-   * Load the shows again once the franchise is known completely.
-   *
-   * @param isAsking Whether it is still of use to know the larger franchise.
-   */
-  private async follow(
-    { id, lookup }: Pick<BlockEntry, "id" | "lookup">,
-    isAsking = () => false,
-    onLarger: (entry: BlockEntry, franchise: LargerFranchise) => void = () => undefined
-  ): Promise<void> {
-    let isIncomplete = lookup.status === "looking-up";
+  /** Load the shows again once the franchise is known completely. */
+  private async follow({ id, lookup }: Pick<BlockEntry, "id" | "lookup">): Promise<void> {
+    if (lookup.status !== "looking-up") return;
     const end = performance.now() + POLL_LIMIT_MS;
-    while ((isIncomplete || isAsking()) && performance.now() < end) {
+    while (performance.now() < end) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       try {
         const { entries } = await firstValueFrom(this.api.blocks());
         const entry = entries.find((one) => one.id === id);
         if (!entry) return;
-        if (isIncomplete && entry.lookup.status !== "looking-up") {
-          isIncomplete = false;
-          this.reload();
-        }
-        if (!isAsking() || entry.wider.status === "looking-up") continue;
-        const larger = largerOf(entry);
-        if (larger) onLarger(entry, larger);
-        isAsking = () => false;
+        if (entry.lookup.status === "looking-up") continue;
       } catch {
         // The season is up to date again when it is loaded the next time.
         return;
       }
+      this.reload();
+      return;
     }
   }
 

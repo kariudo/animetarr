@@ -162,7 +162,7 @@ export class BlockDialog {
           added.entry.exceptions.some((one) => one.anilistId === anilistId) ? [] : [[anilistId, reason] as const]
         )
       );
-      this.dialog.close({ ...added, reasons, hasSeenWider: this.wider() !== null });
+      this.dialog.close({ ...added, reasons });
     } catch (error) {
       this.saveError.set(describeError(error).message);
     } finally {
