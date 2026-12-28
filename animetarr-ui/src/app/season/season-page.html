@@ -1,41 +1,10 @@
 <app-toolbar [season]="current()" (seasonChange)="show($event)" />
 
-<main [attr.aria-busy]="store.state() === 'loading'">
+<main [attr.aria-busy]="state() === 'loading'">
   <p class="cdk-visually-hidden" role="status">{{ announcement() }}</p>
 
   <div class="heading">
     <h1 #heading tabindex="-1">{{ label() }}</h1>
-    @if (store.state() === "ready") {
-      <p class="counts">
-        {{ shows().length === 1 ? "1 show" : shows().length + " shows" }}
-      </p>
-      @if (views().length > 0) {
-        <div class="views" role="group" aria-label="Show only">
-          @for (item of views(); track item.key) {
-            <button
-              type="button"
-              [attr.aria-pressed]="item.key === currentView()"
-              (click)="toggleView(item.key)"
-            >
-              {{ item.name }} <span class="count">{{ item.count }}</span>
-              @if (item.key === currentView()) {
-                <mat-icon svgIcon="close" aria-hidden="true" />
-              }
-            </button>
-          }
-        </div>
-      }
-      @if (musicCount(); as count) {
-        <button mat-button class="music" type="button" (click)="showMusic.set(!showMusic())">
-          {{ showMusic() ? "Hide" : "Show" }} {{ count === 1 ? "1 music video" : count + " music videos" }}
-        </button>
-      }
-      <!-- TheTVDB asks for a link where its data is shown. -->
-      <p class="sources">
-        Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>, shows from
-        <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>
-      </p>
-    }
   </div>
 
   @if (isFarAhead()) {
@@ -68,7 +37,7 @@
     </div>
   }
 
-  @if (store.musicError(); as message) {
+  @if (browse.options().tab === "music" && store.musicError(); as message) {
     <div class="banner" role="status">
       <mat-icon svgIcon="info" aria-hidden="true" />
       <p>The music videos of this season are missing. {{ message }}</p>
@@ -76,7 +45,20 @@
     </div>
   }
 
-  @switch (store.state()) {
+  @if (store.isLoadingEarlier()) {
+    <p class="banner" role="status">
+      <mat-icon svgIcon="info" aria-hidden="true" />
+      Looking for what still airs from earlier seasons. This can take a minute or two.
+    </p>
+  } @else if (store.earlierError(); as message) {
+    <div class="banner" role="status">
+      <mat-icon svgIcon="info" aria-hidden="true" />
+      <p>What still airs from earlier seasons is missing. {{ message }}</p>
+      <button mat-button type="button" (click)="store.reloadEarlier()">Try again</button>
+    </div>
+  }
+
+  @switch (state()) {
     @case ("loading") {
       <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Loading ' + label()" />
       <p class="patience">
@@ -111,18 +93,19 @@
       </div>
     }
     @case ("ready") {
-      <!-- The search and the other filters belong here, once there are any. -->
+      <app-browse-bar />
       <div class="grid">
-        @for (show of shows(); track show.media.id) {
+        @for (show of cards(); track show.media.id) {
           <app-show-card [show]="show" (corrected)="correct($event)" />
         } @empty {
-          <div class="message">
-            <h2>Nothing here</h2>
-            <p>No show of {{ label() }} is in this list.</p>
-            <button mat-stroked-button type="button" (click)="setView(undefined)">Show all</button>
-          </div>
+          <app-no-matches [season]="label()" (changed)="focusHeading()" />
         }
       </div>
+      <!-- TheTVDB asks for a link where its data is shown. -->
+      <p class="sources">
+        Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>, shows from
+        <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>
+      </p>
     }
   }
 </main>

@@ -13,6 +13,8 @@ import type { ListedShow } from "./show-view";
 export class SeasonStore {
   private readonly mismatches = inject(Mismatches);
   readonly season = signal<Season | undefined>(undefined);
+  /** Whether to list what still airs from earlier seasons, which AniList has to be asked for. */
+  readonly withEarlier = signal(false);
 
   /**
    * Choosing another season cancels the request for the last one, so that a
@@ -26,8 +28,35 @@ export class SeasonStore {
   private readonly result = computed(() =>
     this.resource.hasValue() ? this.resource.value() : undefined
   );
+  /** Apart from what it depends on, since a changed match is no reason to load anything. */
+  private readonly hasResult = computed(() => this.result() !== undefined);
+
+  /**
+   * The same season with the shows from earlier ones, once the season itself is
+   * there. So that doesn't have to wait for them, and stays if they fail.
+   */
+  private readonly earlierResource = httpResource<SeasonResult>(() => {
+    const season = this.season();
+    if (!season || !this.withEarlier() || !this.hasResult()) return undefined;
+    return { url: Api.earlierUrl(season), timeout: TIMEOUT_MS };
+  });
+  private readonly earlierResult = computed(() =>
+    this.earlierResource.hasValue() ? this.earlierResource.value() : undefined
+  );
+  readonly isLoadingEarlier = computed(() => this.earlierResource.isLoading());
+  /** Why the shows from earlier seasons are missing, or empty. */
+  readonly earlierError = computed(() => {
+    const error = this.earlierResource.isLoading() ? undefined : this.earlierResource.error();
+    if (error) return describeError(error).message;
+    const continuing = this.earlierResult()?.continuing;
+    return continuing?.status === "error" ? continuing.message : "";
+  });
+
   readonly shows = computed(() =>
-    (this.result()?.shows ?? []).map(
+    [
+      ...(this.result()?.shows ?? []),
+      ...(this.earlierResult()?.shows.filter(({ isContinuing }) => isContinuing) ?? []),
+    ].map(
       (show): ListedShow => ({
         ...show,
         isReported: !isDecided(show.match) && this.mismatches.has(show.media),
@@ -64,19 +93,24 @@ export class SeasonStore {
   /** Show what became of a show after its match was changed. */
   apply(corrected: CorrectedShow): void {
     this.mismatches.forget([corrected]);
-    this.resource.update(
-      (season) =>
-        season && {
-          ...season,
-          shows: season.shows.map((show) =>
-            show.media.id === corrected.media.id ? { ...show, ...corrected } : show
-          ),
-        }
-    );
+    const correct = (season: SeasonResult | undefined) =>
+      season && {
+        ...season,
+        shows: season.shows.map((show) =>
+          show.media.id === corrected.media.id ? { ...show, ...corrected } : show
+        ),
+      };
+    this.resource.update(correct);
+    if (this.earlierResult()) this.earlierResource.update(correct);
   }
 
   /** Load the season again, e.g. after an error. */
   reload(): void {
     this.resource.reload();
+    this.reloadEarlier();
+  }
+
+  reloadEarlier(): void {
+    this.earlierResource.reload();
   }
 }

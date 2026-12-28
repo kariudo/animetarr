@@ -6,6 +6,11 @@
   border-bottom: 1px solid var(--app-line);
   background: color-mix(in srgb, var(--mat-sys-surface) 88%, transparent);
   backdrop-filter: blur(14px);
+
+  // Such as a card of a dashboard, where it would cover a fifth of the shows.
+  @media (max-height: 599px) {
+    position: static;
+  }
 }
 
 header {

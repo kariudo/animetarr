@@ -1,0 +1,284 @@
+import { Location } from "@angular/common";
+import { TestBed } from "@angular/core/testing";
+import { Router } from "@angular/router";
+import type { ShowResult } from "@api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { openApp, PREFERENCES, settle } from "../../testing/app";
+import { matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
+
+const FALL = "/seasons/2026/fall";
+const PAGE = "/dashboard/2026/fall";
+
+const from = (country: string, one: ShowResult): ShowResult => ({
+  ...one,
+  media: { ...one.media, countryOfOrigin: country },
+});
+const SHOWS = [
+  show(1, "Frieren"),
+  { ...show(2, "Akira"), media: media(2, "Akira", { popularity: 900, genres: ["Action"] }) },
+  from("CN", show(3, "Link Click")),
+  from("KR", show(4, "Solo")),
+  movie(5, "A Movie"),
+  music(6, "A Song"),
+];
+
+async function openSeason({ path = PAGE, shows = SHOWS, preferences = PREFERENCES } = {}) {
+  const app = await openApp(path, true, preferences);
+  (await app.requestOf(FALL)).flush(season(shows));
+  await settle();
+  return app;
+}
+
+const titles = () => [...document.querySelectorAll("article h2")].map((title) => title.textContent);
+const address = () => new URLSearchParams(TestBed.inject(Router).url.split("?")[1]);
+
+function field(selector: string): HTMLInputElement | HTMLSelectElement {
+  const element = document.querySelector(selector);
+  if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) return element;
+  throw new Error(`There is no ${selector}.`);
+}
+
+async function type(text: string): Promise<void> {
+  field(".search input").value = text;
+  field(".search input").dispatchEvent(new Event("input"));
+  await settle();
+}
+
+async function select(selector: string, name: string): Promise<void> {
+  const element = field(selector);
+  if (!(element instanceof HTMLSelectElement)) throw new Error("It is not a list.");
+  element.selectedIndex = [...element.options].findIndex((option) => option.text === name);
+  element.dispatchEvent(new Event("change"));
+  await settle();
+}
+
+const back = async () => {
+  TestBed.inject(Location).back();
+  await settle();
+};
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+afterEach(() => vi.useRealTimers());
+
+describe("what is remembered", () => {
+  it("decides what is shown first, and goes into the address", async () => {
+    const app = await openSeason({
+      preferences: { tab: "shows", sort: "title", countries: ["jp", "kr"], hideAdded: true },
+    });
+    expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
+    expect(Object.fromEntries(address())).toEqual({ tab: "shows", sort: "title", country: "jp,kr", added: "hide" });
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("is what the user chose last, and the back button still works", async () => {
+    const app = await openSeason();
+    // The router of a test doesn't follow the history by itself.
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await app.click("Movies 1");
+    expect(titles()).toEqual(["A Movie"]);
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ tab: "movies" });
+    change.flush({});
+    await back();
+    expect(titles()).toEqual(["Akira", "Frieren"]);
+    // Going back is not a choice.
+    app.http.expectNone({ method: "PATCH" });
+    // An address without anything opens what was chosen last.
+    await app.harness.navigateByUrl(PAGE);
+    await settle();
+    expect(address().get("tab")).toBe("movies");
+  });
+
+  it("gives way to an address, which doesn't change it", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=movies&country=kr,jp&sort=nonsense&added=1&score=3` });
+    expect(titles()).toEqual(["A Movie"]);
+    expect(Object.fromEntries(address())).toMatchObject({ tab: "movies", country: "jp,kr", sort: "popularity" });
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("is waited for, but not needed", async () => {
+    const app = await openApp(PAGE, true, null);
+    (await app.requestOf(FALL)).flush(season(SHOWS));
+    await settle();
+    expect(titles()).toEqual([]);
+    (await app.requestOf("/preferences")).flush({ message: "No." }, { status: 500, statusText: "" });
+    await settle();
+    expect(titles()).toEqual(["Akira", "Frieren"]);
+    expect([...address()]).toEqual([]);
+  });
+
+  it("is saved one after the other, and says once if that fails", async () => {
+    const app = await openSeason();
+    await select("#sort", "Title");
+    await select("#sort", "Score");
+    const fail = async () =>
+      (await app.requestOf({ method: "PATCH", url: "/preferences" })).flush({ message: "No." }, { status: 500, statusText: "" });
+    await fail();
+    await settle();
+    expect(app.text()).toContain("it could not be saved for next time");
+    await fail();
+    expect(address().get("sort")).toBe("score");
+  });
+});
+
+describe("productions of other countries", () => {
+  it("are hidden, but mentioned, and one click shows them for now", async () => {
+    const app = await openSeason();
+    expect(app.text()).toContain("2 from China and Korea hidden");
+    await app.click("Show China and Korea");
+    expect(titles()).toHaveLength(4);
+    expect(app.text()).toContain("2 from China and Korea included");
+    app.http.expectNone({ method: "PATCH" });
+    await app.click("Hide China and Korea");
+    expect(titles()).toHaveLength(2);
+  });
+
+  it("can be chosen one by one, which is remembered", async () => {
+    const app = await openSeason();
+    await app.click("Filters");
+    await app.click("Korea 1");
+    expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
+    change.flush({});
+    await app.click("Japan 2");
+    await app.click("Korea 1");
+    // The last one stays.
+    expect(titles()).toEqual(["Solo"]);
+  });
+});
+
+describe("the search", () => {
+  it("applies at once, and goes to the address a little later", async () => {
+    const app = await openSeason();
+    await type("frie");
+    expect(titles()).toEqual(["Frieren"]);
+    expect(address().has("q")).toBe(false);
+    await wait(320);
+    await settle();
+    expect(address().get("q")).toBe("frie");
+    await app.click("Clear the search");
+    expect(titles()).toHaveLength(2);
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("comes from the address, and says where else something was found", async () => {
+    const app = await openSeason({ path: `${PAGE}?q=movie` });
+    expect(field(".search input").value).toBe("movie");
+    expect(app.text()).toContain("Fall 2026 has 4 shows, hidden by the search for “movie” or their country.");
+    await app.click("See 1 movie");
+    expect(titles()).toEqual(["A Movie"]);
+    expect(document.activeElement).toBe(app.query("h1"));
+  });
+});
+
+describe("the filters", () => {
+  it("are counted, can be left one by one or all at once, and are not remembered", async () => {
+    const app = await openSeason();
+    await app.click("Filters");
+    await app.click("Action");
+    await select("app-filter-panel select", "New titles");
+    expect(titles()).toEqual(["Akira"]);
+    expect(address().get("genre")).toBe("Action");
+    expect(app.find("Filters 2 in use")).toBeDefined();
+    await app.click("Remove the filter Action");
+    expect(titles()).toHaveLength(2);
+    expect(document.activeElement).toBe(app.find("Filters 1 in use"));
+    await app.click("Clear filters");
+    expect(app.find("Filters")).toBeDefined();
+    expect([...address().keys()].sort()).toEqual(["added", "country", "sort", "tab"]);
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("say which of them hides everything, and what would help", async () => {
+    const app = await openSeason({ path: `${PAGE}?genre=Action&popularity=1000` });
+    expect(app.text()).toContain(
+      "Fall 2026 has 4 shows, hidden by “Action”, “1,000 users or more”, or their country."
+    );
+    expect(app.find("Clear “1,000 users or more” (1)")).toBeDefined();
+    expect(app.find("Clear “Action”")).toBeUndefined();
+    await app.click("Clear search and filters");
+    expect(titles()).toHaveLength(2);
+  });
+
+  it("hide what was in the library, but not what is added now", async () => {
+    const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", matched(2), true)] });
+    await app.click("Filters");
+    app.query("app-filter-panel mat-checkbox input")?.click();
+    await settle();
+    expect(titles()).toEqual(["Frieren"]);
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ hideAdded: true });
+    await app.click("Add Frieren");
+    (await app.requestOf("/series")).flush({ tvdbId: 1 });
+    await settle();
+    expect(titles()).toEqual(["Frieren"]);
+  });
+
+  it("close with Escape, and give the focus back", async () => {
+    const app = await openSeason();
+    await app.click("Filters");
+    app.query("app-filter-panel")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await settle();
+    expect(app.query("app-filter-panel")).toBeNull();
+    expect(document.activeElement).toBe(app.find("Filters"));
+  });
+});
+
+describe("shows from earlier seasons", () => {
+  const EARLIER = `${FALL}?continuing=true`;
+  const older = { ...show(9, "One Piece"), isContinuing: true };
+
+  it("are only asked for when wanted, without hiding the season meanwhile", async () => {
+    const app = await openSeason();
+    app.http.expectNone(EARLIER);
+    await app.click("Filters");
+    app.query("app-filter-panel mat-checkbox:last-child input")?.click();
+    const request = await app.requestOf(EARLIER);
+    expect(titles()).toHaveLength(2);
+    expect(app.text()).toContain("Looking for what still airs from earlier seasons.");
+    request.flush(season([...SHOWS, older], { continuing: { status: "ok" } }));
+    await settle();
+    expect(titles()).toEqual(["Akira", "Frieren", "One Piece"]);
+    await app.click("Remove the filter With earlier seasons");
+    expect(titles()).toEqual(["Akira", "Frieren"]);
+  });
+
+  it("can be asked for again if they fail", async () => {
+    const app = await openSeason({ path: `${PAGE}?earlier=show` });
+    const continuing = { status: "error", message: "AniList is limiting requests." } as const;
+    (await app.requestOf(EARLIER)).flush(season(SHOWS, { continuing }));
+    await settle();
+    expect(app.text()).toContain("What still airs from earlier seasons is missing. AniList is limiting requests.");
+    expect(titles()).toHaveLength(2);
+    await app.click("Try again");
+    (await app.requestOf(EARLIER)).flush(season([...SHOWS, older], { continuing: { status: "ok" } }));
+    await settle();
+    expect(titles()).toHaveLength(3);
+  });
+
+  it("can have their match changed without loading anything", async () => {
+    const app = await openSeason({ path: `${PAGE}?earlier=show` });
+    (await app.requestOf(EARLIER)).flush(season([...SHOWS, { ...older, match: unmatched }], { continuing: { status: "ok" } }));
+    await settle();
+    await app.click("Fix match of One Piece");
+    await app.requestOf("/matches/9/candidates");
+    await app.click("Hide this show");
+    (await app.requestOf({ method: "PUT", url: "/matches/9" })).flush({ media: older.media, match: matched(9), inLibrary: false, librarySeason: null });
+    await settle();
+    expect(app.find("Add One Piece")).toBeDefined();
+    expect(app.http.match((request) => request.url.startsWith("/seasons"))).toEqual([]);
+  });
+});
+
+describe("many shows", () => {
+  it("are all listed, a part at a time", async () => {
+    const shows = Array.from({ length: 60 }, (_, id) => show(id + 1, `Show ${id}`));
+    await openSeason({ shows });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(titles()).toHaveLength(60);
+    });
+  });
+});

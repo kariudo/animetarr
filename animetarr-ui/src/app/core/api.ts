@@ -10,6 +10,8 @@ import type {
   PasskeyOptionsRequest,
   PasskeySignInInfo,
   PasskeySignInRequest,
+  Preferences,
+  PreferencesChange,
   PublicKeyCredentialRequestOptionsJSON,
   RenamePasskeyRequest,
   SessionInfo,
@@ -39,6 +41,11 @@ export class Api {
   /** For a resource, which cancels the request when the season changes. */
   static seasonUrl({ year, name }: Season): string {
     return `/seasons/${year}/${name}`;
+  }
+
+  /** For a resource: the season with the shows that still air from earlier ones. */
+  static earlierUrl(season: Season): string {
+    return `${Api.seasonUrl(season)}?continuing=true`;
   }
 
   /** For a resource: what a show may be, and what a search finds. */
@@ -110,6 +117,16 @@ export class Api {
 
   version(): Observable<string> {
     return this.http.get<string>("/version");
+  }
+
+  /** The page waits for it, so it gives up soon. */
+  preferences(): Observable<Preferences> {
+    return this.http.get<Preferences>("/preferences", { timeout: 10_000 });
+  }
+
+  /** Only what is given is changed. */
+  changePreferences(change: PreferencesChange): Observable<unknown> {
+    return this.http.patch("/preferences", change, { timeout: 10_000 });
   }
 
   recordVisit(request: SupportVisitRequest): Observable<SupportPromptAnswer> {
