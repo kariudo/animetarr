@@ -73,8 +73,8 @@ export class MatchOverrides {
   }
 
   /** Remember it, so that a season can be shown without looking up each choice. */
-  setTitle(target: MatchTarget, title: string): void {
-    this.titles.set(titleKey(target), { title, checkedAt: Date.now() });
+  setTitle(target: MatchTarget, title: string, checkedAt = Date.now()): void {
+    this.titles.set(titleKey(target), { title, checkedAt });
   }
 
   /**
@@ -156,7 +156,7 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
-/** Matches found within this time are written together, which is much faster. */
+/** Matches found within this time are written together, instead of one by one. */
 const WRITE_DELAY_MS = 1_000;
 /** While the database can't be written, so many are kept in memory. */
 const MAX_UNWRITTEN = 2_000;
