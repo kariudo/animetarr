@@ -1,5 +1,6 @@
 import type { UpstreamError } from "../errors";
 import type { ServiceStatus, Status } from "../models";
+import type { DataLifetime } from "../models/api";
 import type { Radarr } from "./radarr";
 import type { Sonarr } from "./sonarr";
 
@@ -58,6 +59,7 @@ export interface StatusServices {
   radarr?: Pick<Radarr, "check">;
   tvdb: RecentCalls;
   anilist: RecentCalls;
+  dataLifetime?: DataLifetime;
 }
 
 const RADARR_NOT_CONFIGURED: ServiceStatus = {
@@ -83,6 +85,7 @@ export class StatusService {
     const maxAgeMs = refresh ? MIN_INTERVAL_MS : LIFETIME_MS;
     const [sonarr, radarr] = await Promise.all([this.getSonarr(maxAgeMs), this.getRadarr(maxAgeMs)]);
     return {
+      dataLifetime: this.services.dataLifetime ?? "lasting",
       sonarr,
       radarr,
       tvdb: this.services.tvdb.status(),

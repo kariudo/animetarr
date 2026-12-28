@@ -22,8 +22,7 @@ WORKDIR /app
 
 # Don't set defaults for app settings here: they would override the values in a
 # mounted /app/.env. Startup names any required setting that is missing;
-# API_PORT, TVDB_API_KEY, TVDB_PIN, DATA_DIR, MATCH_THRESHOLD, TRUSTED_PROXIES,
-# FRAME_ANCESTORS and PUBLIC_URL are optional.
+# those that are optional are in the README.
 ENV NODE_ENV=production
 # Not a setting: the data directory that is used unless DATA_DIR is set.
 ENV IMAGE_DATA_DIR=/data

@@ -13,6 +13,7 @@
       This season is still far away. Shows are missing, and dates and matches may be wrong.
     </p>
   }
+  <app-data-warning (hidden)="focusHeading()" />
   @for (text of problems(); track text) {
     <div class="banner warn" role="alert">
       <mat-icon svgIcon="warning" aria-hidden="true" />

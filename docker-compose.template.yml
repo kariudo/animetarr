@@ -1,3 +1,4 @@
+# The README explains every setting: https://github.com/kariudo/animetarr#settings
 services:
     animetarr:
         container_name: animetarr
@@ -6,28 +7,33 @@ services:
         ports:
             - '3000:3000/tcp'
         environment:
-            - API_PORT=3000
-            - SONARR_API_BASE_URL=https://sonarr.home.host.local/api/v3
+            - PASSWORD=aLittleS3curity
+            - SONARR_API_BASE_URL=https://sonarr.home.example.com/api/v3
             - SONARR_API_KEY=YOURSONARRAPIKEY
             - SONARR_QUALITY_PROFILE_ID=3
             - SONARR_BASE_PATH=/downloads/anime/
-            - PASSWORD=aLittleS3curity
-            # Optional: Radarr, for movies. Set all four, or none.
-            # - RADARR_API_BASE_URL=https://radarr.home.host.local/api/v3
+            # Radarr, for movies. Set all four, or none.
+            # - RADARR_API_BASE_URL=https://radarr.home.example.com/api/v3
             # - RADARR_API_KEY=YOURRADARRAPIKEY
             # - RADARR_QUALITY_PROFILE_ID=4
             # - RADARR_BASE_PATH=/downloads/anime-movies/
-            # Optional: your own TheTVDB key. Animetarr has a built-in one.
-            # - TVDB_API_KEY=YOURTVDBKEY
+            # When Radarr starts to look for a movie: announced, inCinemas or
+            # released, which is the default.
+            # - RADARR_MINIMUM_AVAILABILITY=released
             # The name of the service of your reverse proxy, if any. Without it,
             # visitors of the proxy can keep you from signing in.
             # - TRUSTED_PROXIES=caddy
-            # Optional: the address of a dashboard, such as Home Assistant, that
-            # shows Animetarr in a frame.
-            # - FRAME_ANCESTORS=https://ha.home.example.com
-            # Optional: the address at which you open Animetarr, to sign in with
-            # passkeys. It needs HTTPS and a domain name.
+            # The address at which you open Animetarr, to sign in with passkeys.
+            # It needs HTTPS and a domain name.
             # - PUBLIC_URL=https://animetarr.home.example.com
+            # The address of a dashboard, such as Home Assistant, that shows
+            # Animetarr in a frame.
+            # - FRAME_ANCESTORS=https://ha.home.example.com
+            # Matches that are less sure than this need review (1 to 100).
+            # - MATCH_THRESHOLD=85
+            # Your own TheTVDB key. Animetarr has a built-in one.
+            # - TVDB_API_KEY=YOURTVDBKEY
+            # - TVDB_PIN=YOURSUBSCRIBERPIN
         # Keeps your data when the container is recreated, e.g. by an update.
         volumes:
             - animetarr-data:/data

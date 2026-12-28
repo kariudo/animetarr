@@ -1,3 +1,5 @@
+import type { DataLifetime } from "./api";
+
 export type ServiceState =
   | "connected"
   /** It can't be reached, doesn't answer, or answers with an error. */
@@ -31,6 +33,8 @@ export interface ServiceStatus {
 }
 
 export interface Status {
+  /** How long saved data lasts, so that the UI can tell if it needs a volume. */
+  dataLifetime: DataLifetime;
   sonarr: ServiceStatus;
   radarr: ServiceStatus;
   tvdb: ServiceStatus;

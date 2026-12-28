@@ -33,6 +33,7 @@ import { AcceptMatch, type ChangedMatch } from "./accept-match";
 import { AddShow } from "./add-show";
 import { Browse } from "./browse";
 import { BrowseBar } from "./browse-bar";
+import { DataWarning } from "./data-warning";
 import { nameOf } from "./heading";
 import { NoMatches } from "./no-matches";
 import { SeasonStore } from "./season-store";
@@ -68,6 +69,7 @@ const CARDS_AT_ONCE = 24;
   selector: "app-season-page",
   imports: [
     BrowseBar,
+    DataWarning,
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
@@ -78,7 +80,7 @@ const CARDS_AT_ONCE = 24;
   ],
   providers: [Browse, SeasonStore],
   templateUrl: "./season-page.html",
-  styleUrl: "./season-page.scss",
+  styleUrls: ["./season-page.scss", "./banner.scss"],
 })
 export class SeasonPage {
   private readonly router = inject(Router);
