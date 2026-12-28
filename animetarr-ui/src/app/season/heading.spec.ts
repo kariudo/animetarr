@@ -202,6 +202,7 @@ describe("the menu of a certain match", () => {
     await app.click("About this season");
     await app.shows("From AniList");
     expect(details()?.hasAttribute("open")).toBe(true);
+    expect(document.activeElement).toBe(details()?.querySelector("summary"));
     // Plain text, whatever is in it.
     expect(details()?.textContent).toContain(story);
     await app.click("Close");

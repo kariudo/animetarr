@@ -23,7 +23,8 @@ export class ShowDialogs {
       data: { show, withSeason },
       width: "640px",
       maxWidth: "calc(100vw - 16px)",
-      autoFocus: "dialog",
+      // Which also scrolls to it.
+      autoFocus: withSeason ? "summary" : "dialog",
     });
   }
 
