@@ -8,11 +8,11 @@ import { DomSanitizer } from "@angular/platform-browser";
 import { IS_FRAMED } from "../core/framed";
 import { Notices } from "../core/notices";
 import { type Named, nameOf } from "./heading";
-import { trailerIdOf, youtubeLink } from "./show-view";
+import { trailerIdOf, trailerSearch, youtubeLink } from "./show-view";
 
 /**
- * Plays a trailer. YouTube is only contacted while this is open, and closing it
- * removes the player, which stops the video.
+ * Plays a trailer, or tells how to look for one. YouTube is only contacted while
+ * this is open, and closing it removes the player, which stops the video.
  *
  * YouTube refuses to play for a page that hides where it is. So this frame, and
  * nothing else, tells it the origin of this server, without the path.
@@ -32,17 +32,20 @@ import { trailerIdOf, youtubeLink } from "./show-view";
           [src]="player"
         ></iframe>
       }
-      <p>Some videos only play on YouTube itself.</p>
+      <p>
+        {{ player ? "Some videos only play on YouTube itself." : "AniList has no trailer of it, but YouTube may." }}
+        @if (isFramed) {
+          If YouTube doesn't open from here, copy the link.
+        }
+      </p>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      @if (link) {
-        <a mat-button target="_blank" rel="noopener" [href]="link">
-          <mat-icon svgIcon="open-in-new" />Open on YouTube
-        </a>
-        @if (isFramed) {
-          <button mat-button type="button" (click)="copyLink(link)">Copy link</button>
-        }
+      @if (isFramed) {
+        <button mat-button type="button" (click)="copyLink()">Copy link</button>
       }
+      <a mat-button target="_blank" rel="noopener" [href]="link">
+        <mat-icon svgIcon="open-in-new" />{{ player ? "Open on YouTube" : "Search on YouTube" }}
+      </a>
       <button mat-button mat-dialog-close type="button">Close</button>
     </mat-dialog-actions>
   `,
@@ -75,7 +78,7 @@ export class TrailerDialog {
   private readonly show = inject<Named>(MAT_DIALOG_DATA);
   protected readonly title = nameOf(this.show);
   private readonly id = trailerIdOf(this.show.media);
-  protected readonly link = this.id && youtubeLink(this.id);
+  protected readonly link = this.id ? youtubeLink(this.id) : trailerSearch(this.show.media);
   /**
    * A dashboard may restrict what its frames open, such as Home Assistant does.
    * YouTube refuses to appear in a tab with such restrictions.
@@ -88,8 +91,8 @@ export class TrailerDialog {
       `https://www.youtube-nocookie.com/embed/${this.id}?autoplay=1&rel=0`
     );
 
-  protected copyLink(link: string): void {
-    const isCopied = this.clipboard.copy(link);
-    this.notices.info(isCopied ? "The link was copied." : `The link could not be copied. It is ${link}`);
+  protected copyLink(): void {
+    const isCopied = this.clipboard.copy(this.link);
+    this.notices.info(isCopied ? "The link was copied." : `The link could not be copied. It is ${this.link}`);
   }
 }

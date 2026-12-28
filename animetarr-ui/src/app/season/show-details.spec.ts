@@ -38,6 +38,26 @@ describe("the details of a show", () => {
     ]);
   });
 
+  it("tell links with the same name apart, by as little of the address as it takes", () => {
+    const externalLinks = [
+      { site: "Official Site", url: "https://www.show.test/" },
+      { site: "Official Site", url: "https://show-en.test/" },
+      { site: "Twitter", url: "https://x.com/show" },
+      { site: "Twitter", url: "https://x.com/show_en/" },
+      { site: "Twitter", url: "https://x.com/show" },
+      { site: "YouTube", url: "https://youtube.com/playlist?list=1" },
+      { site: "YouTube", url: "https://youtube.com/playlist?list=2" },
+    ];
+    expect(linksOf(media(1, "A", { siteUrl: null, externalLinks })).map(({ name }) => name)).toEqual([
+      "Official Site (show.test)",
+      "Official Site (show-en.test)",
+      "Twitter (x.com/show)",
+      "Twitter (x.com/show_en)",
+      "YouTube (youtube.com/playlist?list=1)",
+      "YouTube (youtube.com/playlist?list=2)",
+    ]);
+  });
+
   it("link to its pages", () => {
     const externalLinks = [{ site: "Official Site", url: "https://show.test" }, { site: "X", url: null }];
     expect(linksOf(media(1, "A", { siteUrl: "https://anilist.co/anime/1", idMal: 2, externalLinks }))).toEqual([

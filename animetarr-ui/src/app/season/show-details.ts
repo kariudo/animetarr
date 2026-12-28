@@ -86,11 +86,30 @@ export interface Link {
   url: string;
 }
 
-/** Its pages elsewhere. */
+/** The parts of an address that tell links with the same name apart, the shortest first. */
+const ADDRESSES: readonly ((url: URL) => string)[] = [
+  ({ hostname }) => hostname.replace(/^www\./, ""),
+  (url) => ADDRESSES[0](url) + url.pathname.replace(/\/$/, ""),
+  (url) => ADDRESSES[1](url) + url.search,
+];
+
+/** Such as "Twitter (x.com/show_en)", if there is more than one of that name. */
+function withAddress(link: Link, links: readonly Link[]): Link {
+  const same = links.filter(({ name }) => name === link.name).map(({ url }) => new URL(url));
+  if (same.length < 2) return link;
+  const isClear = (address: (url: URL) => string) => new Set(same.map(address)).size === same.length;
+  const address = ADDRESSES.find(isClear) ?? (({ href }: URL) => href);
+  return { ...link, name: `${link.name} (${address(new URL(link.url))})` };
+}
+
+/** Its pages elsewhere, each once. */
 export function linksOf({ siteUrl, idMal, externalLinks }: Media): Link[] {
-  return [
+  const all = [
     ...(siteUrl ? [{ name: "AniList", url: siteUrl }] : []),
     ...(idMal ? [{ name: "MyAnimeList", url: `https://myanimelist.net/anime/${idMal}` }] : []),
-    ...externalLinks.flatMap(({ site, url }) => (url ? [{ name: site, url }] : [])),
+    // The server only lets addresses of the web through.
+    ...externalLinks.flatMap(({ site, url }) => (url && URL.canParse(url) ? [{ name: site, url }] : [])),
   ];
+  const links = all.filter(({ url }, index) => all.findIndex((other) => other.url === url) === index);
+  return links.map((link) => withAddress(link, links));
 }

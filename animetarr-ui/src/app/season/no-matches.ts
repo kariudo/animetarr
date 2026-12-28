@@ -81,6 +81,11 @@ export class NoMatches {
         label: `See ${countOf(tabs[key], key)}`,
         go: () => this.browse.prefer({ tab: key }),
       })),
+      // Or only from a country that is hidden.
+      ...(isNarrowed ? this.browse.foreignTabs() : []).map(({ tab, count, from, keys }) => ({
+        label: `See ${countOf(count, tab)} from ${from}`,
+        go: () => this.browse.visit(tab, keys),
+      })),
       // What would help on its own, or is the first step.
       ...this.reasons()
         .filter(({ alone, isCountry }) => alone > 0 || (!isCountry && !this.canClearAll()))

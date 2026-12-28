@@ -5,10 +5,16 @@
   gap: 12px 24px;
   margin-bottom: 16px;
 
+  // The tabs have a line of their own, and the summary follows the controls.
   @media (max-width: 1359px) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 24px;
     margin-bottom: 12px;
+  }
+
+  @media (max-width: 1099px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -30,6 +36,10 @@ mat-icon {
 
 nav {
   position: relative;
+
+  @media (max-width: 1359px) {
+    grid-column: 1 / -1;
+  }
 
   // Only a sign. The tabs are moved by swiping, or with the keyboard.
   > mat-icon {
@@ -229,7 +239,8 @@ nav {
     }
 
     // Leaves room for typing. It can still be reached with the keyboard.
-    .search:focus-within ~ & {
+    .search:focus-within ~ &,
+    .search:has(input:not(:placeholder-shown)) ~ & {
       width: 52px;
 
       select {
@@ -240,6 +251,7 @@ nav {
 }
 
 .filters {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -276,6 +288,13 @@ nav {
 }
 
 .badge {
+  // At the corner of the button, which would take the room of the search.
+  @media (max-width: 479px) {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+  }
+
   min-width: 20px;
   border-radius: 10px;
   font-size: 0.75rem;
@@ -303,6 +322,12 @@ nav {
   font-size: 0.875rem;
   color: var(--mat-sys-on-surface-variant);
 
+  @media (min-width: 1100px) and (max-width: 1359px) {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 40px;
+  }
+
   .total {
     font-weight: 600;
     color: var(--mat-sys-on-surface);
@@ -326,6 +351,17 @@ nav {
 
   &:hover {
     text-decoration: underline;
+  }
+}
+
+.elsewhere {
+  font-weight: 500;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:hover {
+    color: var(--mat-sys-on-surface);
   }
 }
 
