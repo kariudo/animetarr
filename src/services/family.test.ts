@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { RECORDED } from "../testing/families";
 import {
-  familyName,
   familyOf,
   type FamilyShow,
   familyWords,
   growFamily,
   isCrossover,
+  nameFamily,
   startFrom,
 } from "./family";
 
@@ -226,16 +226,29 @@ describe("what a family is a part of", () => {
   });
 
   it.each([
-    [["Pokémon: To Be a Pokémon Master"], ["pokemon"], "Pokémon"],
-    [["Yu-Gi-Oh!: The Dark Side of Dimensions"], ["yu", "gi", "oh"], "Yu-Gi-Oh!"],
-    [["GANSO! BanG Dream Chan"], ["bang", "dream"], "BanG Dream"],
-    [["Fate/Zero", "Fate/Grand Order"], ["fate"], "Fate"],
-    [["KIRA☆PRECURE", "Precure Miracle Leap", "Yes! Precure 5"], ["precure"], "Precure"],
-    [["Zeta", "Code Geass: Akito the Exiled"], ["geass", "code"], "Code Geass"],
-    [["Zeta"], ["code"], undefined],
-    [["Zeta"], [], undefined],
-  ])("is called what the titles have in common: %s", (titles, english, name) => {
-    expect(familyName(titles, { romaji: [], english })).toBe(name);
+    [["Dragon Ball", "Dragon Ball Super: Beerus"], ["dragon", "ball"], "Dragon Ball"],
+    [["Yu-Gi-Oh! Duel Monsters", "Yu-Gi-Oh! VRAINS"], ["yu", "gi", "oh"], "Yu-Gi-Oh!"],
+    [["The Apothecary Diaries", "The Apothecary Diaries Season 2"], ["apothecary", "diaries"], "The Apothecary Diaries"],
+    [["Hunter x Hunter", "Hunter x Hunter: Phantom Rouge"], ["hunter", "x"], "Hunter x Hunter"],
+    [["Re:ZERO -Starting Life-"], ["re", "zero", "starting", "life"], "Re:ZERO -Starting Life-"],
+    [["Hell's Paradise: Jigokuraku"], ["hells", "paradise"], "Hell's Paradise"],
+    [["K", "K: SEVEN STORIES"], ["seven", "stories"], "K"],
+    [["Bakemonogatari", "Monogatari Series Second Season"], [], "Bakemonogatari"],
+  ])("is called what the titles share, as the oldest series writes it: %s", (titles, english, name) => {
+    // In another order, and with an older film.
+    const members = titles.map((title, index) => startFrom(index + 2, title, "TV")).reverse();
+    expect(nameFamily([startFrom(1, "Some Film", "MOVIE"), ...members], { romaji: [], english })).toBe(name);
+  });
+
+  it.each([
+    [223, "Dragon Ball"],
+    [ONE_PIECE, "ONE PIECE"],
+    [CONAN, "Detective Conan"],
+    [8888, "Code Geass: Akito the Exiled"],
+    [14467, "K"],
+  ])("names recorded families: %s", (id, name) => {
+    const { members, words } = family(id);
+    expect(nameFamily([...members.values()], words)).toBe(name);
   });
 
   it.each([

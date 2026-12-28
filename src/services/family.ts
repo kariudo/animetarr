@@ -224,35 +224,28 @@ export function isCrossover(title: Titles, words: FamilyWords): boolean {
 }
 
 /**
- * What to call a family: how its titles write the words that they share, such as
- * "Yu-Gi-Oh!". Of several ways, the most common one.
+ * What to call a family: the title of its oldest series, up to the last of the
+ * words that the titles share, such as "Yu-Gi-Oh!" or "Umamusume". All of it if it
+ * doesn't have them, like "Bakemonogatari".
  */
-export function familyName(titles: string[], { romaji, english }: FamilyWords): string | undefined {
+export function nameFamily(members: FamilyMember[], { romaji, english }: FamilyWords): string {
+  const series = members.filter(({ format }) => format === "TV");
+  const oldest = (series.length > 0 ? series : members).reduce((one, other) => (other.id < one.id ? other : one));
+  const { title } = oldest;
   for (const words of [english, romaji]) {
-    const counts = new Map<string, number>();
-    for (const title of words.length > 0 ? titles : []) {
-      const name = shortestWith(words, title);
-      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const missing = new Set(words);
+    let end = 0;
+    for (const { 0: part, index } of title.matchAll(/[\p{L}\p{M}\p{N}'’]+/gu)) {
+      // What comes next can repeat them: "Hunter x Hunter".
+      if (missing.size === 0 && !wordsOf(part).every((word) => words.includes(word))) break;
+      for (const word of wordsOf(part)) missing.delete(word);
+      end = index + part.length;
     }
-    const [best] = [...counts].sort((a, b) => b[1] - a[1]);
-    if (best) return best[0];
+    if (words.length === 0 || missing.size > 0) continue;
+    const rest = title.slice(end);
+    return /[\p{L}\p{N}]/u.test(rest) ? title.slice(0, end) + (/^[!?]+/.exec(rest)?.[0] ?? "") : title;
   }
-  return undefined;
-}
-
-/** The shortest part of a title that has all of these words. */
-function shortestWith(words: string[], title: string): string | undefined {
-  const parts = [...title.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  for (let length = 1; length <= parts.length; length++) {
-    for (let first = 0; first + length <= parts.length; first++) {
-      const last = parts[first + length - 1];
-      const end = last.index + last[0].length;
-      const text = title.slice(parts[first].index, end);
-      const has = new Set(wordsOf(text));
-      if (words.every((word) => has.has(word))) return text + (/^[!?]+/.exec(title.slice(end))?.[0] ?? "");
-    }
-  }
-  return undefined;
+  return title;
 }
 
 export interface Family {

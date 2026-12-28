@@ -8,6 +8,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type Database, openDatabase, StorageError, isRefusal } from "./db";
 import { APPLICATION_ID, MIGRATIONS } from "./migrations";
+import { BlockStore } from "./blockStore";
 
 function newFile(): string {
   const dir = mkdtempSync(join(tmpdir(), "animetarr-db-"));
@@ -52,6 +53,16 @@ describe("openDatabase", () => {
     const db = open(path);
     expect(db.prepare("SELECT tvdb_id FROM match_override").all()).toHaveLength(1);
     expect(db.prepare("SELECT reasons, inputs FROM match_cache").all()).toEqual([]);
+  });
+
+  it("keeps the names of older block entries, which the user may have chosen", () => {
+    const path = newFile();
+    const old = open(path, MIGRATIONS.slice(0, 6));
+    old.exec("INSERT INTO block_entry (anilist_id, name, created_at) VALUES (21, 'Pirates', 1)");
+    old.close();
+    expect(new BlockStore(open(path)).getAll()).toEqual([
+      { id: 21, name: "Pirates", createdAt: 1, hasOwnName: true, hasDeclinedWider: false, exceptions: [] },
+    ]);
   });
 
   it("runs only the missing migrations and keeps the data", () => {
