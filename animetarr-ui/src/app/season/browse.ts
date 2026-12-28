@@ -96,6 +96,12 @@ export class Browse {
     );
   });
 
+  /**
+   * Another page may still be loading, such as the one to sign in. Changing the
+   * address now would keep the user from getting there.
+   */
+  private readonly isLeaving = computed(() => this.router.currentNavigation() !== null);
+
   constructor() {
     void this.preferences.load();
     effect(() => {
@@ -108,7 +114,7 @@ export class Browse {
     });
     effect((onCleanup) => {
       const query = this.query();
-      if (query.trim() === this.written) return;
+      if (query.trim() === this.written || this.isLeaving()) return;
       this.typing = setTimeout(() => {
         this.written = query.trim();
         this.go({ q: this.written || null }, true);
@@ -117,7 +123,7 @@ export class Browse {
     });
     // Otherwise, going back would show what was remembered last, not what was there.
     effect(() => {
-      if (this.preferences.state() !== "known" || this.missing().length === 0) return;
+      if (this.preferences.state() !== "known" || this.missing().length === 0 || this.isLeaving()) return;
       const all = write({ ...untracked(this.preferences.saved), ...this.fromAddress().remembered });
       untracked(() => this.go(all, true));
     });

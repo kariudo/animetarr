@@ -108,8 +108,7 @@ describe("loading a season", () => {
   it("goes to the sign-in page when the session has ended", async () => {
     const app = await openApp("/dashboard/2026/fall");
     (await app.requestOf(FALL)).flush({ message: "Sign in first." }, { status: 401, statusText: "" });
-    await settle();
-    expect(app.text()).toContain("Your session has ended.");
+    await app.shows("Your session has ended.");
     expect(document.activeElement).toBe(app.query("input[name=password]"));
   });
 });

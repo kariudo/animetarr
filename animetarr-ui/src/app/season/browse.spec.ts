@@ -108,6 +108,14 @@ describe("what is remembered", () => {
     expect([...address()]).toEqual([]);
   });
 
+  it("doesn't get in the way of the sign-in page", async () => {
+    const app = await openApp(PAGE, true, null);
+    const preferences = await app.requestOf("/preferences");
+    (await app.requestOf(FALL)).flush({ message: "Sign in first." }, { status: 401, statusText: "" });
+    preferences.flush(PREFERENCES);
+    await app.shows("Your session has ended.");
+  });
+
   it("is saved one after the other, and says once if that fails", async () => {
     const app = await openSeason();
     await select("#sort", "Title");
@@ -161,6 +169,23 @@ describe("the search", () => {
     await app.click("Clear the search");
     expect(titles()).toHaveLength(2);
     app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("doesn't keep the user from another page that is still loading", async () => {
+    await openSeason();
+    await type("frie");
+    let load: (() => void) | undefined;
+    const isLoaded = new Promise<void>((resolve) => (load = resolve));
+    const router = TestBed.inject(Router);
+    const settings = router.config.find(({ path }) => path === "settings");
+    if (!settings) throw new Error("There are no settings.");
+    settings.canActivate = [() => isLoaded.then(() => true)];
+    const opening = router.navigateByUrl("/settings");
+    await wait(350);
+    load?.();
+    expect(await opening).toBe(true);
+    await settle();
+    expect(router.url).toBe("/settings");
   });
 
   it("comes from the address, and says where else something was found", async () => {
