@@ -43,16 +43,20 @@
       <h2 #title tabindex="-1" [id]="'show-' + media().id">
         <span class="title">{{ heading().title }}</span>
         @if (heading().season; as season) {
-          &ngsp;<span class="season" [class.unknown]="heading().isSeasonUnknown">{{ season }}</span>
+          <!-- The chip below shows a known one. It belongs to the name of the card, so it is read here. -->
+          &ngsp;<span [class]="heading().isSeasonUnknown ? 'unknown' : 'cdk-visually-hidden'">{{ season }}</span>
         }
       </h2>
       @if (heading().detail; as detail) {
         <p class="original" [class.telling]="isCertain()" [attr.lang]="heading().isDetailRomaji ? 'ja-Latn' : null" [title]="detail">{{ detail }}</p>
       }
       <p class="facts">
-        <span class="category">{{ category() }}</span>
+        @if (heading().season && !heading().isSeasonUnknown) {
+          <span class="season" aria-hidden="true">{{ heading().season }}</span>
+        }
+        <span class="fact category">{{ category() }}</span>
         @for (fact of facts(); track fact) {
-          <span>{{ fact }}</span>
+          <span class="fact">{{ fact }}</span>
         }
       </p>
     </header>

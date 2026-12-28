@@ -128,22 +128,13 @@ h2:focus-visible .title {
   overflow-wrap: anywhere;
 }
 
-.season {
-  padding: 1px 8px;
-  border-radius: 10px;
+.unknown {
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.5;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--mat-sys-on-surface-variant);
-  background: var(--app-quiet-surface);
-
-  &.unknown {
-    padding: 0;
-    font-weight: 400;
-    background: none;
-  }
 }
 
 .original {
@@ -165,12 +156,41 @@ h2:focus-visible .title {
 }
 
 .facts {
+  --gap: 14px;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--gap);
+  // Cuts off the dot before the first one of a line.
+  overflow-x: clip;
   margin-top: 4px;
   font-size: 0.8125rem;
   color: var(--mat-sys-on-surface-variant);
 
-  span + span::before {
-    content: " · ";
+  .fact {
+    position: relative;
+  }
+
+  .fact + .fact::before {
+    content: "·";
+    position: absolute;
+    left: calc(-1 * var(--gap));
+    width: var(--gap);
+    text-align: center;
+  }
+
+  .season {
+    margin-right: -6px;
+    padding: 0 8px;
+    // Only seen in forced colors.
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    background: var(--app-quiet-surface);
   }
 
   .category {

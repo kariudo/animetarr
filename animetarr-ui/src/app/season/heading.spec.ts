@@ -217,6 +217,24 @@ describe("the list", () => {
   });
 });
 
+describe("the season on a card", () => {
+  it.each([
+    ["a later one", matched(9, "Elf", 2), "Elf Season 2", "Season 2"],
+    ["the specials", matched(9, "Elf", 0), "Elf Specials", "Specials"],
+    ["one that is not known", matched(9, "Elf", null), "Elf Season not known", undefined],
+    ["none, for a movie", matchedMovie("matched"), "On TMDB", undefined],
+  ])("is seen before the format, but read with the title: %s", async (_, match, name, chip) => {
+    const app = await openApp("/dashboard/2026/fall");
+    (await app.requestOf("/seasons/2026/fall")).flush(season([show(1, "Elf", match)]));
+    await settle();
+    expect(app.query("article h2")?.textContent.replace(/\s+/g, " ").trim()).toBe(name);
+    const [first] = app.query("article .facts")?.children ?? [];
+    expect(first.getAttribute("aria-hidden")).toBe(chip ? "true" : null);
+    if (chip) expect(first.textContent).toBe(chip);
+    else expect(first.classList).toContain("category");
+  });
+});
+
 describe("the menu of a certain match", () => {
   async function openSeason(shows: ShowResult[]) {
     const app = await openApp("/dashboard/2026/fall");
