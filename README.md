@@ -278,7 +278,11 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says that instead. The button next to it leads to the trailer on YouTube.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says that instead. The button next to it plays the trailer. With a magnifying glass instead, AniList has no trailer, and it leads to a search on YouTube.
+
+A card also shows the score on AniList and how many of its users have the show on a list. **More** opens the whole description with every title, the genres, the studio, when the next episode airs, and links to other sites.
+
+Trailers come from YouTube, which is contacted when you play one, and not before. It then learns your IP address and the address of your Animetarr, such as `https://animetarr.home.example.com`, without which it refuses to play. The player is the one at `youtube-nocookie.com`. In a frame of Home Assistant, press play in the player itself. "Open on YouTube" may not work from there, because of how it restricts its frames; use "Copy link" then.
 
 The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review is counted above them.
 
