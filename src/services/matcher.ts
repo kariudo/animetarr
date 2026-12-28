@@ -117,6 +117,7 @@ export class Matcher {
   /** End what runs in the background. Call this before the database is closed. */
   stop(): void {
     this.titles.stop();
+    this.services.cache.stop();
   }
 
   /**
