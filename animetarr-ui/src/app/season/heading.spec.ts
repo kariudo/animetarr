@@ -82,12 +82,14 @@ describe("what a show is about", () => {
   it("has what AniList says about the season apart, unless that adds nothing", () => {
     const season = (...[match, text, continuity]: Parameters<typeof about>) => seasonTextOf(about(match, text, continuity));
     const sequel = matched(9, "Elf", 2);
-    expect(season(sequel, story)).toEqual({ label: "About this season", text: story, isSpoiler: true });
+    expect(season(sequel, story)).toEqual({ label: "About this season", text: story, isSpoiler: true, isRetelling: false });
     expect(season(matched(9, "Elf", 0), story)?.label).toBe("About this special");
     // The second half of a first season.
     expect(season(matched(9, "Elf", 1), story)?.label).toBe("About this season");
-    expect(season(matched(9, "Elf", 1), story, "new")).toBeUndefined();
-    expect(season(matchedMovie("matched"), story)).toBeUndefined();
+    const retelling = { label: "AniList's description", text: story, isSpoiler: false, isRetelling: true };
+    expect(season(matched(9, "Elf", 1), story, "new")).toEqual(retelling);
+    expect(season(matchedMovie("matched"), story)).toEqual(retelling);
+    expect(season(matched(9, "Elf", 1), "An elf travels after the king is dead.", "new")).toBeUndefined();
     for (const text of [
       null,
       "The second season of Elf!",
@@ -95,16 +97,39 @@ describe("what a show is about", () => {
       "The second cour of the third season of Elf.",
       "The final season of Elf.",
       "Sequel to Elf.",
+      "The second season of Dr. ELF.",
       "An elf travels, after the king is dead.",
     ]) {
       expect(season(sequel, text)).toBeUndefined();
     }
     expect(season(sequel, "The second season of Elf.\n\nNote: It is made by someone else.")).toBeDefined();
-    expect(seasonTextOf(show(1, "Elf", sequel))).toBeUndefined();
+    expect(season(sequel, "The second season of Elf. She finds her father.")).toBeDefined();
+    expect(season(sequel, "Sequel to “Elf.” She finds her father.")).toBeDefined();
+    expect(season(sequel, null)).toBeUndefined();
+  });
+
+  it("is AniList's text for a first season if the other one says next to nothing", () => {
+    const long = "An elf travels. ".repeat(10);
+    const sourceOf = (show: ShowResult, description: string) =>
+      textOf({ ...show, match: described(show.match, description) }).source;
+    const first = about(matched(9, "Elf", 1), long, "new");
+    expect(sourceOf(first, "Upcoming entry in the Elf series.")).toBe("AniList");
+    expect(seasonTextOf({ ...first, match: described(first.match, "Upcoming entry in the Elf series.") })).toBeUndefined();
+    expect(sourceOf(first, "x".repeat(100))).toBe("TheTVDB");
+    expect(sourceOf(about(matched(9, "Elf", 1), "Not much longer than it.", "new"), "Upcoming entry in it.")).toBe("TheTVDB");
+    for (const other of [
+      about(matched(9, "Elf", 2), long, "new"),
+      about(matched(9, "Elf", 1), long, "sequel"),
+      about(matched(9, "Elf", 1), long, "spin-off"),
+      about(doubtful(9, "Elf", 1), long, "new"),
+      about(matchedMovie("matched"), long, "new"),
+    ]) {
+      expect(sourceOf(other, "Upcoming entry.")).not.toBe("AniList");
+    }
   });
 
   it("has both texts to judge a guess by", () => {
-    expect(seasonTextOf(about(doubtful(9, "Elf", 1), story, "new"))).toEqual({ label: "About “Elf 2”", text: story, isSpoiler: false });
+    expect(seasonTextOf(about(doubtful(9, "Elf", 1), story, "new"))).toEqual({ label: "About “Elf 2”", text: story, isSpoiler: false, isRetelling: false });
     expect(seasonTextOf(about(doubtful(9, "Elf", 2), story))?.isSpoiler).toBe(true);
   });
 });
@@ -251,6 +276,20 @@ describe("the menu of a certain match", () => {
     expect(details()?.textContent).toContain(story);
     await app.click("Close");
     expect(document.activeElement).toBe(app.find("About the match of Elf, season 2"));
+  });
+
+  it("doesn't have AniList's text for a new show, which is folded up in the details", async () => {
+    const match = described(matched(9, "Elf"), "An elf travels after the king is dead.");
+    const app = await openSeason([{ ...show(1, "Elf", match), media: media(1, "Elf", { description: "She was at his side for ten years." }) }]);
+    await app.click("About the match of Elf");
+    expect(app.query(".panel")?.textContent).not.toContain("description");
+    document.querySelector<HTMLElement>(".cdk-overlay-backdrop")?.click();
+    await app.click("More about Elf");
+    await app.shows("AniList's description");
+    const details = app.query("mat-dialog-container details");
+    expect(details?.hasAttribute("open")).toBe(false);
+    expect(details?.textContent).toContain("She was at his side for ten years.");
+    expect(details?.textContent).not.toContain("give away");
   });
 
   it("isn't there for a guess, whose card says what its text is about", async () => {

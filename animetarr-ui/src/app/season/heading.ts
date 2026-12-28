@@ -122,18 +122,41 @@ export function textOf(show: Named): ShowText {
   if (!isMatched || isReported || !match.description) {
     return { text: descriptionOf(media), source: "AniList", isSuggestion: false };
   }
+  const own = descriptionOf(media);
+  if (isCertain(show) && isFirstSeason(show) && isTooShort(match.description, own)) {
+    return { text: own, source: "AniList", isSuggestion: false };
+  }
   const source = match.target.kind === "movie" ? "TMDB" : "TheTVDB";
   return { text: match.description, source, isSuggestion: !isCertain(show) };
 }
 
+/** Of a new show, whose text on AniList can't give away what happened before. */
+function isFirstSeason({ media, match }: Named): boolean {
+  return media.continuity === "new" && match.target?.kind === "series" && match.target.season === 1;
+}
+
+/** Such as "Upcoming 24th entry in the Pretty Cure series." Those from 100 characters on do tell something. */
+function isTooShort(text: string, other: string): boolean {
+  return text.length < 100 && withoutSource(other).length >= text.length * 1.5;
+}
+
+/** AniList often ends with who wrote it. */
+function withoutSource(text: string): string {
+  return text.replace(/\(source:[^)]*\)/gi, "").trim();
+}
+
 /** A text that only says which season it is, such as "The second season of Frieren." */
-const NO_NEWS = /^(the )?([\w-]+ ){1,3}(seasons?|part|cour|half) of .{1,120}$|^(sequel (series )?to|continuation of) .{1,120}$/i;
+const NO_NEWS = /^((the )?([\w-]+ ){1,3}(seasons?|part|cour|half) of|sequel (series )?to|continuation of) .{1,120}$/i;
+/** The end of a sentence with another one after it, but not "Dr. STONE". */
+const NEXT_SENTENCE = /(?<!\b(dr|mr|mrs|ms|st|vs|no|vol))[.!?…]["”’)]*\s+\S/i;
 
 export interface SeasonText {
   label: string;
   text: string;
   /** Whether it may give away what happened before. */
   isSpoiler: boolean;
+  /** Whether it is about the same as the text of the match, in other words. */
+  isRetelling: boolean;
 }
 
 /**
@@ -144,15 +167,17 @@ export function seasonTextOf(show: Named): SeasonText | undefined {
   const { media, match } = show;
   const { text: shown, source, isSuggestion } = textOf(show);
   const text = descriptionOf(media);
-  const bare = text.replace(/\(source:[^)]*\)/gi, "").trim();
-  if (source === "AniList" || !bare || NO_NEWS.test(bare) || isRepeated(bare, shown)) return undefined;
+  const bare = withoutSource(text);
+  if (source === "AniList" || !bare || isRepeated(bare, shown)) return undefined;
+  if (NO_NEWS.test(bare) && !NEXT_SENTENCE.test(bare)) return undefined;
   const season = match.target?.kind === "series" ? match.target.season : undefined;
-  // A second half can be the same season on TheTVDB.
-  const isStart = media.continuity === "new" && (season === 1 || season === undefined);
-  // Two texts about how a story begins, or about the same movie, say the same.
-  if (!isSuggestion && (isStart || season === undefined)) return undefined;
+  // Both are about how a story begins, or about the same movie. A second half can
+  // also be the first season on TheTVDB.
+  if (!isSuggestion && (isFirstSeason(show) || season === undefined)) {
+    return { label: "AniList's description", text, isSpoiler: false, isRetelling: true };
+  }
   const label = isSuggestion ? `About “${titleOf(media).main}”` : season === 0 ? "About this special" : "About this season";
-  return { label, text, isSpoiler: isSuggestion ? media.continuity !== "new" : !isStart };
+  return { label, text, isSpoiler: !isSuggestion || media.continuity !== "new", isRetelling: false };
 }
 
 /** Whether nearly every word is in the other text too. */
