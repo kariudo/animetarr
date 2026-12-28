@@ -4,6 +4,7 @@ import { provideAppInitializer } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { MATERIAL_ANIMATIONS } from "@angular/material/core";
 import { RouterTestingHarness } from "@angular/router/testing";
+import type { Preferences } from "@api";
 
 import { provideAppRouter } from "../app/app.routes";
 import { apiInterceptor } from "../app/core/api-interceptor";
@@ -51,8 +52,13 @@ export async function until<T>(what: string, find: () => T | undefined): Promise
   }
 }
 
-/** The whole app at an address, with a server that says who is signed in. */
-export async function openApp(url: string, signedIn = true) {
+export const PREFERENCES: Preferences = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+
+/**
+ * The whole app at an address, with a server that says who is signed in, and
+ * what that user prefers. Without preferences, that request is left to the test.
+ */
+export async function openApp(url: string, signedIn = true, preferences: Preferences | null = PREFERENCES) {
   const http = configureApp();
   const harness = await RouterTestingHarness.create();
   const opening = harness.navigateByUrl(url);
@@ -65,6 +71,8 @@ export async function openApp(url: string, signedIn = true) {
     });
   (await requestOf("/auth/session")).flush({ signedIn });
   await opening;
+  await settle();
+  if (preferences) for (const request of http.match("/preferences")) request.flush(preferences);
   await settle();
   const element = harness.routeNativeElement?.ownerDocument.body;
   if (!element) throw new Error("There is no page.");

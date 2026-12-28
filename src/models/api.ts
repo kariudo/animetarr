@@ -8,6 +8,8 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 
+import type { Preferences } from "./Preferences";
+
 export type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 export type {
   CandidatesResult,
@@ -21,6 +23,7 @@ export type {
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
+export type { Country, Preferences, Sort, Tab } from "./Preferences";
 export type { Availability, CorrectedShow, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
@@ -104,6 +107,9 @@ export type AddMovieErrorCode =
   | "movie-unmonitored"
   /** Radarr says that it has the movie, but doesn't list it. */
   | "movie-exists";
+
+/** PATCH /preferences: what to change. It answers with all of them, as GET does. */
+export type PreferencesChange = Partial<Preferences>;
 
 /** POST /support/visits, sent once a season is shown. */
 export interface SupportVisitRequest {

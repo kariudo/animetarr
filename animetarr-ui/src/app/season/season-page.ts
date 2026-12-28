@@ -7,6 +7,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -24,9 +25,12 @@ import { currentSeason, isFarAhead, parseSeason, type Season, seasonLabel, seaso
 import { Toolbar } from "../shell/toolbar";
 import { Support } from "../support/support";
 import { SupportPrompt } from "../support/support-prompt";
+import { Browse } from "./browse";
+import { BrowseBar } from "./browse-bar";
+import { NoMatches } from "./no-matches";
 import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
-import { arrange, parseView, type View, VIEWS } from "./show-list";
+import type { ListedShow } from "./show-view";
 
 /** Only longer if AniList or TheTVDB makes it wait. */
 const SLOW_MS = 8000;
@@ -42,10 +46,30 @@ function describeProblem(service: string, what: string, problem: string, library
     .join(" ");
 }
 
+function isForRadarr({ media, match }: ListedShow): boolean {
+  return match.target ? match.target.kind === "movie" : media.category === "movie";
+}
+
+function isForSonarr({ media, match }: ListedShow): boolean {
+  return match.target ? match.target.kind === "series" : media.category !== "movie" && media.category !== "music";
+}
+
+/** More than fit on a large screen. */
+const CARDS_AT_ONCE = 24;
+
 @Component({
   selector: "app-season-page",
-  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, ShowCard, SupportPrompt, Toolbar],
-  providers: [SeasonStore],
+  imports: [
+    BrowseBar,
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    NoMatches,
+    ShowCard,
+    SupportPrompt,
+    Toolbar,
+  ],
+  providers: [Browse, SeasonStore],
   templateUrl: "./season-page.html",
   styleUrl: "./season-page.scss",
 })
@@ -54,13 +78,11 @@ export class SeasonPage {
   private readonly injector = inject(Injector);
   protected readonly connections = inject(Connections);
   protected readonly store = inject(SeasonStore);
+  protected readonly browse = inject(Browse);
 
   /** From the URL, which is the only place where the season is kept. */
   readonly year = input.required<string>();
   readonly season = input.required<string>();
-
-  /** Which part of the season to show, also from the URL. */
-  readonly view = input<string>();
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
@@ -71,30 +93,32 @@ export class SeasonPage {
   );
   protected readonly label = computed(() => seasonLabel(this.current()));
   protected readonly isFarAhead = computed(() => isFarAhead(this.current()));
-  /** Stays when another season is chosen. */
-  protected readonly showMusic = signal(false);
-  protected readonly musicCount = computed(
-    () => this.store.shows().filter(({ media }) => media.category === "music").length
-  );
   /** AniList allows few requests, so a new season sometimes waits for a minute. */
   protected readonly isSlow = signal(false);
-  protected readonly currentView = computed(() => parseView(this.view()));
-  protected readonly shows = computed(() => this.listOf(this.currentView()));
-  /** Those with shows, and the current one, which has to have a button to leave it. */
-  protected readonly views = computed(() =>
-    VIEWS.map((item) => ({ ...item, count: this.listOf(item.key).length })).filter(
-      ({ key, count }) => count > 0 || key === this.currentView()
-    )
-  );
-  protected readonly hasMovies = computed(() =>
-    this.store.shows().some(({ media, match }) => media.category === "movie" || match.target?.kind === "movie")
-  );
-  /** What doesn't work now, for the services that this season needs. */
+  protected readonly shows = computed(() => this.browse.list().shows);
+  /**
+   * A phone needs most of a second for a few hundred cards. So after a choice
+   * the first ones appear at once, and the others right after them.
+   */
+  private readonly limit = linkedSignal({ source: this.browse.options, computation: () => CARDS_AT_ONCE });
+  protected readonly cards = computed(() => this.shows().slice(0, this.limit()));
+  /** The shows can wait a moment for what the user wants to see of them. */
+  protected readonly state = computed(() => {
+    const state = this.store.state();
+    return state === "ready" && !this.browse.isReady() ? "loading" : state;
+  });
+  /** Whether something in the list is on TMDB, or would be. */
+  protected readonly hasMovies = computed(() => this.shows().some(isForRadarr));
+  /** What doesn't work now, for the services that the list needs. */
   protected readonly problems = computed(() => {
     const { sonarrProblem, radarrProblem } = this.connections;
     const series = describeProblem("Sonarr", "shows", sonarrProblem(), this.store.libraryError());
     const movies = describeProblem("Radarr", "movies", radarrProblem(), this.store.movieLibraryError());
-    return [series, this.hasMovies() ? movies : ""].filter((text) => text !== "");
+    const shows = this.shows();
+    return [
+      shows.length === 0 || shows.some(isForSonarr) ? series : "",
+      this.hasMovies() ? movies : "",
+    ].filter((text) => text !== "");
   });
   private readonly libraryError = computed(
     () => this.store.libraryError() || this.store.movieLibraryError()
@@ -104,11 +128,11 @@ export class SeasonPage {
   );
   /** What a screen reader announces when it changes. */
   protected readonly announcement = computed(() => {
-    switch (this.store.state()) {
+    switch (this.state()) {
       case "loading":
         return `Loading ${this.label()}…${this.isSlow() ? " This can take a minute or two." : ""}`;
       case "ready":
-        return `${this.label()}: ${this.shows().length} shows.`;
+        return `${this.label()}: ${this.browse.count()}.`;
       default:
         // The page has an alert or a heading for these.
         return "";
@@ -124,6 +148,7 @@ export class SeasonPage {
       this.store.season.set(season);
       title.setTitle(`${seasonLabel(season)} · Animetarr`);
     });
+    effect(() => this.store.withEarlier.set(this.browse.options().earlier));
     effect(() => {
       const isShown = this.store.state() === "ready" && !this.store.libraryError();
       untracked(() => support.setSeasonShown(isShown));
@@ -133,6 +158,17 @@ export class SeasonPage {
       // TheTVDB tell whether those work.
       this.store.state();
       untracked(() => void this.connections.load());
+    });
+    effect((onCleanup) => {
+      if (this.limit() >= this.shows().length) return;
+      let timer: ReturnType<typeof setTimeout>;
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => this.limit.update((limit) => limit + CARDS_AT_ONCE));
+      });
+      onCleanup(() => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+      });
     });
     let hadProblem = false;
     effect(() => {
@@ -151,18 +187,6 @@ export class SeasonPage {
     });
   }
 
-  private listOf(view: View | undefined) {
-    return arrange(this.store.shows(), { showMusic: this.showMusic(), view });
-  }
-
-  protected toggleView(view: View): void {
-    this.setView(view === this.currentView() ? undefined : view);
-  }
-
-  protected setView(view: View | undefined): void {
-    void this.router.navigate([], { queryParams: { view }, queryParamsHandling: "merge" });
-  }
-
   protected async checkAgain(): Promise<void> {
     const hadProblem = this.hasProblem();
     await this.connections.load(true);
@@ -174,6 +198,10 @@ export class SeasonPage {
     this.store.apply(show);
     if (this.shows().some(({ media }) => media.id === show.media.id)) return;
     // Its card has left the list, and the focus with it.
+    this.focusHeading();
+  }
+
+  protected focusHeading(): void {
     afterNextRender(() => this.heading().nativeElement.focus({ preventScroll: true }), {
       injector: this.injector,
     });

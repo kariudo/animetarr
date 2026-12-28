@@ -1,0 +1,108 @@
+:host {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px 24px;
+  padding: 16px 20px 0;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  background: var(--app-card);
+
+  @media (max-width: 599px) {
+    padding-inline: 14px;
+  }
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+h2,
+label {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+h2 {
+  margin-bottom: 6px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  button {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--app-line);
+    border-radius: 16px;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--mat-sys-on-surface);
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--mat-sys-outline);
+    }
+
+    &[aria-pressed="true"] {
+      border-color: var(--mat-sys-primary);
+      font-weight: 600;
+      color: var(--mat-sys-on-primary);
+      background: var(--mat-sys-primary);
+
+      // Without its own background, it would look like the others.
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        color: SelectedItemText;
+        background: SelectedItem;
+      }
+    }
+
+    &[aria-disabled="true"] {
+      cursor: default;
+    }
+  }
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+.selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+
+  label {
+    display: grid;
+    gap: 4px;
+    max-width: 100%;
+  }
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin: -4px 0 -8px -11px;
+}
+
+footer {
+  // The number of shows stays in sight while choosing.
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -14px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--app-line);
+  border-radius: 0 0 20px 20px;
+  background: var(--app-card);
+}

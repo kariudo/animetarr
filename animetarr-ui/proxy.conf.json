@@ -4,6 +4,7 @@
   "/matches": { "target": "http://localhost:3000" },
   "/movies": { "target": "http://localhost:3000" },
   "/passkeys": { "target": "http://localhost:3000" },
+  "/preferences": { "target": "http://localhost:3000" },
   "/seasons": { "target": "http://localhost:3000" },
   "/series": { "target": "http://localhost:3000" },
   "/status": { "target": "http://localhost:3000" },

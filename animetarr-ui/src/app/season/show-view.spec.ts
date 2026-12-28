@@ -1,8 +1,7 @@
-import type { ShowMatch, ShowResult } from "@api";
+import type { ShowMatch } from "@api";
 import { describe, expect, it } from "vitest";
 
-import { doubtful, hidden, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
-import { arrange, type ListOptions, parseView } from "./show-list";
+import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
 import {
   descriptionOf,
   factsOf,
@@ -118,35 +117,5 @@ describe("the note on a match", () => {
     expect(missingSeason(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
     expect(missingSeason(matched(1, "A", 0), "not-monitored")).toBe("In Sonarr, but specials not monitored");
     expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
-  });
-});
-
-describe("the views of a season", () => {
-  const list = (one: ShowResult, isReported = false): ListedShow => ({ ...one, isReported });
-  const shows = [
-    list(show(1, "Certain")),
-    list(show(2, "Doubtful", doubtful(2))),
-    list(show(3, "Reported"), true),
-    list(show(4, "Missing", unmatched)),
-    list(show(5, "Hidden", hidden)),
-    list(show(6, "Failed", { status: "error", target: null, message: "" })),
-    list(music(7, "Song")),
-    list({ ...music(8, "Hidden song"), match: hidden }),
-  ];
-  const ids = (options: ListOptions) => arrange(shows, options).map(({ media: { id } }) => id);
-
-  it("have every show that isn't hidden, or only some", () => {
-    expect(ids({ showMusic: false })).toEqual([1, 2, 3, 4, 6]);
-    expect(ids({ showMusic: true })).toEqual([1, 2, 3, 4, 6, 7]);
-    expect(ids({ showMusic: false, view: "review" })).toEqual([2, 3]);
-    expect(ids({ showMusic: false, view: "missing" })).toEqual([4]);
-    expect(ids({ showMusic: true, view: "missing" })).toEqual([4, 7]);
-    expect(ids({ showMusic: false, view: "failed" })).toEqual([6]);
-    // Also music, or it could not be found again.
-    expect(ids({ showMusic: false, view: "hidden" })).toEqual([5, 8]);
-  });
-
-  it("are named in the address", () => {
-    expect([parseView("review"), parseView("nonsense"), parseView(undefined)]).toEqual(["review", undefined, undefined]);
   });
 });

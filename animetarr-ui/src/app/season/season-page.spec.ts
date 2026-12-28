@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
-import { connections, matched, matchedMovie, movie, music, season, seasonsAdded, show, unmatched } from "../../testing/shows";
+import { connections, matched, matchedMovie, movie, season, seasonsAdded, show, unmatched } from "../../testing/shows";
 
 const FALL = "/seasons/2026/fall";
 
@@ -22,7 +22,7 @@ describe("loading a season", () => {
     request.flush(season([show(1, "Frieren"), show(2, "Other", unmatched)]));
     await settle();
     expect(app.query("mat-progress-bar")).toBeNull();
-    expect(app.text()).toContain("Fall 2026 2 shows Not found 1");
+    expect(app.text()).toContain("Fall 2026: 2 shows.");
     expect(document.title).toBe("Fall 2026 · Animetarr");
   });
 
@@ -74,24 +74,15 @@ describe("loading a season", () => {
     expect(app.query("[role=alert]")?.textContent).toContain("Sonarr could not be reached.");
   });
 
-  it("hides music videos until they are asked for", async () => {
-    const app = await openSeason([show(1, "Frieren"), music(2, "A Song"), movie(3, "A Movie")]);
-    expect(app.text()).toContain("2 shows Not found 1");
-    expect(app.text()).not.toContain("A Song");
-    await app.click("Show 1 music video");
-    expect(app.text()).toContain("A Song");
-    expect(app.text()).toContain("Music videos can't be added");
-    await app.click("Hide 1 music video");
-    expect(app.text()).not.toContain("A Song");
-  });
-
   it("shows the season without the music videos if those fail", async () => {
     const app = await openApp("/dashboard/2026/fall");
     const error = { status: "error", message: "AniList is limiting requests." } as const;
     (await app.requestOf(FALL)).flush(season([show(1, "Frieren")], { music: error }));
     await settle();
+    expect(app.text()).not.toContain("The music videos");
+    await app.click("Music 0");
     expect(app.text()).toContain("The music videos of this season are missing. AniList is limiting requests.");
-    expect(app.text()).toContain("Frieren");
+    expect(app.text()).toContain("There are no music videos in Fall 2026.");
     expect(app.query("[role=alert]")).toBeNull();
   });
 
@@ -117,8 +108,7 @@ describe("loading a season", () => {
   it("goes to the sign-in page when the session has ended", async () => {
     const app = await openApp("/dashboard/2026/fall");
     (await app.requestOf(FALL)).flush({ message: "Sign in first." }, { status: 401, statusText: "" });
-    await settle();
-    expect(app.text()).toContain("Your session has ended.");
+    await app.shows("Your session has ended.");
     expect(document.activeElement).toBe(app.query("input[name=password]"));
   });
 });
@@ -131,7 +121,8 @@ describe("a card", () => {
       show(3, "New", matched(3, "C", 3), true, "not-listed"),
       show(4, "Unknown", matched(4, "D", null), true),
     ]);
-    const states = [...document.querySelectorAll("article")].map((card) => card.textContent.replace(/\s+/g, " "));
+    const cards = [...document.querySelectorAll("article")].map((card) => card.textContent.replace(/\s+/g, " "));
+    const states = ["Whole", "Listed", "New", "Unknown"].map((title) => cards.find((card) => card.includes(title)));
     expect(states[0]).toContain("In Sonarr");
     expect(states[0]).not.toContain("but");
     expect(states[1]).toContain("In Sonarr, but season 2 not monitored");
@@ -187,6 +178,7 @@ describe("adding a show", () => {
     ["not found", undefined],
   ])("needs Radarr for a movie that is %s, which it says without alarm", async (_case, match) => {
     const app = await openSeason([movie(1, "A Movie", match)]);
+    await app.click("Movies 1");
     app.http.match(({ url }) => url === "/status").at(-1)?.flush(connections());
     await app.shows("Adding movies needs Radarr");
     expect(app.query("[role=alert]")).toBeNull();

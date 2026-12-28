@@ -280,11 +280,27 @@ Replace the example tags with the new version's major, minor and full version. A
 
 After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol leads to the trailer on YouTube.
 
-What needs your attention is counted above the shows: those that need review, that were not found, that could not be looked up, and that you have hidden. Press one of them to see only those.
+The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review is counted above them.
 
 The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr or Radarr can't be used, nothing can be added to it, and the page says why.
 
 The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys), and an About page with the sources of the data and the licenses.
+
+### Finding shows
+
+The tabs divide a season into shows, movies, shorts, OVAs and specials, and music videos. Shorts are series with episodes of less than 15 minutes. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
+
+The search looks at every title that AniList has, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last.
+
+**Filters** has the rest:
+
+- **Produced in** Japan, China, Korea, or Taiwan and other countries. Only Japan is chosen at first. The page always says how many shows this hides, and "Show" next to it includes them for now. A show without a country counts as Japanese.
+- **Match**: those that need review, that were not found, that could not be looked up, or that you have hidden.
+- Genres (any of those that you choose), new titles or sequels, and the least score and popularity on AniList. Shows that have not aired rarely have a score, so asking for one hides them.
+- **Hide what is already added** leaves out what Sonarr or Radarr has.
+- **Also show what still airs from earlier seasons** adds shows that started in one of the four seasons before. AniList has to be asked for them, so it can take a minute or two.
+
+The tab, the order, the countries and "Hide what is already added" are remembered on the server, so they are the same on every device. The search and the other filters are not, but all of it is in the address, so you can bookmark or share it. An address with choices in it wins over what is remembered, and doesn't change that.
 
 ### Matching
 
@@ -351,13 +367,15 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 
 ### The API for seasons
 
-`GET /seasons/2026/fall` returns everything of a season in one list. The UI shows all of it, with the music videos hidden until you ask for them.
+`GET /seasons/2026/fall` returns everything of a season in one list. The UI does its searching, filtering and sorting itself.
 
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
 - `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
+
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
 
 ### Adding to Sonarr
 

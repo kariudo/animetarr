@@ -1,6 +1,52 @@
-import { type ListedShow, needsReview } from "./show-view";
+// Decides which shows are listed, in which order, and what is said about those
+// that aren't. Only plain functions, so nothing here knows where a choice is kept.
+import type { Category, Country, Media, Preferences, Sort, Tab } from "@api";
 
-/** The parts of a season that can be shown on their own, in this order. */
+import { type ListedShow, missingSeason, needsReview, titleOf } from "./show-view";
+
+/** The tabs, in order. */
+export const TABS: readonly { key: Tab; name: string; one: string; many: string }[] = [
+  { key: "shows", name: "Shows", one: "show", many: "shows" },
+  { key: "movies", name: "Movies", one: "movie", many: "movies" },
+  { key: "shorts", name: "Shorts", one: "short", many: "shorts" },
+  { key: "extras", name: "OVAs & specials", one: "OVA or special", many: "OVAs and specials" },
+  { key: "music", name: "Music", one: "music video", many: "music videos" },
+];
+
+const TAB_OF: Record<Category, Tab> = {
+  series: "shows",
+  "web-series": "shows",
+  // Most of them turn out to be series, and it should not be missed.
+  unknown: "shows",
+  movie: "movies",
+  short: "shorts",
+  ova: "extras",
+  special: "extras",
+  music: "music",
+};
+
+/** Such as "1 movie" or "12 movies". */
+export function countOf(count: number, tab: Tab): string {
+  const { one, many } = TABS.find(({ key }) => key === tab) ?? TABS[0];
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export const SORTS: readonly { key: Sort; name: string }[] = [
+  { key: "popularity", name: "Popularity" },
+  { key: "trending", name: "Trending" },
+  { key: "score", name: "Score" },
+  { key: "start", name: "Start date" },
+  { key: "title", name: "Title" },
+];
+
+export const COUNTRIES: readonly { key: Country; name: string }[] = [
+  { key: "jp", name: "Japan" },
+  { key: "cn", name: "China" },
+  { key: "kr", name: "Korea" },
+  { key: "other", name: "Taiwan & other" },
+];
+
+/** The parts of a season by how their match is, in this order. */
 export const VIEWS = [
   { key: "review", name: "Needs review" },
   { key: "missing", name: "Not found" },
@@ -10,22 +56,70 @@ export const VIEWS = [
 
 export type View = (typeof VIEWS)[number]["key"];
 
-/** The view with this name in the address, if there is one. */
-export const parseView = (name: string | undefined) => VIEWS.find(({ key }) => key === name)?.key;
+export const KINDS = [
+  { key: "new", name: "New titles" },
+  { key: "sequel", name: "Sequels and spin-offs" },
+] as const;
 
-export interface ListOptions {
-  showMusic: boolean;
+export type Kind = (typeof KINDS)[number]["key"];
+
+/** The least that can be asked for. Percentages, and users of AniList. */
+export const SCORES: readonly number[] = [60, 70, 75, 80, 85];
+export const POPULARITIES: readonly number[] = [1_000, 5_000, 10_000, 25_000, 50_000];
+
+/** Everything that decides what is listed. */
+export interface ListOptions extends Preferences {
+  query: string;
+  /** Any of them will do. Every genre if it is empty. */
+  genres: readonly string[];
+  score?: number;
+  popularity?: number;
+  kind?: Kind;
   /** Undefined for everything that isn't hidden. */
   view?: View;
 }
 
-/** Which view a show belongs to. Nothing if its match is certain. */
+/** What a show has to meet. Each can be the one that hides it. */
+export type Condition =
+  | "tab"
+  | "countries"
+  | "query"
+  | "genres"
+  | "score"
+  | "popularity"
+  | "kind"
+  | "view"
+  | "hideAdded";
+
+/** AniList has the score that needs more votes only later. */
+const scoreOf = ({ averageScore, meanScore }: Media) => averageScore ?? meanScore;
+
+/**
+ * Nearly everything on AniList is Japanese, so that is what a show counts as
+ * while its country is missing. Hiding it would mean that nobody notices it.
+ */
+export function countryOf({ countryOfOrigin }: Pick<Media, "countryOfOrigin">): Country {
+  switch (countryOfOrigin) {
+    case null:
+    case "JP":
+      return "jp";
+    case "CN":
+      return "cn";
+    case "KR":
+      return "kr";
+    default:
+      return "other";
+  }
+}
+
+/** Which view a show belongs to. Nothing if there is nothing to do about its match. */
 function viewOf(show: ListedShow): View | undefined {
   if (needsReview(show)) return "review";
   switch (show.match.status) {
     case "unmatched":
     case "not-listed":
-      return "missing";
+      // Music videos are never looked for.
+      return show.media.category === "music" ? undefined : "missing";
     case "error":
       return "failed";
     case "hidden":
@@ -35,15 +129,158 @@ function viewOf(show: ListedShow): View | undefined {
   }
 }
 
-/**
- * The shows to display, in order. Searching, filtering and sorting belong
- * here; the page only shows the result.
- */
-export function arrange(shows: readonly ListedShow[], { showMusic, view }: ListOptions): readonly ListedShow[] {
-  return shows.filter((show) => {
-    const own = viewOf(show);
-    if (own === "hidden" || view === "hidden") return own === view;
-    if (show.media.category === "music" && !showMusic) return false;
-    return view === undefined || own === view;
-  });
+/** Whether the library already gets it, as far as that was known when the season was loaded. */
+const isAdded = ({ match, inLibrary, librarySeason }: ListedShow) =>
+  inLibrary === true && !missingSeason(match, librarySeason);
+
+/** Without what people leave out when they type: accents, capitals and punctuation. */
+const simplify = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Every title of a show, simplified, since a search looks at all of them on each key. */
+const titles = new WeakMap<Media, readonly string[]>();
+
+function titlesOf(media: Media): readonly string[] {
+  let known = titles.get(media);
+  if (!known) {
+    const { english, romaji, native } = media.title;
+    known = [english, romaji, native, ...media.synonyms].filter((title) => title !== null).map(simplify);
+    titles.set(media, known);
+  }
+  return known;
 }
+
+/** @returns Whether one title has every word, in any order, or the same letters: "rezero" finds "Re:ZERO". */
+function searchFor(query: string): (media: Media) => boolean {
+  const words = simplify(query).split(" ").filter(Boolean);
+  const letters = words.join("");
+  return (media) =>
+    titlesOf(media).some(
+      (title) => words.every((word) => title.includes(word)) || title.replaceAll(" ", "").includes(letters)
+    );
+}
+
+export interface Listing {
+  /** What to show, in order. */
+  shows: readonly ListedShow[];
+  /** How many each tab would show. */
+  tabs: Record<Tab, number>;
+  /** How many each view of this tab would show. */
+  views: Record<View, number>;
+  /** How many of this tab each country has, whether they are shown or not. */
+  countries: Record<Country, number>;
+  /** How many of this tab don't meet a condition, and how many only don't meet that one. */
+  hiddenBy: Record<Exclude<Condition, "tab">, { all: number; alone: number }>;
+  /** How many this tab has at all, without those that the user has hidden. */
+  total: number;
+  /** Every genre in the season, by name. */
+  genres: readonly string[];
+}
+
+/** Search, filter and sort the shows of a season. */
+export function arrange(shows: readonly ListedShow[], options: ListOptions): Listing {
+  const { tab, query, genres, score, popularity, kind, view, hideAdded } = options;
+  const isFound = searchFor(query);
+  const listing = {
+    shows: [] as ListedShow[],
+    tabs: { shows: 0, movies: 0, shorts: 0, extras: 0, music: 0 },
+    views: { review: 0, missing: 0, failed: 0, hidden: 0 },
+    countries: { jp: 0, cn: 0, kr: 0, other: 0 },
+    hiddenBy: {
+      countries: { all: 0, alone: 0 },
+      query: { all: 0, alone: 0 },
+      genres: { all: 0, alone: 0 },
+      score: { all: 0, alone: 0 },
+      popularity: { all: 0, alone: 0 },
+      kind: { all: 0, alone: 0 },
+      view: { all: 0, alone: 0 },
+      hideAdded: { all: 0, alone: 0 },
+    },
+    total: 0,
+  };
+  const allGenres = new Set<string>();
+
+  for (const show of shows) {
+    const { media } = show;
+    const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show) };
+    media.genres.forEach((genre) => allGenres.add(genre));
+
+    const failed: Condition[] = [];
+    const check = (condition: Condition, isMet: boolean) => {
+      if (!isMet) failed.push(condition);
+    };
+    check("tab", own.tab === tab);
+    check("countries", options.countries.includes(own.country));
+    check("query", isFound(media));
+    check("genres", genres.length === 0 || genres.some((genre) => media.genres.includes(genre)));
+    // Without a score it can't be said to have a good one.
+    check("score", score === undefined || (scoreOf(media) ?? 0) >= score);
+    check("popularity", popularity === undefined || (media.popularity ?? 0) >= popularity);
+    check("kind", kind === undefined || (kind === "new") === (media.continuity === "new"));
+    check("hideAdded", !hideAdded || !isAdded(show));
+    // Those that the user has hidden are only in their own view.
+    check("view", view === own.view || (view === undefined && own.view !== "hidden"));
+
+    if (own.tab === tab && own.view !== "hidden") {
+      listing.total++;
+      for (const condition of failed) {
+        if (condition === "tab") continue;
+        listing.hiddenBy[condition].all++;
+        if (failed.length === 1) listing.hiddenBy[condition].alone++;
+      }
+    }
+    const [first, ...others] = failed;
+    if (others.length > 0) continue;
+    if (first === undefined) listing.shows.push(show);
+    if (first === undefined || first === "tab") listing.tabs[own.tab]++;
+    if (first === undefined || first === "countries") listing.countries[own.country]++;
+    if ((first === undefined || first === "view") && own.view) listing.views[own.view]++;
+  }
+  listing.shows.sort(ORDER[options.sort]);
+  return { ...listing, genres: [...allGenres].sort() };
+}
+
+type Order = (a: ListedShow, b: ListedShow) => number;
+
+/** Punctuation around a title, such as in 【OSHI NO KO】, doesn't count. */
+const { compare } = new Intl.Collator(undefined, { numeric: true, ignorePunctuation: true });
+const byTitle: Order = (a, b) => compare(titleOf(a.media).main, titleOf(b.media).main) || a.media.id - b.media.id;
+
+/** The highest first, and those without a value last. */
+const byMost =
+  (value: (media: Media) => number | null): Order =>
+  (a, b) =>
+    (value(b.media) ?? -1) - (value(a.media) ?? -1);
+
+/** A number that is higher for a later day. Without the day, a month comes after its days. */
+function startOf({ startDate }: Media): number {
+  if (!startDate?.year) return Infinity;
+  const { year, month, day } = startDate;
+  return year * 10_000 + (month ?? 13) * 100 + (day ?? 32);
+}
+
+const byStart: Order = (a, b) => {
+  const [first, second] = [startOf(a.media), startOf(b.media)];
+  return first === second ? 0 : first - second;
+};
+
+const byPopularity = byMost(({ popularity }) => popularity);
+
+/** With the same value, the more popular one comes first. */
+const thenPopular =
+  (order: Order): Order =>
+  (a, b) =>
+    order(a, b) || byPopularity(a, b) || byTitle(a, b);
+
+const ORDER: Record<Sort, Order> = {
+  popularity: thenPopular(byPopularity),
+  trending: thenPopular(byMost(({ trending }) => trending)),
+  score: thenPopular(byMost(scoreOf)),
+  start: thenPopular(byStart),
+  title: byTitle,
+};

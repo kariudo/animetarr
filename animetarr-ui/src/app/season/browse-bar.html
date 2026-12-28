@@ -1,0 +1,99 @@
+@let options = browse.options();
+@let list = browse.list();
+@let foreign = browse.foreign();
+
+<nav aria-label="Categories">
+  <div class="tabs" #tabList>
+    @for (tab of tabs; track tab.key) {
+      <a
+        [routerLink]="[]"
+        [queryParams]="{ tab: tab.key }"
+        queryParamsHandling="merge"
+        [attr.aria-current]="tab.key === options.tab ? 'page' : null"
+        (click)="browse.remember({ tab: tab.key })"
+        >{{ tab.name }} <span class="count">{{ list.tabs[tab.key] }}</span></a
+      >
+    }
+  </div>
+</nav>
+
+<div class="controls">
+  <div class="search" role="search">
+    <mat-icon svgIcon="search" aria-hidden="true" />
+    <input
+      #search
+      type="text"
+      inputmode="search"
+      enterkeyhint="search"
+      autocomplete="off"
+      spellcheck="false"
+      aria-label="Search all titles"
+      placeholder="Search"
+      [value]="browse.query()"
+      (input)="browse.query.set(search.value)"
+      (keydown.escape)="browse.query.set('')"
+    />
+    @if (browse.query()) {
+      <button type="button" aria-label="Clear the search" (click)="browse.query.set(''); search.focus()">
+        <mat-icon svgIcon="close" />
+      </button>
+    }
+  </div>
+  <label class="sort-label" for="sort">Sort by</label>
+  <span class="select-box">
+    <select #sort id="sort" (change)="browse.prefer({ sort: sorts[sort.selectedIndex].key })">
+      @for (item of sorts; track item.key) {
+        <option [value]="item.key" [selected]="item.key === options.sort">{{ item.name }}</option>
+      }
+    </select>
+  </span>
+  <button
+    #filterButton
+    class="filters"
+    type="button"
+    aria-controls="filters"
+    [attr.aria-expanded]="isOpen()"
+    (click)="isOpen.set(!isOpen())"
+  >
+    <mat-icon svgIcon="filter" aria-hidden="true" />
+    <span class="name">Filters</span>
+    @if (browse.active().length; as count) {
+      &ngsp;<span class="badge">{{ count }}<span class="cdk-visually-hidden"> in use</span></span>
+    }
+  </button>
+</div>
+
+<div id="filters">
+  @if (isOpen()) {
+    <app-filter-panel (done)="close()" />
+  }
+</div>
+
+<div class="summary">
+  <p class="total">{{ browse.count() }}</p>
+  @if (foreign.hidden.count || foreign.extra.count) {
+    @let isHidden = foreign.hidden.count > 0;
+    @let part = isHidden ? foreign.hidden : foreign.extra;
+    <p>
+      {{ part.count }} from {{ part.from }} {{ isHidden ? "hidden" : "included" }}
+      <button type="button" class="link" (click)="isHidden ? browse.showForeign() : browse.hideForeign()">
+        {{ isHidden ? "Show" : "Hide" }}<span class="cdk-visually-hidden"> {{ part.from }}</span>
+      </button>
+    </p>
+  }
+  @if (list.views.review && options.view !== "review") {
+    <button type="button" class="link" (click)="browse.filter({ view: 'review' }); focusFilters()">
+      {{ list.views.review }} to review
+    </button>
+  }
+  @for (filter of browse.active(); track filter.name) {
+    <button
+      type="button"
+      class="active"
+      [attr.aria-label]="'Remove the filter ' + filter.name"
+      (click)="filter.clear(); focusFilters()"
+    >
+      {{ filter.name }}<mat-icon svgIcon="close" aria-hidden="true" />
+    </button>
+  }
+</div>

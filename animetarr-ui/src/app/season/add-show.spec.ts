@@ -8,6 +8,8 @@ import {
   matchedMovie,
   movie,
   pickerSeries,
+  candidate,
+  doubtful,
   candidates,
   season,
   seasonsAdded,
@@ -17,8 +19,8 @@ import { SLOW_MS } from "./add-show";
 
 const RADARR = { state: "connected", reason: null, lastChecked: null } as const;
 
-async function openSeason(shows: ShowResult[], status: Partial<Status> = { radarr: RADARR }) {
-  const app = await openApp("/dashboard/2026/fall");
+async function openSeason(shows: ShowResult[], status: Partial<Status> = { radarr: RADARR }, query = "") {
+  const app = await openApp(`/dashboard/2026/fall${query}`);
   (await app.requestOf("/seasons/2026/fall")).flush(season(shows, { movieLibrary: { status: "ok" } }));
   await settle();
   app.http.match(({ url }) => url === "/status").at(-1)?.flush(connections(status));
@@ -201,7 +203,7 @@ it("says that it is still working on it", async () => {
 
 describe("adding a movie", () => {
   it("uses Radarr, and says what it does", async () => {
-    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))]);
+    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))], undefined, "?tab=movies");
     expect(app.text()).toContain("TheTVDB and TMDB, shows from");
     expect(app.find("Choose the seasons of A Movie")).toBeUndefined();
     await app.click("Add A Movie");
@@ -214,7 +216,7 @@ describe("adding a movie", () => {
   });
 
   it("explains why Radarr refused it", async () => {
-    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))]);
+    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))], undefined, "?tab=movies");
     await app.click("Add A Movie");
     const error = { message: "It is not monitored.", code: "movie-unmonitored" };
     (await app.requestOf("/movies")).flush(error, { status: 409, statusText: "" });
@@ -229,6 +231,45 @@ describe("adding a movie", () => {
     expect(app.text()).toContain("Nothing can be added to Sonarr at the moment. It is down.");
     expect(app.text()).not.toContain("added to Radarr");
     expect(app.find("Add Frieren")?.getAttribute("aria-disabled")).toBe("true");
+    await app.click("Movies 1");
+    expect(app.text()).not.toContain("Nothing can be added");
+    expect(app.find("Add A Movie")).toBeDefined();
     expect(app.find("Add A Movie")?.getAttribute("aria-disabled")).not.toBe("true");
+  });
+});
+
+describe("when the list leaves out what was added", () => {
+  const added = seasonsAdded(9, { seasons: [2], releasedLaterSeasons: [3], message: "Added it." });
+
+  it("keeps the card for now, with the focus and the next step", async () => {
+    const app = await openSeason([sequel()], undefined, "?added=hide");
+    app.find("Add Frieren")?.focus();
+    await app.click("Add Frieren");
+    await app.answer(added);
+    expect(app.query("article")?.textContent).toContain("In Sonarr");
+    expect(document.activeElement?.textContent).toContain("In Sonarr");
+    expect(app.find("Add season 3")).toBeDefined();
+  });
+
+  it("goes on when the card has left, as in the list of those to review", async () => {
+    const app = await openSeason([show(1, "Frieren", doubtful(9))], undefined, "?view=review");
+    await app.click("Add Frieren");
+    (await app.requestOf("/matches/1/candidates")).flush(
+      candidates(doubtful(9), { candidates: [candidate(9, "Frieren", 2)], currentSeries: pickerSeries(9, "Frieren") })
+    );
+    await settle();
+    const seasons = document.querySelector<HTMLSelectElement>("app-match-option select");
+    if (!seasons) throw new Error("There is no season to choose.");
+    seasons.value = "2";
+    seasons.dispatchEvent(new Event("change"));
+    await settle();
+    await app.click("Use this and add");
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(sequel());
+    await settle();
+    expect(app.query("article")).toBeNull();
+    expect(document.activeElement).toBe(app.query("h1"));
+    await app.answer(added);
+    await app.click("Add season 3");
+    expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toMatchObject({ season: 3 });
   });
 });
