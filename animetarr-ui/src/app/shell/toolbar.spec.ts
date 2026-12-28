@@ -2,7 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
 import { describe, expect, it, vi } from "vitest";
 
-import { openApp, settle } from "../../testing/app";
+import { openApp, settle, until } from "../../testing/app";
 import { season, show } from "../../testing/shows";
 
 async function openMenu() {
@@ -34,7 +34,7 @@ describe("the toolbar", () => {
   it("leads to the settings", async () => {
     const app = await openMenu();
     await app.click("Settings");
-    app.http.expectOne("/passkeys");
+    await app.requestOf("/passkeys");
     expect(app.query("h1")?.textContent).toBe("Settings");
   });
 
@@ -53,8 +53,7 @@ describe("the toolbar", () => {
     const app = await openMenu();
     await app.click("Sign out");
     (await app.requestOf({ url: "/auth/session", method: "DELETE" })).flush(null);
-    await settle();
-    expect(app.query("input[name=password]")).not.toBeNull();
+    await until("sign-in page", () => app.query("input[name=password]") ?? undefined);
     expect(app.text()).not.toContain("Your session has ended.");
   });
 
