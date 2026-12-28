@@ -169,14 +169,20 @@ describe("looking up", () => {
   it("asks for three at a time", async () => {
     let now = 0;
     let most = 0;
-    const { radarr } = await setUp({
+    let threeArrived: (() => void) | undefined;
+    const three = new Promise<void>((resolve) => (threeArrived = resolve));
+    const { baseUrl } = await fakeRadarr({
       override: async () => {
         most = Math.max(most, ++now);
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (now === 3) threeArrived?.();
+        await three;
+        // Time for a fourth one to arrive, if it was sent.
+        await new Promise((resolve) => setTimeout(resolve, 20));
         now--;
         return { json: [] };
       },
     });
+    const radarr = new Radarr({ baseUrl, ...settings }, { ...quick, timeoutMs: 10_000 });
     await Promise.all(Array.from({ length: 10 }, (_, index) => radarr.searchMovies(`a${index}`)));
     expect(most).toBe(3);
   });
