@@ -65,13 +65,23 @@ export function descriptionOf({ description }: Media): string {
   return (description ?? "").replace(/~!.*?!~/gs, "").trim();
 }
 
-export function trailerLinkOf(media: Media): string {
-  const { trailer } = media;
-  if (trailer?.id && trailer.site === "youtube") {
-    return `https://www.youtube.com/watch?v=${encodeURIComponent(trailer.id)}`;
-  }
-  return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${titleOf(media).main} pv`)}`;
+/** A percentage. AniList has the average, which needs more votes, only later. */
+export const scoreOf = ({ averageScore, meanScore }: Media) => averageScore ?? meanScore;
+
+/** Such as "850" or "129K". */
+export const shortNumber = (value: number) =>
+  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 0 }).format(value);
+
+/** The id of its trailer on YouTube. Checked here too, since it becomes part of an address. */
+export function trailerIdOf({ trailer }: Media): string | undefined {
+  return trailer?.site === "youtube" && trailer.id && /^[\w-]{11}$/.test(trailer.id) ? trailer.id : undefined;
 }
+
+export const youtubeLink = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+
+/** For a show without a trailer on AniList. */
+export const trailerSearch = (media: Media) =>
+  `https://www.youtube.com/results?search_query=${encodeURIComponent(`${titleOf(media).main} pv`)}`;
 
 export type SeriesTarget = Extract<MatchTarget, { kind: "series" }>;
 

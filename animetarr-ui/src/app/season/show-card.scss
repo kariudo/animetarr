@@ -50,7 +50,27 @@ p {
   margin: 0;
 }
 
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.number {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    width: 14px;
+    height: 14px;
+  }
+}
+
 .start {
+  margin-right: auto;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--mat-sys-primary);
@@ -99,6 +119,31 @@ h2 {
   font-size: 0.875rem;
   line-height: 1.45;
   color: var(--mat-sys-on-surface-variant);
+
+  p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines);
+    line-clamp: var(--lines);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  button {
+    min-height: 24px;
+    padding: 0 8px 0 0;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--mat-sys-primary);
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 footer {

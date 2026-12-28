@@ -2,7 +2,7 @@
 // that aren't. Only plain functions, so nothing here knows where a choice is kept.
 import type { Category, Country, Media, Preferences, Sort, Tab } from "@api";
 
-import { type ListedShow, missingSeason, needsReview, seriesOf, titleOf } from "./show-view";
+import { type ListedShow, missingSeason, needsReview, scoreOf, seriesOf, titleOf } from "./show-view";
 
 /** The tabs, in order. */
 export const TABS: readonly { key: Tab; name: string; one: string; many: string }[] = [
@@ -90,9 +90,6 @@ export type Condition =
   | "kind"
   | "view"
   | "hideAdded";
-
-/** AniList has the score that needs more votes only later. */
-const scoreOf = ({ averageScore, meanScore }: Media) => averageScore ?? meanScore;
 
 /**
  * Nearly everything on AniList is Japanese, so that is what a show counts as

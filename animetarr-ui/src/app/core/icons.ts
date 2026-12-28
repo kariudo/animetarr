@@ -18,6 +18,7 @@ import event from "../../icons/event.svg" with { loader: "text" };
 import favorite from "../../icons/favorite.svg" with { loader: "text" };
 import filterList from "../../icons/filter_list.svg" with { loader: "text" };
 import github from "../../icons/github.svg" with { loader: "text" };
+import group from "../../icons/group.svg" with { loader: "text" };
 import help from "../../icons/help.svg" with { loader: "text" };
 import info from "../../icons/info.svg" with { loader: "text" };
 import key from "../../icons/key.svg" with { loader: "text" };
@@ -31,6 +32,7 @@ import search from "../../icons/search.svg" with { loader: "text" };
 import searchOff from "../../icons/search_off.svg" with { loader: "text" };
 import settings from "../../icons/settings.svg" with { loader: "text" };
 import trailer from "../../icons/smart_display.svg" with { loader: "text" };
+import star from "../../icons/star.svg" with { loader: "text" };
 import visibility from "../../icons/visibility.svg" with { loader: "text" };
 import visibilityOff from "../../icons/visibility_off.svg" with { loader: "text" };
 import warning from "../../icons/warning.svg" with { loader: "text" };
@@ -52,6 +54,7 @@ const ICONS = {
   favorite,
   filter: filterList,
   github,
+  group,
   help,
   info,
   key,
@@ -62,6 +65,7 @@ const ICONS = {
   search,
   "search-off": searchOff,
   settings,
+  star,
   "theme-dark": darkMode,
   "theme-light": lightMode,
   "theme-system": brightnessAuto,
