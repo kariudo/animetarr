@@ -100,4 +100,10 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (entry_id, anilist_id)
   ) STRICT;
   `,
+  // Whether the user chose the name, which is unknown for the entries from before,
+  // and whether they said no to blocking the larger franchise instead.
+  `
+  ALTER TABLE block_entry ADD COLUMN has_own_name INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE block_entry ADD COLUMN declined_wider INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

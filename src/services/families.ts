@@ -9,12 +9,13 @@ import { StorageError } from "./db";
 import {
   type FamilyMember,
   familyMemberSchema,
-  familyName,
   familyOf,
   type FamilyShow,
+  familyShowSchema,
   type FamilyWords,
   familyWordsSchema,
   isCrossover,
+  nameFamily,
 } from "./family";
 import { PER_PAGE } from "./graphQLQuery";
 import type { KeyValueStore } from "./repositories";
@@ -39,6 +40,8 @@ const storedSchema = z.object({
   words: familyWordsSchema,
   /** See Family. Not there if it was stored by an older version. */
   near: z.array(z.int().positive()).optional(),
+  /** The titles of the show that it starts from. As above. */
+  title: familyShowSchema.shape.title.optional(),
 });
 
 type Stored = z.infer<typeof storedSchema>;
@@ -70,6 +73,9 @@ export class Families {
   /** What an unfinished walk has seen, so that the next one can go on from there. */
   private readonly seen = new Map<number, Map<number, FamilyShow>>();
   private readonly failures = new Map<number, { message: string; retryAt: number }>();
+  /** Those whose larger franchise is to be looked for in the background, in this order. */
+  private waiting: number[] = [];
+  private searching?: { id: number; stop: AbortController };
   private readonly stopped = new AbortController();
 
   constructor(
@@ -80,6 +86,12 @@ export class Families {
   /** End what runs in the background. Call this before the database is closed. */
   stop(): void {
     this.stopped.abort();
+  }
+
+  /** What to call the family of a show. Undefined while that is not known. */
+  nameOf(id: number): string | undefined {
+    const stored = this.recall(id);
+    return stored && nameFamily(stored.members, stored.words);
   }
 
   /** What is known of the family of a show, without asking AniList. */
@@ -122,17 +134,25 @@ export class Families {
     this.raise(id);
   }
 
-  /** @returns Whether it is being looked up. */
-  private raise(id: number): boolean {
+  private raise(id: number): void {
     const walk = this.walks.get(id);
-    if (!walk) return false;
+    if (!walk) return;
     walk.isWanted = true;
     walk.low.abort();
-    return true;
   }
 
-  /** End a lookup that was only for the block list. */
+  /** End the lookups that were only for an entry of the block list. */
   forget(id: number): void {
+    this.waiting = this.waiting.filter((one) => one !== id);
+    if (this.searching?.id === id) {
+      const next = this.nextFor(id);
+      this.searching.stop.abort();
+      if (next !== undefined && next !== id) this.cancel(next);
+    }
+    this.cancel(id);
+  }
+
+  private cancel(id: number): void {
     const walk = this.walks.get(id);
     if (!walk || walk.isWanted) return;
     walk.cancel.abort();
@@ -161,17 +181,60 @@ export class Families {
    *
    * @param signal Ends the waiting, and not the lookup.
    */
-  async findWider(id: number, title: FamilyShow["title"], signal: AbortSignal): Promise<WiderFranchise> {
+  findWider(id: number, signal: AbortSignal): Promise<WiderFranchise> {
+    return this.search(id, signal, true);
+  }
+
+  /** What is known of that franchise, without asking AniList. */
+  getWider(id: number): WiderFranchise {
+    const answer = this.widerOf(id);
+    return typeof answer === "number" ? { status: "looking-up" } : answer;
+  }
+
+  /**
+   * Look for the larger franchises of these in the background, after everything
+   * else. One at a time, so that the first ones are not held up by the others.
+   */
+  keepWider(ids: number[]): void {
+    this.waiting = ids.filter((id) => this.nextFor(id) !== undefined);
+    if (this.searching) return;
+    this.searchAll().catch((error: unknown) =>
+      console.error(`Looking for a larger franchise failed: ${describeUnexpected(error)}`)
+    );
+  }
+
+  private async searchAll(): Promise<void> {
+    try {
+      for (let id = this.waiting.shift(); id !== undefined; id = this.waiting.shift()) {
+        const stop = new AbortController();
+        this.searching = { id, stop };
+        await this.search(id, stop.signal, false);
+      }
+    } finally {
+      this.searching = undefined;
+    }
+  }
+
+  /** @param isUrgent Somebody waits for it, and asks again if the signal comes first. */
+  private async search(id: number, signal: AbortSignal, isUrgent: boolean): Promise<WiderFranchise> {
     for (;;) {
-      const answer = this.widerOf(id, title);
+      const answer = this.widerOf(id);
       if (typeof answer !== "number") return answer;
+      if (this.stopped.signal.aborted || (signal.aborted && !isUrgent)) return { status: "looking-up" };
+      this.start(answer);
+      if (isUrgent) this.raise(answer);
       if (signal.aborted) return { status: "looking-up" };
       await this.settled(answer, signal);
     }
   }
 
+  private nextFor(id: number): number | undefined {
+    const answer = this.widerOf(id);
+    return typeof answer === "number" ? answer : undefined;
+  }
+
   /** @returns The id of a family that has to be looked up first, or the answer. */
-  private widerOf(id: number, title: FamilyShow["title"]): WiderFranchise | number {
+  private widerOf(id: number): WiderFranchise | number {
     const own = this.recall(id);
     const found: { id: number; family: Stored; ids: Set<number> }[] = [];
     const isDone = new Set([id]);
@@ -183,9 +246,7 @@ export class Families {
       const family = this.recall(next);
       if (!family?.near) {
         const failure = this.failures.get(next);
-        if (failure && this.isPostponed(next)) return { status: "error", message: failure.message };
-        this.start(next);
-        return this.raise(next) ? next : { status: "looking-up" };
+        return failure && this.isPostponed(next) ? { status: "error", message: failure.message } : next;
       }
       const ids = new Set(family.members.map((member) => member.id));
       if (own && next !== id && ids.has(id) && ids.size >= own.members.length * MIN_WIDER) {
@@ -203,10 +264,21 @@ export class Families {
       ({ ids }) => [...ids].filter((one) => largest.ids.has(one)).length < ids.size / 2
     );
     const { members, words } = largest.family;
-    if (isShared || isCrossover(title, words)) return { status: "complete", franchise: null };
-    const [first] = members;
-    const name = familyName(members.map((member) => member.title), words) ?? first.title;
-    return { status: "complete", franchise: { anilistId: largest.id, name, showCount: members.length } };
+    if (isShared || (own?.title && isCrossover(own.title, words))) {
+      return { status: "complete", franchise: null };
+    }
+    const lacking = new Set(largest.ids);
+    for (const member of own?.members ?? []) lacking.delete(member.id);
+    const showCount = members.length;
+    return {
+      status: "complete",
+      franchise: {
+        anilistId: largest.id,
+        name: nameFamily(members, words),
+        showCount,
+        moreCount: lacking.size,
+      },
+    };
   }
 
   /** Remember members that a season told about, so that others can be found through them. */
@@ -276,7 +348,14 @@ export class Families {
     );
     // Without the show that it starts from, nothing can be said about the rest.
     const isGone = absent.has(id) && before !== undefined;
-    const found = isGone ? { ...before, near: before.near ?? [] } : { members, words: family.words, near: family.near };
+    const found = isGone
+      ? { ...before, near: before.near ?? [] }
+      : {
+          members,
+          words: family.words,
+          near: family.near,
+          title: shows.get(id)?.title,
+        };
     this.remember(id, { ...found, checkedAt: Date.now() });
     this.seen.delete(id);
   }

@@ -30,7 +30,9 @@ export type FranchiseLookup =
 export interface BlockEntry {
   /** The AniList id of the show that it starts from. */
   id: number;
+  /** What its titles have in common, once that is known, unless the user chose one. */
   name: string;
+  hasOwnName: boolean;
   /** An ISO date. */
   createdAt: string;
   lookup: FranchiseLookup;
@@ -38,6 +40,11 @@ export interface BlockEntry {
   showCount: number;
   /** Shows of it that are listed all the same. */
   exceptions: { anilistId: number; title: string }[];
+  /**
+   * The franchise that could be blocked instead, by posting it with `replaces`.
+   * None if another entry covers it, or if the user has declined it.
+   */
+  wider: WiderFranchise;
 }
 
 /** GET /blocks */
@@ -49,8 +56,10 @@ export interface BlockList {
 /** POST /blocks. It answers with the entry. */
 export interface AddBlockRequest {
   anilistId: number;
-  /** What to call the franchise. By default the title of the show. */
+  /** Only if the user chose one. By default it is what the titles have in common. */
   name?: string;
+  /** The entry to remove in the same step. Its exceptions are kept in the new one. */
+  replaces?: number;
 }
 
 export interface CoveredShow {
@@ -66,13 +75,19 @@ export interface CoveredShow {
 /**
  * The franchise that the chosen show is only a part of, for a button such as
  * "Block all of Pokémon (134)". An entry that starts from the chosen show does
- * not cover it, so POST the `anilistId` and `name` that are given here.
+ * not cover it, so POST the `anilistId` that is given here.
  */
 export type WiderFranchise =
   | {
       status: "complete";
       /** Null if there is none, or if the show belongs to several, like a crossover. */
-      franchise: { anilistId: number; name: string; showCount: number } | null;
+      franchise: {
+        anilistId: number;
+        name: string;
+        showCount: number;
+        /** How many of them the chosen show's own franchise lacks. */
+        moreCount: number;
+      } | null;
     }
   | { status: "looking-up" }
   | { status: "error"; message: string };
