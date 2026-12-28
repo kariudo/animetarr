@@ -107,7 +107,7 @@ export class AniList {
    */
   async getRelations(
     ids: number[],
-    options: Pick<UpstreamRequest, "signal" | "lowUntil"> = {}
+    options: Pick<UpstreamRequest, "signal" | "priority"> = {}
   ): Promise<FamilyShow[]> {
     const reply = await this.client.request("/", {
       method: "POST",

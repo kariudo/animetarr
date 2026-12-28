@@ -15,6 +15,7 @@ const addRequest = z.strictObject({
     .max(200)
     .regex(/^\P{Cc}+$/u)
     .optional(),
+  replaces: anilistIdSchema.optional(),
 });
 
 /** The franchises that the user never wants to see. */
@@ -38,12 +39,12 @@ export function blocks(service: Blocks): Router {
 
   // POST /blocks
   router.post("/", async (req, res) => {
-    const { anilistId, name } = parseInput(
+    const { anilistId, name, replaces } = parseInput(
       addRequest,
       req.body,
-      'The body must be {"anilistId":…}, and can have a "name" of 1 to 200 characters.'
+      'The body must be {"anilistId":…}, and can have a "name" of 1 to 200 characters and the id of an entry that it "replaces".'
     );
-    const { entry, isNew } = await service.add(anilistId, name, untilClosed(res));
+    const { entry, isNew } = await service.add({ anilistId, name, replaces }, untilClosed(res));
     const answer: BlockEntry = entry;
     res.status(isNew ? 201 : 200).json(answer);
   });
@@ -52,6 +53,12 @@ export function blocks(service: Blocks): Router {
   router.delete("/:id", (req, res) => {
     service.remove(parseAnilistId(req.params.id));
     res.status(204).end();
+  });
+
+  // DELETE /blocks/:id/wider
+  router.delete("/:id/wider", (req, res) => {
+    const answer: BlockEntry = service.declineWider(parseAnilistId(req.params.id));
+    res.json(answer);
   });
 
   // PUT /blocks/:id/exceptions/:anilistId
