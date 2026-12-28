@@ -23,21 +23,24 @@ import { Connections } from "../core/connections";
 import { plansOf, usualPlan } from "./add-plans";
 import { AcceptMatch, guessOf } from "./accept-match";
 import { AddShow } from "./add-show";
-import { ClampedText } from "./clamped-text";
 import { FixMatch } from "./fix-match";
 import { headingOf, isCertain, nameOf, textOf } from "./heading";
 import { MatchMenu } from "./match-menu";
 import { MatchNote } from "./match-note";
+import { ShowDialogs } from "./show-dialogs";
 import {
   categoryLabel,
   factsOf,
   type ListedShow,
   missingFrom,
   needsReview,
+  scoreOf,
   seasonName,
   seriesOf,
+  shortNumber,
   startOf,
-  trailerLinkOf,
+  trailerIdOf,
+  trailerSearch,
   unsupportedReason,
 } from "./show-view";
 
@@ -46,7 +49,7 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [ClampedText, MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
+  imports: [MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
@@ -56,6 +59,7 @@ export class ShowCard {
 
   private readonly fixMatch = inject(FixMatch);
   protected readonly acceptMatch = inject(AcceptMatch);
+  protected readonly dialogs = inject(ShowDialogs);
   private readonly note = viewChild(MatchNote);
   private readonly menu = viewChild(MatchMenu);
 
@@ -73,7 +77,14 @@ export class ShowCard {
   protected readonly facts = computed(() => factsOf(this.media()));
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => textOf(this.show()));
-  protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
+  /** On AniList. Nothing while there is none, or nobody has it on a list. */
+  protected readonly score = computed(() => scoreOf(this.media()));
+  protected readonly popularity = computed(() => {
+    const { popularity } = this.media();
+    return popularity && { short: shortNumber(popularity), full: popularity.toLocaleString("en") };
+  });
+  protected readonly hasTrailer = computed(() => trailerIdOf(this.media()) !== undefined);
+  protected readonly trailerSearch = computed(() => trailerSearch(this.media()));
   protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   private readonly inLibraryNow = computed(() => this.addShow.libraryOf(this.show()));

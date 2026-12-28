@@ -1,0 +1,85 @@
+:host {
+  // The weight is the same when it is on, so that nothing moves.
+  display: inline-flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--chip-line);
+  border-radius: 16px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--chip-text);
+  background: var(--chip-surface);
+  cursor: pointer;
+
+  --chip-line: var(--app-line);
+  --chip-text: var(--mat-sys-on-surface);
+  --chip-surface: transparent;
+  --chip-count-surface: var(--app-quiet-surface);
+}
+
+:host(:hover) {
+  --chip-line: var(--mat-sys-outline);
+}
+
+:host([aria-pressed="true"]) {
+  --chip-line: var(--mat-sys-primary);
+  --chip-text: var(--mat-sys-on-primary);
+  --chip-surface: var(--mat-sys-primary);
+  --chip-count-surface: color-mix(in srgb, var(--mat-sys-primary), light-dark(#000, #fff) 22%);
+}
+
+// It is on, and has to stay so.
+:host([aria-disabled="true"]) {
+  cursor: default;
+}
+
+span {
+  display: grid;
+  place-items: center;
+}
+
+.label {
+  padding: 0 12px;
+}
+
+.label:not(:last-child) {
+  padding-right: 9px;
+}
+
+.count {
+  // Room for two digits, whatever they are.
+  box-sizing: content-box;
+  min-width: 2ch;
+  padding: 0 10px 0 8px;
+  border-left: 1px solid var(--chip-line);
+  font-variant-numeric: tabular-nums;
+  background: var(--chip-count-surface);
+}
+
+:host([aria-pressed="false"]) .none {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+:host([aria-pressed="true"]) .count {
+  border-left-color: var(--mat-sys-on-primary);
+}
+
+@media (forced-colors: active) {
+  :host([aria-pressed="true"]) {
+    forced-color-adjust: none;
+
+    --chip-line: SelectedItem;
+    --chip-text: SelectedItemText;
+    --chip-surface: SelectedItem;
+    --chip-count-surface: SelectedItem;
+  }
+
+  :host([aria-pressed="true"]) .count {
+    border-left-color: SelectedItemText;
+  }
+}

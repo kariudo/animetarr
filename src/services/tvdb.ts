@@ -114,9 +114,12 @@ export class TVDB {
 
   /**
    * @param movieId Of TheTVDB, not of TMDB.
-   * @returns What the movie is called in English, if TheTVDB knows that.
+   * @returns What the movie is called in English, and what it is about, if TheTVDB knows that.
    */
-  async getEnglishMovieName(movieId: number, signal?: AbortSignal): Promise<string | undefined> {
+  async getEnglishMovie(
+    movieId: number,
+    signal?: AbortSignal
+  ): Promise<{ name?: string | null; overview?: string | null } | undefined> {
     let reply: unknown;
     try {
       reply = await this.authorizedGet(`/movies/${movieId}/translations/eng`, signal);
@@ -124,7 +127,7 @@ export class TVDB {
       if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
       throw error;
     }
-    return this.client.parse(tvdbTranslationReplySchema, reply).data.name || undefined;
+    return this.client.parse(tvdbTranslationReplySchema, reply).data;
   }
 
   /**

@@ -33,44 +33,6 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-
-  button {
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--app-line);
-    border-radius: 16px;
-    font: inherit;
-    font-size: 0.875rem;
-    color: var(--mat-sys-on-surface);
-    background: none;
-    cursor: pointer;
-
-    &:hover {
-      border-color: var(--mat-sys-outline);
-    }
-
-    &[aria-pressed="true"] {
-      border-color: var(--mat-sys-primary);
-      font-weight: 600;
-      color: var(--mat-sys-on-primary);
-      background: var(--mat-sys-primary);
-
-      // Without its own background, it would look like the others.
-      @media (forced-colors: active) {
-        forced-color-adjust: none;
-        color: SelectedItemText;
-        background: SelectedItem;
-      }
-    }
-
-    &[aria-disabled="true"] {
-      cursor: default;
-    }
-  }
-}
-
-.count {
-  font-variant-numeric: tabular-nums;
 }
 
 .selects {

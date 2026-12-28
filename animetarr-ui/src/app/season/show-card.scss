@@ -50,7 +50,31 @@ p {
   margin: 0;
 }
 
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+
+  &:has(app-match-menu) {
+    padding-right: 28px;
+  }
+}
+
+.number {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    width: 14px;
+    height: 14px;
+  }
+}
+
 .start {
+  margin-right: auto;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--mat-sys-primary);
@@ -60,16 +84,15 @@ p {
   pointer-events: none;
 }
 
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+header {
+  position: relative;
 }
 
+// Its icon is in the corner, wherever the numbers wrap to.
 app-match-menu {
-  // Its icon is at the edge, and it doesn't make the line higher.
-  margin: -10px -10px -10px 0;
+  position: absolute;
+  top: -10px;
+  right: -10px;
 }
 
 h2 {
@@ -140,6 +163,31 @@ h2 {
   font-size: 0.875rem;
   line-height: 1.45;
   color: var(--mat-sys-on-surface-variant);
+
+  p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines);
+    line-clamp: var(--lines);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  button {
+    min-height: 24px;
+    padding: 0 8px 0 0;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--mat-sys-primary);
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 footer {
@@ -268,6 +316,11 @@ footer {
 
 // Room for a finger.
 @media (pointer: coarse) {
+  .description button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
   .later {
     min-height: 40px;
   }

@@ -114,6 +114,20 @@ describe("the menu of a certain match", () => {
     expect(document.activeElement).toBe(app.find("About the match of Finale, season 2"));
   });
 
+  it("is not the only place with the titles of AniList", async () => {
+    const title = { english: "The End", romaji: "Owari", native: null };
+    const trailer = { id: "abc_123-XYZ", site: "youtube", thumbnail: null };
+    const app = await openSeason([{ ...show(1, "The End", matched(9, "Finale", 2)), media: media(1, "", { title, trailer }) }]);
+    await app.click("More about Finale, season 2");
+    await app.shows("AniList titles");
+    const dialog = app.query("mat-dialog-container");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Finale, season 2");
+    for (const text of ["The End", "Owari"]) expect(dialog?.textContent).toContain(text);
+    await app.click("Play the trailer");
+    await app.shows("Some videos only play on YouTube itself.");
+    expect([...document.querySelectorAll("mat-dialog-container h2")].at(-1)?.textContent).toBe("Finale, season 2");
+  });
+
   it("says that the user chose it", async () => {
     const app = await openSeason([show(1, "Frieren", chosen(9, "Frieren"))]);
     await app.click("About the match of Frieren");

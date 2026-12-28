@@ -19,6 +19,17 @@
     <header>
       <div class="top">
         <p class="start">{{ start() }}</p>
+        @if (score(); as score) {
+          <p class="number" title="Score on AniList">
+            <mat-icon svgIcon="star" aria-hidden="true" /><span class="cdk-visually-hidden">Score </span>{{ score }}%
+          </p>
+        }
+        @if (popularity(); as popularity) {
+          <p class="number" [title]="popularity.full + ' users on AniList'">
+            <mat-icon svgIcon="group" aria-hidden="true" />{{ popularity.short
+            }}<span class="cdk-visually-hidden"> users</span>
+          </p>
+        }
         @if (isCertain()) {
           <app-match-menu [show]="show()" (fix)="fix()" (hide)="acceptMatch.hide(show())" />
         }
@@ -44,11 +55,12 @@
       <app-match-note [show]="show()" (fix)="fix()" />
     }
 
-    @if (description(); as text) {
-      <app-clamped-text class="description" [text]="text" [subject]="name()" [lines]="isDoubtful() ? 3 : 4" />
-    } @else {
-      <p class="description">There is no description yet.</p>
-    }
+    <div class="description">
+      <p [style.--lines]="isDoubtful() ? 3 : 4">{{ description() || "There is no description yet." }}</p>
+      <button type="button" aria-haspopup="dialog" (click)="dialogs.openDetails(show())">
+        More<span class="cdk-visually-hidden"> about {{ name() }}</span>
+      </button>
+    </div>
 
     @if (missing() && addState() !== "in-library") {
       <p class="missing" tabindex="-1" #missingText>{{ missing() }}</p>
@@ -69,17 +81,29 @@
 
     <footer>
       <p class="genres">{{ media().genres.slice(0, 3).join(" · ") }}</p>
-      <!-- To play the trailer in a dialog, start from this link. -->
-      <a
-        mat-icon-button
-        target="_blank"
-        rel="noopener"
-        matTooltip="Trailer on YouTube"
-        [attr.aria-label]="'Trailer of ' + name() + ' on YouTube'"
-        [href]="trailerLink()"
-      >
-        <mat-icon svgIcon="trailer" />
-      </a>
+      @if (hasTrailer()) {
+        <button
+          mat-icon-button
+          type="button"
+          aria-haspopup="dialog"
+          matTooltip="Play the trailer"
+          [attr.aria-label]="'Play the trailer of ' + name()"
+          (click)="dialogs.openTrailer(show())"
+        >
+          <mat-icon svgIcon="trailer" />
+        </button>
+      } @else {
+        <a
+          mat-icon-button
+          target="_blank"
+          rel="noopener"
+          matTooltip="Look for a trailer on YouTube"
+          [attr.aria-label]="'Look for a trailer of ' + name() + ' on YouTube'"
+          [href]="trailerSearch()"
+        >
+          <mat-icon svgIcon="search" />
+        </a>
+      }
       @switch (addState()) {
         @case ("in-library") {
           <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In {{ library() }}</span>

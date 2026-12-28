@@ -5,7 +5,7 @@
   gap: 12px 24px;
   margin-bottom: 16px;
 
-  @media (max-width: 1099px) {
+  @media (max-width: 1359px) {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 12px;
@@ -28,15 +28,67 @@ mat-icon {
   height: 20px;
 }
 
+nav {
+  position: relative;
+
+  // Only a sign. The tabs are moved by swiping, or with the keyboard.
+  > mat-icon {
+    position: absolute;
+    top: 10px;
+    color: var(--mat-sys-on-surface-variant);
+    pointer-events: none;
+  }
+
+  .before {
+    left: -6px;
+  }
+
+  .after {
+    right: -6px;
+  }
+
+  @media (max-width: 1359px) {
+    // Where the list goes up to the edge of the window.
+    .before {
+      left: calc(2px - var(--app-gutter));
+    }
+
+    .after {
+      right: calc(2px - var(--app-gutter));
+    }
+  }
+}
+
 .tabs {
   position: relative;
   display: flex;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  // Fades out where there are more, since a tab can end right at the edge.
+  --fade: 36px;
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--before) / 2),
+    #000 var(--before),
+    #000 calc(100% - var(--after)),
+    transparent calc(100% - var(--after) / 2)
+  );
 
-  @media (max-width: 1099px) {
-    // Up to the edge of the window, so that it is clear that there is more.
+  &.more-before {
+    --before: var(--fade);
+  }
+
+  &.more-after {
+    --after: var(--fade);
+  }
+
+  @media (max-width: 1359px) {
+    // They have their own line here. Up to the edge of the window, so that it is clear that there is more.
+    --fade: 28px;
+
     margin-inline: calc(-1 * var(--app-gutter));
     padding-inline: var(--app-gutter);
   }

@@ -9,9 +9,11 @@ import {
   missingFrom,
   noteOn,
   REPORTED,
+  shortNumber,
   startOf,
   titleOf,
-  trailerLinkOf,
+  trailerIdOf,
+  trailerSearch,
   unsupportedReason,
 } from "./show-view";
 
@@ -53,10 +55,23 @@ describe("the words on a card", () => {
     expect(descriptionOf(media(1, "A", { description: null }))).toBe("");
   });
 
-  it("link to the trailer, or else to a search for it", () => {
-    const trailer = { id: "abc", site: "youtube", thumbnail: null };
-    expect(trailerLinkOf(media(1, "A", { trailer }))).toBe("https://www.youtube.com/watch?v=abc");
-    expect(trailerLinkOf(media(1, "A & B"))).toContain("search_query=A%20%26%20B%20pv");
+  it.each([
+    ["youtube", "dQw4w9_gX-Q", "dQw4w9_gX-Q"],
+    ["youtube", "abc", undefined],
+    ["youtube", "dQw4w9WgXcQ?x", undefined],
+    ["youtube", "../../evil/", undefined],
+    ["dailymotion", "dQw4w9WgXcQ", undefined],
+  ])("know a trailer on %s only by an id like %s", (site, id, expected) => {
+    expect(trailerIdOf(media(1, "A", { trailer: { id, site, thumbnail: null } }))).toBe(expected);
+  });
+
+  it("have a search for those without a trailer", () => {
+    expect(trailerIdOf(media(1, "A"))).toBeUndefined();
+    expect(trailerSearch(media(1, "A & B"))).toContain("search_query=A%20%26%20B%20pv");
+  });
+
+  it("shorten large numbers", () => {
+    expect([shortNumber(850), shortNumber(128_909), shortNumber(1_240_000)]).toEqual(["850", "129K", "1M"]);
   });
 });
 

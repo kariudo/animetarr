@@ -3,7 +3,7 @@
 @let foreign = browse.foreign();
 
 <nav aria-label="Categories">
-  <div class="tabs" #tabList>
+  <div class="tabs" #tabList [class.more-before]="hidden().before" [class.more-after]="hidden().after" (scroll)="measure()">
     @for (tab of tabs; track tab.key) {
       <a
         [routerLink]="[]"
@@ -15,6 +15,12 @@
       >
     }
   </div>
+  @if (hidden().before) {
+    <mat-icon class="before" svgIcon="chevron-left" aria-hidden="true" />
+  }
+  @if (hidden().after) {
+    <mat-icon class="after" svgIcon="chevron-right" aria-hidden="true" />
+  }
 </nav>
 
 <div class="controls">
@@ -84,6 +90,11 @@
   @if (list.views.review && options.view !== "review") {
     <button type="button" class="link" (click)="browse.filter({ view: 'review' }); focusFilters()">
       {{ list.views.review }} to review
+    </button>
+  }
+  @if (list.views.failed && options.view !== "failed") {
+    <button type="button" class="link" (click)="browse.filter({ view: 'failed' }); focusFilters()">
+      {{ list.views.failed }} not looked up
     </button>
   }
   @for (filter of browse.active(); track filter.name) {

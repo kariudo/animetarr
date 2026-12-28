@@ -72,7 +72,7 @@ const down = () => {
 };
 
 describe("the user's decisions", () => {
-  it("come before everything else, and need no requests", async () => {
+  it("come before everything else, and only their texts are looked up", async () => {
     const { matcher, overrides, requests } = stubMatcher({ mapping: { 1: { tvdbId: 5 } } });
     overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 9, season: 2 } });
     overrides.set(2, { state: "matched", target: { kind: "movie", tmdbId: 7 } });
@@ -89,7 +89,8 @@ describe("the user's decisions", () => {
       { status: "not-listed", target: null },
       { status: "hidden", target: null },
     ]);
-    expect(requests).toEqual([]);
+    // In the background.
+    expect(requests).toEqual(["#9"]);
   });
 });
 
@@ -603,7 +604,8 @@ describe("the cache", () => {
 
     vi.setSystemTime(NOW + 2 * 24 * 60 * 60 * 1000);
     await matcher.matchAll([show(1, "A Show"), show(2, "Other")]);
-    expect(requests).toEqual(["Other"]);
+    // The series is only asked for its description, which it did not have.
+    expect(requests).toEqual(["#9", "Other"]);
   });
 
   it("is not used once AniList or the mapping say something else", async () => {
@@ -714,7 +716,7 @@ describe("loads at the same time", () => {
 describe("the title of a match", () => {
   const translated = (id: number, name: string, english: string, ...more: { language: string; name: string; isAlias?: boolean }[]) => ({
     ...details(id, name, ["2026-10-04"]),
-    translations: { nameTranslations: [...more, { language: "jpn", name }, { language: "eng", name: english }] },
+    translations: { nameTranslations: [...more, { language: "jpn", name }, { language: "eng", name: english }], overviewTranslations: [] },
   });
   const mapping = { 1: { tvdbId: 9, season: 1 } };
 
@@ -789,7 +791,7 @@ describe("the stored title of a choice", () => {
   const target = { kind: "series" as const, tvdbId: 9, season: 1 };
   const english = {
     ...details(9, "アオのハコ"),
-    translations: { nameTranslations: [{ language: "eng", name: "Blue Box" }] },
+    translations: { nameTranslations: [{ language: "eng", name: "Blue Box" }], overviewTranslations: [] },
   };
   const setUp = (replies: Parameters<typeof stubMatcher>[0]) => {
     const stub = stubMatcher(replies);
@@ -909,13 +911,13 @@ describe("the stored title of a choice", () => {
     const stub = setUp({ series: () => wait.then(() => english) });
     await titlesIn(stub);
     const other = { ...target, tvdbId: 10 };
-    stub.overrides.setTitle(target, "Saved");
-    stub.overrides.setTitle(other, "Other");
+    stub.overrides.texts.save(target, { title: "Saved" });
+    stub.overrides.texts.save(other, { title: "Other" });
     stub.overrides.set(1, { state: "matched", target: other });
     release();
     await settled();
     expect(stub.overrides.get(1)).toMatchObject({ target: other });
-    expect(stub.overrides.titleOf(target)).toMatchObject({ title: "Saved" });
+    expect(stub.overrides.texts.get(target)).toMatchObject({ title: "Saved" });
     expect(await titlesIn(stub)).toEqual(["Other"]);
   });
 
@@ -932,18 +934,21 @@ describe("the stored title of a choice", () => {
     expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
     await settled();
     expect(await titlesIn(stub)).toEqual(["Blue Box"]);
+    stub.overrides.texts.stop();
     // Waiting for the lock would stop the whole server for 5 seconds.
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("in use by another process"));
-    expect(stub.overrides.titleOf(target)).toEqual({ title: "アオのハコ", checkedAt: 0 });
-    expect(stub.db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5_000 });
+    const stored = () => other.prepare("SELECT value FROM kv WHERE key = 'match-title:series:9'").get()?.value;
+    expect(stored()).toBe('"アオのハコ"');
+    expect(await titlesIn(stub)).toEqual(["Blue Box"]);
 
     other.exec("ROLLBACK");
-    vi.setSystemTime(NOW + 6 * MINUTE);
-    await titlesIn(stub);
-    await settled();
-    expect(stub.overrides.titleOf(target)).toMatchObject({ title: "Blue Box" });
-    expect(stub.requests).toEqual(["#9", "#9"]);
+    const later = performance.now() + 2 * MINUTE;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(later);
+    onTestFinished(() => clock.mockRestore());
+    stub.overrides.texts.stop();
+    expect(stored()).toContain("Blue Box");
+    expect(stub.requests).toEqual(["#9"]);
   });
 
   it("is not stored any more once the matcher is stopped", async () => {
@@ -952,7 +957,7 @@ describe("the stored title of a choice", () => {
     const stub = setUp({ series: () => wait.then(() => english) });
     await titlesIn(stub);
     stub.matcher.stop();
-    const renew = vi.spyOn(stub.overrides, "renewTitle");
+    const renew = vi.spyOn(stub.overrides.texts, "renew");
     release();
     await settled();
     await titlesIn(stub);
@@ -973,5 +978,115 @@ describe("the stored title of a choice", () => {
     await settled();
     expect(error).toHaveBeenCalledOnce();
     expect(await titlesIn(stub)).toEqual(["アオのハコ"]);
+  });
+});
+
+describe("the description of a match", () => {
+  const about = (tvdbId: number, overview?: string) => ({
+    ...details(tvdbId, "A Show", ["2026-10-04"], ["2026-10-04"]),
+    translations: {
+      nameTranslations: [],
+      overviewTranslations: [
+        { language: "jpn", overview: "説明" },
+        ...(overview === undefined ? [] : [{ language: "eng", overview }]),
+      ],
+    },
+  });
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const load = async ({ matcher }: ReturnType<typeof stubMatcher>, ...ids: number[]) =>
+    (await matcher.matchAll(ids.map((id) => show(id, "A Show")))).map((match) =>
+      "description" in match ? match.description : undefined
+    );
+  const mapping = { 1: { tvdbId: 9, season: 1 }, 2: { tvdbId: 9, season: 2 } };
+
+  it("comes with the request for the match, and is shared by the seasons", async () => {
+    const stub = stubMatcher({ mapping, series: () => about(9, "<b>Someone</b> does\r\nthings.") });
+    expect(await load(stub, 1)).toEqual(["Someone does\nthings."]);
+    expect(stub.requests).toEqual(["#9"]);
+    expect(await load(stub, 1, 2)).toEqual(["Someone does\nthings.", "Someone does\nthings."]);
+    await settled();
+    expect(stub.requests).toEqual(["#9", "#9"]);
+  });
+
+  it("is null without an English text, and that is remembered", async () => {
+    for (const overview of [undefined, "", "これは英語ではありません。"]) {
+      const stub = stubMatcher({ mapping, series: () => about(9, overview) });
+      expect(await load(stub, 1)).toEqual([null]);
+      await settled();
+      expect(await load(stub, 1)).toEqual([null]);
+      await settled();
+      expect(stub.requests).toEqual(["#9"]);
+      vi.setSystemTime(NOW + 8 * 24 * 60 * 60_000);
+      await load(stub, 1);
+      await settled();
+      expect(stub.requests.length).toBeGreaterThan(1);
+      vi.setSystemTime(NOW);
+    }
+  });
+
+  it("is added in the background to what is cached or chosen already", async () => {
+    const stub = stubMatcher({ mapping, series: () => settled().then(() => about(9, "About it.")) });
+    await load(stub, 1);
+    stub.overrides.set(2, { state: "matched", target: { kind: "series", tvdbId: 9, season: 2 } });
+    stub.kv.set("match-title:series:9", { title: "A Show", checkedAt: NOW });
+    stub.overrides.texts.stop();
+    stub.kv.set("match-title:series:9", { title: "A Show", checkedAt: NOW });
+    stub.requests.length = 0;
+    expect(await load(stub, 1, 2)).toEqual([null, null]);
+    await settled();
+    await settled();
+    expect(await load(stub, 1, 2)).toEqual(["About it.", "About it."]);
+    expect(stub.requests).toEqual(["#9"]);
+  });
+
+  it("outlives an outage of TheTVDB, and a series that is gone", async () => {
+    let reply: () => ReturnType<typeof about> | undefined = () => about(9, "About it.");
+    const stub = stubMatcher({ mapping, series: () => reply() });
+    stub.overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 9, season: 1 } });
+    await load(stub, 1);
+    await settled();
+    for (const [days, next] of [[31, down], [62, () => undefined], [124, () => about(9, "Another.")]] as const) {
+      vi.setSystemTime(NOW + days * 24 * 60 * 60_000);
+      reply = next;
+      expect(await load(stub, 1)).toEqual(["About it."]);
+      await settled();
+    }
+    expect(stub.requests).toHaveLength(4);
+    expect(await load(stub, 1)).toEqual(["Another."]);
+  });
+
+  it("is not asked for again at once if TheTVDB sends no translations", async () => {
+    const stub = stubMatcher({ mapping, series: () => details(9, "A Show", ["2026-10-04"]) });
+    for (const minutes of [0, 30]) {
+      vi.setSystemTime(NOW + minutes * 60_000);
+      expect(await load(stub, 1)).toEqual([null]);
+      await settled();
+    }
+    expect(stub.requests).toEqual(["#9"]);
+    vi.setSystemTime(NOW + 61 * 60_000);
+    await load(stub, 1);
+    await settled();
+    expect(stub.requests).toEqual(["#9", "#9"]);
+  });
+
+  it("of a movie is used if it comes with what is asked anyway", async () => {
+    const eiga = show(1, "Eiga", { format: "MOVIE", title: { native: "映画", english: null, romaji: null } });
+    const movies = () => [{ id: 70, name: "映画", year: "2026", nameTranslations: ["eng"], aliases: [] }];
+    const tvdbOnly = stubMatcher({
+      mapping: { 1: { tmdbMovieIds: [7] } },
+      movies,
+      movieNames: { 70: "The Movie" },
+      movieOverview: "About the movie.",
+    });
+    expect(await tvdbOnly.matcher.matchAll([eiga])).toMatchObject([
+      { title: "The Movie", description: "About the movie." },
+    ]);
+    expect(tvdbOnly.requests).toEqual(["movie 7", "name of movie 70"]);
+    const withRadarr = stubMatcher({
+      radarr: () => [radarrMovieSchema.parse(radarrMovie(7, "A Movie", { year: 2026, overview: "From TMDB." }))],
+    });
+    expect(await withRadarr.matcher.matchAll([show(1, "A Movie", { format: "MOVIE" })])).toMatchObject([
+      { target: { tmdbId: 7 }, description: "From TMDB." },
+    ]);
   });
 });

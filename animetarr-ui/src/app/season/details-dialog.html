@@ -1,0 +1,44 @@
+<h2 mat-dialog-title>{{ title }}</h2>
+
+<mat-dialog-content>
+  @if (cover) {
+    <img alt="" referrerpolicy="no-referrer" [src]="cover" />
+  }
+  <p class="description">{{ description || "There is no description yet." }}</p>
+
+  <dl>
+    @for (detail of details; track detail.name) {
+      <div>
+        <dt>{{ detail.name }}</dt>
+        <dd>{{ detail.value }}</dd>
+      </div>
+    }
+    @if (otherTitles.length > 0) {
+      <div>
+        <dt>AniList titles</dt>
+        @for (other of otherTitles; track other.title) {
+          <dd [attr.lang]="other.lang">{{ other.title }}</dd>
+        }
+      </div>
+    }
+    @if (links.length > 0) {
+      <div>
+        <dt>Links</dt>
+        <dd class="links">
+          @for (link of links; track $index) {
+            <a target="_blank" rel="noopener" [href]="link.url">{{ link.name }}</a>
+          }
+        </dd>
+      </div>
+    }
+  </dl>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  @if (hasTrailer) {
+    <button mat-button type="button" (click)="dialogs.openTrailer(show)">
+      <mat-icon svgIcon="trailer" />Play the trailer
+    </button>
+  }
+  <button mat-button mat-dialog-close type="button">Close</button>
+</mat-dialog-actions>

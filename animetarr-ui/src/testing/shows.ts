@@ -41,13 +41,13 @@ const details = { confidence: 95, method: "mapping", reasons: ["A reason."], can
 
 export function matched(tvdbId: number, title: string | null = "On TheTVDB", season: number | null = 1): ShowMatch {
   const target = { kind: "series", tvdbId, season } as const;
-  return { ...details, reasons: [], candidates: [], status: "matched", target, title };
+  return { ...details, reasons: [], candidates: [], status: "matched", target, title, description: null };
 }
 
 /** A match that the user chose. */
 export function chosen(tvdbId: number, title = "On TheTVDB"): ShowMatch {
   const target = { kind: "series", tvdbId, season: 1 } as const;
-  return { status: "matched", target, title, confidence: 100, method: "override", reasons: [], candidates: [] };
+  return { status: "matched", target, title, description: null, confidence: 100, method: "override", reasons: [], candidates: [] };
 }
 
 export function doubtful(
@@ -60,6 +60,7 @@ export function doubtful(
     status: "needs-review",
     target,
     title,
+    description: null,
     confidence: 61.7,
     method: "search",
     reasons: ["The titles differ.", "The year is unknown."],
@@ -111,7 +112,7 @@ const notSearched: ShowMatch = {
 
 export function matchedMovie(status: "matched" | "needs-review", title = "On TMDB"): ShowMatch {
   const target = { kind: "movie", tmdbId: 5 } as const;
-  return { ...details, reasons: ["A reason."], candidates: [], status, target, title };
+  return { ...details, reasons: ["A reason."], candidates: [], status, target, title, description: null };
 }
 
 /** A movie as most of them are now: the mapping doesn't have it yet. */

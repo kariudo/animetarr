@@ -1396,7 +1396,7 @@ describe("the title of a choice that is saved without translations", () => {
   it("does not replace the one from before", async () => {
     const { put, listed, db } = await startRefusing();
     const target = { kind: "series" as const, tvdbId: 9, season: 1 };
-    new MatchOverrides(db).setTitle(target, "The English title");
+    new MatchOverrides(db).texts.save(target, { title: "The English title" });
     expect(await put(1, series9(2))).toMatchObject({ body: { match: { title: "The English title" } } });
     expect(await listed(1)).toMatchObject({ title: "The English title" });
   });
@@ -1404,9 +1404,28 @@ describe("the title of a choice that is saved without translations", () => {
   it("is looked up again soon if there was none", async () => {
     const { put, db } = await startRefusing();
     expect(await put(1, series9(2))).toMatchObject({ body: { match: { title: "Frieren" } } });
-    expect(new MatchOverrides(db).titleOf({ kind: "series", tvdbId: 9, season: 2 })).toEqual({
+    expect(new MatchOverrides(db).texts.get({ kind: "series", tvdbId: 9, season: 2 })).toEqual({
       title: "Frieren",
       checkedAt: 0,
     });
   });
+});
+
+it("answers a correction with the description of the series, and keeps it for the season", async () => {
+  const overviewTranslations = [
+    { language: "deu", overview: "Eine Elfe." },
+    { language: "eng", overview: "An <i>elf</i>." },
+  ];
+  const { put, listed, tvdb } = await start({
+    tvdb: async (request, count) => {
+      const reply = await tvdbStub()(request, count);
+      return request.url.startsWith("/series/9/")
+        ? { json: { status: "success", data: { ...CATALOG[9], translations: { nameTranslations: null, overviewTranslations } } } }
+        : reply;
+    },
+  });
+  expect(await put(1, series9(2))).toMatchObject({ body: { match: { description: "An elf." } } });
+  const asked = tvdb.requests.filter(({ url }) => url.startsWith("/series/9/")).length;
+  expect(await listed(1)).toMatchObject({ method: "override", description: "An elf." });
+  expect(tvdb.requests.filter(({ url }) => url.startsWith("/series/9/"))).toHaveLength(asked);
 });

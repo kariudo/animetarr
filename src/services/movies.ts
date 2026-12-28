@@ -35,8 +35,8 @@ const NOT_MAPPED: CachedMatch = {
 export interface MovieSources {
   /** Asks TheTVDB for the movies with a TMDB id. */
   find: (tmdbId: number) => Promise<TVDBMovie[]>;
-  /** Asks TheTVDB for the English name of a movie, by its own id. */
-  nameInEnglish: (movieId: number) => Promise<string | undefined>;
+  /** Asks TheTVDB for the English name of a movie, by its own id and that of TMDB. */
+  nameInEnglish: (movieId: number, tmdbId: number) => Promise<string | undefined>;
   /** Asks TMDB, by way of Radarr. Undefined if Radarr is not set up. */
   radarr?: {
     get: (tmdbId: number) => Promise<RadarrMovie | undefined>;
@@ -161,7 +161,7 @@ async function matchMapped(
       }
       const compared = compareMovie(show, tmdbId, movies);
       try {
-        return { ...compared, title: (await titleOf(show, movies, nameInEnglish)) ?? compared.title };
+        return { ...compared, title: (await titleOf(show, tmdbId, movies, nameInEnglish)) ?? compared.title };
       } catch (error) {
         if (!(error instanceof UpstreamError)) throw error;
         // Only the name is missing, so it is asked for again the next time.
@@ -204,6 +204,7 @@ const NOT_LATIN = /[^\p{Script=Latin}\P{L}]/u;
  */
 export async function titleOf(
   show: AnichartMedia,
+  tmdbId: number,
   movies: TVDBMovie[],
   nameInEnglish: MovieSources["nameInEnglish"]
 ): Promise<string | undefined> {
@@ -213,7 +214,7 @@ export async function titleOf(
   const { english } = show.title;
   if (name && english && !NOT_LATIN.test(name) && compareTitles(english, name).score === 1) return name;
   const translated =
-    movie.id && movie.nameTranslations?.includes(ENGLISH) ? await nameInEnglish(movie.id) : undefined;
+    movie.id && movie.nameTranslations?.includes(ENGLISH) ? await nameInEnglish(movie.id, tmdbId) : undefined;
   return translated ?? movie.aliases.find(({ language }) => language === ENGLISH)?.name ?? name;
 }
 

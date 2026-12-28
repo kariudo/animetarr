@@ -143,9 +143,9 @@ export class Api {
     return this.http.get<string>("/version");
   }
 
-  /** The page waits for it, so it gives up soon. */
+  /** The page waits for it, although it can do without. So it gives up soon. */
   preferences(): Observable<Preferences> {
-    return this.http.get<Preferences>("/preferences", { timeout: 10_000 });
+    return this.http.get<Preferences>("/preferences", { timeout: 2_500 });
   }
 
   /** Only what is given is changed. */

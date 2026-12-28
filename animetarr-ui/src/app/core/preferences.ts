@@ -21,6 +21,8 @@ export class Preferences {
   /** `unknown` if the server could not say it. */
   readonly state = signal<"loading" | "known" | "unknown">("loading");
 
+  /** What was chosen before the server has said what it remembers. */
+  private early: PreferencesChange = {};
   /** One after the other, so that the last choice wins. */
   private saving = Promise.resolve();
   private hasFailed = false;
@@ -29,7 +31,9 @@ export class Preferences {
     if (this.state() === "known") return;
     this.state.set("loading");
     try {
-      this.saved.set(await firstValueFrom(this.api.preferences()));
+      const saved = await firstValueFrom(this.api.preferences());
+      this.saved.set({ ...saved, ...this.early });
+      this.early = {};
       this.state.set("known");
     } catch {
       // The season is more important than how it is sorted.
@@ -39,6 +43,7 @@ export class Preferences {
 
   change(change: PreferencesChange): void {
     this.saved.update((saved) => ({ ...saved, ...change }));
+    if (this.state() !== "known") this.early = { ...this.early, ...change };
     this.saving = this.saving.then(async () => {
       try {
         await firstValueFrom(this.api.changePreferences(change));

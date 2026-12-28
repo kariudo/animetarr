@@ -278,9 +278,13 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol leads to the trailer on YouTube.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol plays the trailer. With a magnifying glass instead, AniList has no trailer, and it leads to a search on YouTube.
 
-The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review is counted above them.
+A card also shows the score on AniList and how many of its users have the show on a list. **More** opens the whole description with every title, the genres, the studio, when the next episode airs, and links to other sites.
+
+Trailers come from YouTube, which is contacted when you play one, and not before. It then learns your IP address and the address of your Animetarr, such as `https://animetarr.home.example.com`, without which it refuses to play. The player is the one at `youtube-nocookie.com`. In a frame of Home Assistant, press play in the player itself. "Open on YouTube" may not work from there, because of how it restricts its frames; use "Copy link" then.
+
+The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review, and how many could not be looked up, is counted above them.
 
 The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr or Radarr can't be used, nothing can be added to it, and the page says why.
 
@@ -288,7 +292,7 @@ The main menu has the light and dark themes, which follow your system unless you
 
 ### Finding shows
 
-The tabs divide a season into shows, movies, shorts, OVAs and specials, and music videos. Shorts are series with episodes of less than 15 minutes. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
+The tabs divide a season into shows, web series, movies, shorts, OVAs and specials, and music videos. Web has what AniList calls an ONA: series that are released online first, which includes many made for streaming services. If you miss a show, look there, or search: when nothing is found in one tab, the page points to the others. Shorts are series, also on the web, with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
 
 The search looks at every title that AniList has and at the title on TheTVDB or TMDB, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last. The title is the one that the card shows.
 
@@ -379,7 +383,7 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored), `not-listed`, or `awaited` if it isn't listed yet but Sonarr will monitor it once it is, since it follows the series. `libraryMovie` tells whether Radarr has `downloaded` a movie, or else whether it is `monitored` or `not-monitored`. They are null if that is not known.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
-What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
 
 ### Adding to Sonarr
 

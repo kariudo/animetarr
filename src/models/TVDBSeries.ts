@@ -48,6 +48,7 @@ export const tvdbSeriesDetailsSchema = z.object({
           isAlias: z.boolean().nullish(),
         })
       ),
+      overviewTranslations: lenientList(z.object({ language: z.string(), overview: z.string() })),
     })
     .nullish()
     .catch(undefined),

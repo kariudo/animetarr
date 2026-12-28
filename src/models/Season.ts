@@ -26,6 +26,12 @@ export type ShowMatch =
       target: MatchTarget;
       /** The name of the target, if it is known. */
       title: string | null;
+      /**
+       * What the target is about, in English and as plain text. For a series that
+       * is the whole of it, and not only this season. Null if it is not known, or
+       * not yet: it can be there the next time.
+       */
+      description: string | null;
     })
   /** Nothing was found, or the user said that it isn't listed or not wanted. */
   | (MatchDetails & { status: "unmatched" | "not-listed"; target: null })

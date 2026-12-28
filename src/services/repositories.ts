@@ -2,7 +2,7 @@
 // one that is not valid is logged and treated as missing, but never deleted.
 import { z } from "zod";
 
-import { describeIssues, describeUnexpected, errorCode } from "../errors";
+import { describeIssues, errorCode } from "../errors";
 import {
   type CachedMatch,
   cachedMatchSchema,
@@ -12,7 +12,7 @@ import {
   type PreviousDecision,
   matchTargetSchema,
 } from "../models";
-import { type CacheWrites, cacheWritesOf, PAUSE_MS } from "./cacheWrites";
+import { type CacheWrites, cacheWritesOf, LaterWrites } from "./cacheWrites";
 import { type Database, explain, StorageError } from "./db";
 
 const id = z.int().positive();
@@ -51,40 +51,82 @@ const overrideRow = z
     return z.NEVER;
   });
 
-/** Text alone is from before there was a time, and often not in English. */
-const storedTitle = z.union([
-  z.object({ title: z.string(), checkedAt: time }),
-  z.string().transform((title) => ({ title, checkedAt: 0 })),
+/** What to call a series or movie, and what it is about, both in English if possible. */
+export interface TargetText {
+  title: string;
+  description: string | null;
+}
+
+/** Text alone is a title from before there was a time, and often not in English. */
+const storedText = z.union([
+  z.object({
+    title: z.string(),
+    /** Null if there is none. Missing if nobody has looked. */
+    description: z.string().nullable().optional(),
+    checkedAt: time,
+  }),
+  z.string().transform((title) => ({ title, description: undefined, checkedAt: 0 })),
 ]);
 
-export type StoredTitle = z.infer<typeof storedTitle>;
+export type StoredText = z.infer<typeof storedText>;
 
-/** The user's own decisions, which take precedence over any found match. */
-export class MatchOverrides {
-  private readonly titles: KeyValueStore;
+/**
+ * The texts of the series and movies that shows belong to. They are stored by
+ * series, because its seasons share them.
+ */
+export class TextStore {
+  private readonly kv: KeyValueStore;
+  private readonly unwritten: LaterWrites<string>;
 
-  constructor(private readonly db: Database) {
-    this.titles = new KeyValueStore(db);
+  constructor(db: Database) {
+    this.kv = new KeyValueStore(db);
+    this.unwritten = new LaterWrites(
+      db,
+      `INSERT OR REPLACE INTO kv (key, value, updated_at, expires_at)
+       VALUES (:key, :value, :updated_at, NULL)`
+    );
   }
 
-  /** What a series or movie that was chosen is called, if that is known, and since when. */
-  titleOf(target: MatchTarget): StoredTitle | undefined {
-    return this.titles.get(titleKey(target), storedTitle);
+  get(target: MatchTarget): StoredText | undefined {
+    const key = targetKey(target);
+    const unwritten = this.unwritten.get(key);
+    return unwritten
+      ? json.pipe(storedText).parse(unwritten.value)
+      : this.kv.get(key, storedText);
   }
 
-  /** Remember it, so that a season can be shown without looking up each choice. */
-  setTitle(target: MatchTarget, title: string, checkedAt = Date.now()): void {
-    this.titles.set(titleKey(target), { title, checkedAt });
+  /** Save the text of what the user chose. @throws StorageError if that fails. */
+  save(target: MatchTarget, text: Omit<StoredText, "checkedAt">, checkedAt = Date.now()): void {
+    const key = targetKey(target);
+    this.kv.set(key, { ...text, checkedAt });
+    this.unwritten.delete(key);
   }
 
   /**
-   * Replace a title that was looked up again, unless another one was stored
-   * meanwhile. @returns False if the database can't be written now.
+   * Replace a text that was looked up again, unless another one was stored
+   * meanwhile. It is written a little later, or once the database works again.
    */
-  renewTitle(target: MatchTarget, title: string, old: StoredTitle): boolean {
-    const now = this.titleOf(target);
-    if (now?.title !== old.title || now.checkedAt !== old.checkedAt) return true;
-    return this.titles.setIfPossible(titleKey(target), { title, checkedAt: Date.now() });
+  renew(target: MatchTarget, { title, description }: TargetText, old: StoredText | undefined): void {
+    if (JSON.stringify(this.get(target)) !== JSON.stringify(old)) return;
+    const key = targetKey(target);
+    const now = Date.now();
+    const value = JSON.stringify({ title, description, checkedAt: now });
+    this.unwritten.set(key, { key, value, updated_at: now });
+  }
+
+  /** Write what is left. Call this before the database is closed. */
+  stop(): void {
+    this.unwritten.stop();
+  }
+}
+
+/** The user's own decisions, which take precedence over any found match. */
+export class MatchOverrides {
+  /** Of what was chosen, and of what was found. */
+  readonly texts: TextStore;
+
+  constructor(private readonly db: Database) {
+    this.texts = new TextStore(db);
   }
 
   get(anilistId: number): MatchOverride | undefined {
@@ -134,7 +176,8 @@ export class MatchOverrides {
   }
 }
 
-export function titleKey(target: MatchTarget): string {
+/** Named when only titles were stored. */
+export function targetKey(target: MatchTarget): string {
   return `match-title:${target.kind}:${target.kind === "series" ? target.tvdbId : target.tmdbId}`;
 }
 
@@ -156,20 +199,14 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
-/** Matches found within this time are written together, instead of one by one. */
-const WRITE_DELAY_MS = 1_000;
-/** While the database can't be written, so many are kept in memory. */
-const MAX_UNWRITTEN = 2_000;
-
 /**
  * Matches that were found automatically, to be looked up again later. Losing
  * them does no harm, so a database that fails is logged instead of thrown.
  */
 export class MatchCache {
-  /** As rows of the table, by AniList id. */
-  private readonly unwritten = new Map<number, Record<string, string | number>>();
+  /** By AniList id. */
+  private readonly unwritten: LaterWrites<number>;
   private readonly writes: CacheWrites;
-  private timer?: NodeJS.Timeout;
 
   /**
    * @param matcher Identifies the rules that produce the matches. Entries made
@@ -181,6 +218,15 @@ export class MatchCache {
     private readonly matcher: string
   ) {
     this.writes = cacheWritesOf(db);
+    this.unwritten = new LaterWrites(
+      db,
+      `INSERT OR REPLACE INTO match_cache
+         (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
+          resolved_at, expires_at)
+       VALUES
+         (:anilist_id, :matcher, :inputs, :result, :method, :confidence, :reasons, :candidates,
+          :resolved_at, :expires_at)`
+    );
   }
 
   /** @param inputs What the match would be made from now. Another one is out of date. */
@@ -211,7 +257,6 @@ export class MatchCache {
     const { result, method, confidence, reasons, candidates } = cachedMatchSchema.parse(match);
     const now = Date.now();
     const key = id.parse(anilistId);
-    this.unwritten.delete(key);
     this.unwritten.set(key, {
       anilist_id: key,
       matcher: this.matcher,
@@ -224,9 +269,6 @@ export class MatchCache {
       resolved_at: now,
       expires_at: now + lifetimeMs,
     });
-    const [oldest] = this.unwritten.keys();
-    if (this.unwritten.size > MAX_UNWRITTEN) this.unwritten.delete(oldest);
-    this.writeLater(WRITE_DELAY_MS);
   }
 
   /** Unlike the others, this throws if it fails: the old match would come back. */
@@ -237,48 +279,22 @@ export class MatchCache {
 
   /** Write what is left. Call this before the database is closed. */
   stop(): void {
-    this.write();
-    clearTimeout(this.timer);
-    this.timer = undefined;
-  }
-
-  private writeLater(ms: number): void {
-    this.timer ??= setTimeout(() => {
-      this.timer = undefined;
-      try {
-        this.write();
-      } catch (error) {
-        // Not a problem of the database, so trying again would not help.
-        this.unwritten.clear();
-        console.error(`Storing the matches failed: ${describeUnexpected(error)}`);
-      }
-    }, ms).unref();
-  }
-
-  private write(): void {
-    if (this.unwritten.size === 0 || !this.db.isOpen) return;
-    const isWritten = this.writes.run(() => {
-      const statement = this.db.prepare(
-        `INSERT OR REPLACE INTO match_cache
-           (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
-            resolved_at, expires_at)
-         VALUES
-           (:anilist_id, :matcher, :inputs, :result, :method, :confidence, :reasons, :candidates,
-            :resolved_at, :expires_at)`
-      );
-      for (const row of this.unwritten.values()) statement.run(row);
-    });
-    if (isWritten) this.unwritten.clear();
-    else this.writeLater(PAUSE_MS);
+    this.unwritten.stop();
   }
 }
 
+/** Enough for three seasons, which have up to three lists each. */
+const MAX_UNWRITTEN_VALUES = 9;
+
 /** Single values, stored as JSON under a name. */
 export class KeyValueStore {
+  /** What `cache` could not store, as JSON. */
+  private readonly unwritten = new Map<string, { value: string; expiresAt: number }>();
+
   constructor(private readonly db: Database) {}
 
   get<T>(key: string, schema: z.ZodType<T>): T | undefined {
-    const row = read(z.object({ value: z.string() }), "kv entry", () =>
+    const row = this.getUnwritten(key) ?? read(z.object({ value: z.string() }), "kv entry", () =>
       this.db
         .prepare("SELECT value FROM kv WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)")
         .get(key, Date.now())
@@ -296,15 +312,21 @@ export class KeyValueStore {
     const rows = access(() =>
       this.db
         .prepare(
-          `SELECT value FROM kv
+          `SELECT key, value FROM kv
            WHERE substr(key, 1, length(?1)) = ?1 AND (expires_at IS NULL OR expires_at > ?2)`
         )
         .all(prefix, Date.now())
     );
-    return rows.flatMap((row) => {
-      const stored = z.object({ value: z.string() }).safeParse(row);
-      const value = stored.success ? json.pipe(schema).safeParse(stored.data.value) : undefined;
-      return value?.success ? [value.data] : [];
+    const texts = new Map(
+      rows.map((row) => z.object({ key: z.string(), value: z.string() }).parse(row)).map((row) => [row.key, row.value])
+    );
+    for (const key of [...this.unwritten.keys()].filter((one) => one.startsWith(prefix))) {
+      const known = this.getUnwritten(key);
+      if (known) texts.set(key, known.value);
+    }
+    return [...texts.values()].flatMap((text) => {
+      const value = json.pipe(schema).safeParse(text);
+      return value.success ? [value.data] : [];
     });
   }
 
@@ -320,6 +342,7 @@ export class KeyValueStore {
         )
         .run(key, JSON.stringify(value), now, expiresAt)
     );
+    this.unwritten.delete(key);
   }
 
   /**
@@ -327,10 +350,31 @@ export class KeyValueStore {
    * process uses the database. @returns Whether it is stored.
    */
   setIfPossible(key: string, value: unknown, lifetimeMs?: number): boolean {
-    return cacheWritesOf(this.db).run(() => this.set(key, value, lifetimeMs));
+    return cacheWritesOf(this.db).run(() => this.set(key, value, lifetimeMs)) === "stored";
+  }
+
+  /**
+   * Like `setIfPossible`, but a value that can't be stored is kept in memory.
+   * Only the last few are, so this is for what can be looked up again.
+   */
+  cache(key: string, value: unknown, lifetimeMs: number): void {
+    const expiresAt = Date.now() + lifetimeMs;
+    if (this.setIfPossible(key, value, lifetimeMs)) return;
+    this.unwritten.delete(key);
+    this.unwritten.set(key, { value: JSON.stringify(value), expiresAt });
+    const [oldest] = this.unwritten.keys();
+    if (this.unwritten.size > MAX_UNWRITTEN_VALUES) this.unwritten.delete(oldest);
+  }
+
+  private getUnwritten(key: string): { value: string } | undefined {
+    const known = this.unwritten.get(key);
+    if (known && known.expiresAt > Date.now()) return known;
+    this.unwritten.delete(key);
+    return undefined;
   }
 
   delete(key: string): void {
+    this.unwritten.delete(key);
     access(() => this.db.prepare("DELETE FROM kv WHERE key = ?").run(key));
   }
 }
