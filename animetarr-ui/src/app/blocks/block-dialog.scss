@@ -134,3 +134,8 @@ summary {
     margin: 0 24px;
   }
 }
+
+// Only gets the focus when the button that had it has gone.
+h2:focus {
+  outline: none;
+}

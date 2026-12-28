@@ -35,3 +35,8 @@ h4 {
     min-height: 40px;
   }
 }
+
+// They may be on a line of their own.
+.larger button {
+  margin: 0 8px 0 0;
+}
