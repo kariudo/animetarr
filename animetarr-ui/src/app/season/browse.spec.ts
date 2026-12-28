@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openApp, PREFERENCES, settle } from "../../testing/app";
 import { matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
+import { Preferences } from "../core/preferences";
 
 const FALL = "/seasons/2026/fall";
 const PAGE = "/dashboard/2026/fall";
@@ -114,6 +115,16 @@ describe("what is remembered", () => {
     (await app.requestOf(FALL)).flush({ message: "Sign in first." }, { status: 401, statusText: "" });
     preferences.flush(PREFERENCES);
     await app.shows("Your session has ended.");
+  });
+
+  it("keeps a choice that was made before it was known", async () => {
+    const app = await openApp(`${PAGE}?tab=shows&sort=title&country=jp&added=show`, true, null);
+    (await app.requestOf(FALL)).flush(season(SHOWS));
+    await settle();
+    await app.click("Movies 1");
+    (await app.requestOf("/preferences")).flush({ ...PREFERENCES, sort: "score" });
+    await settle();
+    expect(TestBed.inject(Preferences).saved()).toEqual({ ...PREFERENCES, sort: "score", tab: "movies" });
   });
 
   it("is saved one after the other, and says once if that fails", async () => {
