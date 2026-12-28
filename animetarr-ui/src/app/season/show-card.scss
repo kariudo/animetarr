@@ -141,6 +141,16 @@ h2 {
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--mat-sys-on-surface-variant);
+
+  // It is there for the part or season that it names, which is often at the end.
+  &.telling {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .facts {

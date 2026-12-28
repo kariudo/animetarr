@@ -93,7 +93,7 @@ export type AddSeriesErrorCode =
    * `canWait`: whether `waitForSeason` with `laterSeasons` would succeed.
    */
   | "season-not-listed"
-  /** Only with `onlyExisting`: Sonarr doesn't have the series. */
+  /** With `onlyExisting`: Sonarr doesn't have the series. Also if it is deleted meanwhile. */
   | "series-not-in-library"
   /** The series is in Sonarr, but not monitored. */
   | "series-unmonitored"

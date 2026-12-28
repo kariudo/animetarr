@@ -116,7 +116,10 @@ export class MatchMenu {
   protected readonly isOpen = signal(false);
   protected readonly name = computed(() => nameOf(this.show()));
   protected readonly anilist = computed(() => titleOf(this.show().media));
-  protected readonly seasonText = computed(() => seasonTextOf(this.show()));
+  protected readonly seasonText = computed(() => {
+    const text = seasonTextOf(this.show());
+    return text?.isRetelling ? undefined : text;
+  });
   protected readonly link = computed(() => matchLinkOf(this.show().match));
   private readonly isChosen = computed(() => {
     const { match } = this.show();

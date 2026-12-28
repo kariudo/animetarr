@@ -33,7 +33,7 @@ export class DetailsDialog {
   /** What the text is about, if that isn't the show itself. */
   protected readonly subject = subjectOf(this.show, this.description);
   protected readonly season = seasonTextOf(this.show);
-  protected readonly isSeasonOpen = this.data.withSeason || this.season?.isSpoiler === false;
+  protected readonly isSeasonOpen = this.data.withSeason || (this.season && !this.season.isSpoiler && !this.season.isRetelling);
   protected readonly details = detailsOf(this.media);
   protected readonly links = linksOf(this.media);
   protected readonly cover = this.media.coverImage?.extraLarge;
