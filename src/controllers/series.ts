@@ -4,7 +4,7 @@ import { z } from "zod";
 import { HttpError } from "../errors";
 import type { SeasonChoice } from "../models";
 import type { Sonarr } from "../services/sonarr";
-import { parseInput } from "./input";
+import { parseInput, parseTvdbId } from "./input";
 
 /**
  * Strict, because a request without a choice adds every season. A misspelled
@@ -23,6 +23,9 @@ const newSeries = z.strictObject({
   searchAgain: z.boolean().optional(),
   onlyExisting: z.boolean().optional(),
 });
+
+/** Strict, so that nothing is guessed about which files to delete. */
+const removal = z.strictObject({ deleteFiles: z.enum(["true", "false"]).optional() });
 
 type NewSeries = z.infer<typeof newSeries>;
 
@@ -59,6 +62,22 @@ export function series(sonarr: Sonarr): Router {
         ? await sonarr.addSeasons(input.tvdbId, choice)
         : await sonarr.addSeries(input.tvdbId)
     );
+  });
+
+  // GET /series/:tvdbId
+  router.get("/:tvdbId", async (req, res) => {
+    res.json(await sonarr.getSeries(parseTvdbId(req.params.tvdbId)));
+  });
+
+  // DELETE /series/:tvdbId
+  router.delete("/:tvdbId", async (req, res) => {
+    const tvdbId = parseTvdbId(req.params.tvdbId);
+    const { deleteFiles } = parseInput(
+      removal,
+      req.query,
+      "The only parameter is deleteFiles, which must be true or false. Without it, the files are kept."
+    );
+    res.json(await sonarr.removeSeries(tvdbId, deleteFiles === "true"));
   });
 
   return router;

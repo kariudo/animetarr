@@ -49,6 +49,12 @@ export async function fakeSonarr({
       library.push({ ...added, addOptions: undefined });
       return { status: 201, json: added };
     }
+    if (method === "DELETE") {
+      const at = library.findIndex((s) => route === `DELETE /series/${s.id}`);
+      if (at < 0) return { status: 404, json: { message: "NotFound" } };
+      library.splice(at, 1);
+      return { json: {} };
+    }
     if (method === "PUT") {
       const changed = toSeries(body);
       library.splice(library.findIndex((s) => s.id === changed.id), 1, changed);

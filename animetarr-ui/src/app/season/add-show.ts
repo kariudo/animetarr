@@ -49,6 +49,9 @@ export class AddShow {
   private readonly movies = signal<ReadonlyMap<number, ChangedMovie>>(new Map());
   private time = 0;
 
+  /** How often each series was removed here, which ends what was offered for it. */
+  private readonly removals = new Map<number, number>();
+
   /** Whether any show is being added. */
   readonly isAdding = computed(() => this.adding().size > 0);
 
@@ -93,6 +96,29 @@ export class AddShow {
     const missing = isAwaited ? "awaited" : "not-listed";
     const state = known ? (known.monitored ? "monitored" : "not-monitored") : missing;
     return { match, inLibrary: true, librarySeason: state, libraryMovie: null };
+  }
+
+  /** Whether its series was found to be gone from Sonarr since the season was loaded. */
+  isGone({ match }: CorrectedShow): boolean {
+    const series = seriesOf(match);
+    return series !== undefined && this.series().get(series.tvdbId)?.isGone === true;
+  }
+
+  /** Why the series of a show can't be removed from Sonarr now, or empty. */
+  removalProblem({ match }: CorrectedShow): string {
+    const series = seriesOf(match);
+    const isAdding = series !== undefined && [...this.adding()].some((key) => key.startsWith(seriesPrefix(series.tvdbId)));
+    return this.connections.sonarrProblem() || (isAdding ? "Something of this series is being added at the moment." : "");
+  }
+
+  /** It was removed from Sonarr, so all of its shows can be added again. */
+  forgetSeries(tvdbId: number): void {
+    this.removals.set(tvdbId, this.removalsOf(tvdbId) + 1);
+    this.rememberGone(tvdbId);
+  }
+
+  private removalsOf(tvdbId: number): number {
+    return this.removals.get(tvdbId) ?? 0;
   }
 
   /** For `forgetUntil`. It only counts, so nothing happens at the same time. */
@@ -175,7 +201,10 @@ export class AddShow {
     const key = seasonKey(tvdbId, season);
     const again = (changes: Partial<AddSeriesRequest>) =>
       this.addSeasons({ ...request, ...changes }, title, season);
-    const isMissing = () => !this.has(tvdbId, season);
+    const removals = this.removalsOf(tvdbId);
+    // Otherwise, an offer from before would add the series again.
+    const isCurrent = () => this.removalsOf(tvdbId) === removals;
+    const isMissing = () => isCurrent() && !this.has(tvdbId, season);
     let result: SeasonsAdded;
     try {
       result = await this.during([key], "Sonarr", title, () => firstValueFrom(this.api.addSeries(request)));
@@ -193,10 +222,7 @@ export class AddShow {
       } else if (problem.code !== undefined && PASSING.has(problem.code)) {
         if (await this.notices.offer(message, "Try again", isMissing)) await again({});
       } else {
-        if (problem.code === "series-not-in-library") {
-          const gone: ChangedSeries = { isGone: true, knownSeasons: [], monitorNewItems: "none", at: this.now() };
-          this.series.update((all) => new Map([...all, [tvdbId, gone]]));
-        }
+        if (problem.code === "series-not-in-library") this.rememberGone(tvdbId);
         this.explain(problem, `“${title}”`, "Sonarr");
       }
       return;
@@ -206,10 +232,10 @@ export class AddShow {
     const { message, releasedLaterSeasons: released, offerLaterSeasons } = result;
     if (released && released.length > 0 && request.laterSeasons) {
       const what = released.length > 3 ? `${released.length} more seasons` : nameSeasons(released);
-      const isOpen = () => released.some((one) => !this.has(tvdbId, one));
+      const isOpen = () => isCurrent() && released.some((one) => !this.has(tvdbId, one));
       if (await this.notices.offer(message, `Add ${what}`, isOpen)) await this.addReleased(tvdbId, released, title);
     } else if (offerLaterSeasons && !request.allSeasons) {
-      if (await this.notices.offer(message, "Add later seasons", () => true)) await again({ laterSeasons: true });
+      if (await this.notices.offer(message, "Add later seasons", isCurrent)) await again({ laterSeasons: true });
     } else {
       this.notices.info(message);
     }
@@ -278,6 +304,11 @@ export class AddShow {
     this.series.update((all) => new Map([...all, [tvdbId, { knownSeasons, monitorNewItems, at: this.now() }]]));
   }
 
+  private rememberGone(tvdbId: number): void {
+    const gone: ChangedSeries = { isGone: true, knownSeasons: [], monitorNewItems: "none", at: this.now() };
+    this.series.update((all) => new Map([...all, [tvdbId, gone]]));
+  }
+
   private rememberMovie(tmdbId: number, movie: LibraryMovie): void {
     this.movies.update((all) => new Map([...all, [tmdbId, { movie, at: this.now() }]]));
   }
@@ -290,4 +321,5 @@ function hasEverySeason({ knownSeasons, monitorNewItems }: ChangedSeries): boole
 }
 
 const movieKey = (tmdbId: number) => `movie-${tmdbId}`;
-const seasonKey = (tvdbId: number, season: number | null) => `series-${tvdbId}-${season ?? "unknown"}`;
+const seriesPrefix = (tvdbId: number) => `series-${tvdbId}-`;
+const seasonKey = (tvdbId: number, season: number | null) => `${seriesPrefix(tvdbId)}${season ?? "unknown"}`;

@@ -35,7 +35,7 @@ export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
 export type { Country, Preferences, Sort, Tab } from "./Preferences";
 export type { Availability, CorrectedShow, LibraryMovie, LibrarySeason, Listing, SeasonResult, ShowMatch, ShowResult } from "./Season";
-export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
+export type { LibrarySeries, MonitorNewItems, SeasonsAdded, SeriesInSonarr, SeriesRemoved } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 
 /** The body of every answer with an error status. */
@@ -103,6 +103,13 @@ export type AddSeriesErrorCode =
   /** Sonarr could not update the series from TheTVDB. Nothing was changed. */
   | "update-failed"
   /** The change may have been made all the same, so look before trying again. */
+  | "outcome-unknown";
+
+/** The codes with which GET and DELETE /series/:tvdbId can fail. */
+export type RemoveSeriesErrorCode =
+  /** Only for GET. For DELETE, that is a success. */
+  | "series-not-in-library"
+  /** The series may have been removed all the same, so look before trying again. */
   | "outcome-unknown";
 
 /** POST /movies. It answers with MovieAdded. */

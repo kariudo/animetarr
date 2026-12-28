@@ -104,6 +104,19 @@ let nextId = 0;
           <button mat-button type="button" aria-haspopup="dialog" (click)="isOpen.set(false); block.emit()">
             <mat-icon svgIcon="block" />Never show this franchise
           </button>
+          @if (isInSonarr()) {
+            <button
+              mat-button
+              type="button"
+              aria-haspopup="dialog"
+              disabledInteractive
+              [disabled]="removalProblem() !== ''"
+              [matTooltip]="removalProblem()"
+              (click)="askToRemove()"
+            >
+              <mat-icon svgIcon="delete" />Remove from Sonarr…
+            </button>
+          }
         </div>
       </div>
     </ng-template>
@@ -112,9 +125,15 @@ let nextId = 0;
 })
 export class MatchMenu {
   readonly show = input.required<ListedShow>();
+  /** Whether Sonarr has the series of the show. */
+  readonly isInSonarr = input(false);
+  /** Why the series can't be removed now, or empty. */
+  readonly removalProblem = input("");
   readonly fix = output();
   readonly hide = output();
   readonly block = output();
+  /** To remove the whole series from Sonarr. */
+  readonly remove = output();
   /** To read what AniList says about the season. */
   readonly about = output();
 
@@ -144,6 +163,13 @@ export class MatchMenu {
     const { match } = this.show();
     return match.status === "matched" && !this.isChosen() ? match.reasons : [];
   });
+
+  protected askToRemove(): void {
+    // The button can still be pressed, to tell why it does nothing.
+    if (this.removalProblem()) return;
+    this.isOpen.set(false);
+    this.remove.emit();
+  }
 
   focus(): void {
     // Nothing should move under a pointer.

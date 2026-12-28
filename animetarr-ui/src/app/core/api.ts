@@ -21,6 +21,8 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RenamePasskeyRequest,
   SeasonsAdded,
+  SeriesInSonarr,
+  SeriesRemoved,
   SessionInfo,
   SignInRequest,
   Status,
@@ -50,7 +52,7 @@ function having<T extends object>(...names: (keyof T & string)[]): OperatorFunct
 /**
  * The requests to the server. Their types are the server's own, and both are
  * always the same version, so the answers are not checked again. Except where
- * the user would be told that something was added.
+ * the user would be told that something was added or removed.
  */
 @Injectable({ providedIn: "root" })
 export class Api {
@@ -119,6 +121,18 @@ export class Api {
     return this.http
       .post<SeasonsAdded>("/series", request, { timeout: ADD_TIMEOUT_MS })
       .pipe(having<SeasonsAdded>("message", "seasons", "knownSeasons"));
+  }
+
+  /** What to know about a series before it is removed. */
+  seriesInSonarr(tvdbId: number): Observable<SeriesInSonarr> {
+    return this.http.get<SeriesInSonarr>(`/series/${tvdbId}`, { timeout: TIMEOUT_MS }).pipe(having<SeriesInSonarr>("title"));
+  }
+
+  /** Remove a whole series from Sonarr. */
+  removeSeries(tvdbId: number, deleteFiles: boolean): Observable<SeriesRemoved> {
+    return this.http
+      .delete<SeriesRemoved>(`/series/${tvdbId}`, { params: { deleteFiles }, timeout: ADD_TIMEOUT_MS })
+      .pipe(having<SeriesRemoved>("message", "outcome"));
   }
 
   addMovie(request: AddMovieRequest): Observable<MovieAdded> {

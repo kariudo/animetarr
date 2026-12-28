@@ -10,6 +10,11 @@ export function parseInput<T>(schema: z.ZodType<T>, input: unknown, message: str
   return result.data;
 }
 
+/** A TheTVDB id in an address. */
+export function parseTvdbId(input: unknown): number {
+  return parseInput(idParameterSchema, input, "The TheTVDB id must be a positive whole number.");
+}
+
 /** An AniList id in a body. */
 export const anilistIdSchema = z.int().min(1).max(2 ** 31 - 1);
 

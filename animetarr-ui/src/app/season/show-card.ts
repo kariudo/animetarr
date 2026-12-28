@@ -28,6 +28,7 @@ import { FixMatch } from "./fix-match";
 import { headingOf, isCertain, nameOf, textOf } from "./heading";
 import { MatchMenu } from "./match-menu";
 import { MatchNote } from "./match-note";
+import { RemoveSeries } from "./remove-series";
 import { ShowDialogs } from "./show-dialogs";
 import {
   categoryLabel,
@@ -62,6 +63,7 @@ export class ShowCard {
   private readonly fixMatch = inject(FixMatch);
   protected readonly acceptMatch = inject(AcceptMatch);
   protected readonly dialogs = inject(ShowDialogs);
+  protected readonly removeSeries = inject(RemoveSeries);
   private readonly note = viewChild(MatchNote);
   private readonly menu = viewChild(MatchMenu);
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
@@ -96,6 +98,9 @@ export class ShowCard {
   );
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   private readonly inLibraryNow = computed(() => this.addShow.libraryOf(this.show()));
+  protected readonly isInSonarr = computed(
+    () => seriesOf(this.show().match) !== undefined && this.inLibraryNow().inLibrary === true
+  );
   protected readonly missing = computed(() => missingFrom(this.inLibraryNow()));
   /** Whether it is in Sonarr's hands, unless someone wants to know at once. */
   protected readonly isAwaited = computed(

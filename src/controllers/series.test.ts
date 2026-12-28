@@ -58,6 +58,9 @@ async function start(
   return {
     ...sonarr,
     get: async (path: string) => read(await fetch(baseUrl + path)),
+    remove: async (path: string) => read(await fetch(baseUrl + path, { method: "DELETE" })),
+    /** The addresses of the requests to delete something. */
+    deleted: () => sonarr.requests.filter(({ method }) => method === "DELETE").map(({ url }) => url),
     add: async (body: unknown) =>
       read(
         await fetch(baseUrl, {
@@ -847,5 +850,133 @@ describe("GET /library", () => {
       status: 502,
       body: { message: "Sonarr rejected the API key. Check SONARR_API_KEY." },
     });
+  });
+});
+
+describe("removing a series", () => {
+  const other = customised({ id: 8, tvdbId: 6, title: "Other" });
+  const keepingFiles = "/series/3?deleteFiles=false&addImportListExclusion=false";
+  const deletingFiles = "/series/3?deleteFiles=true&addImportListExclusion=false";
+  const lose: StubReply = "stall";
+
+  it("tells what the series has", async () => {
+    const { get } = await start({
+      library: [customised({ statistics: { episodeFileCount: 12, sizeOnDisk: 5000 } }), other],
+    });
+    expect(await get("/5")).toEqual({
+      status: 200,
+      body: { tvdbId: 5, title: "Re:ZERO", seasonCount: 3, fileCount: 12, sizeOnDisk: 5000 },
+    });
+    expect(await get("/6")).toMatchObject({ body: { title: "Other", fileCount: null, sizeOnDisk: null } });
+    expect(await get("/7")).toMatchObject({ status: 404, body: { code: "series-not-in-library" } });
+  });
+
+  it("deletes only that series by Sonarr's own id, and keeps the files", async () => {
+    const { remove, deleted, library } = await start({ library: [other, customised()] });
+    expect(await remove("/5")).toEqual({
+      status: 200,
+      body: {
+        outcome: "removed",
+        tvdbId: 5,
+        title: "Re:ZERO",
+        files: "kept",
+        message: "Removed Re:ZERO from Sonarr. Its files were kept.",
+      },
+    });
+    expect(deleted()).toEqual([keepingFiles]);
+    expect(library).toEqual([other]);
+    expect(await remove("/5?deleteFiles=false")).toMatchObject({ status: 200, body: { outcome: "already-gone" } });
+    expect(deleted()).toHaveLength(1);
+  });
+
+  it("deletes the files only if that is asked for", async () => {
+    const { remove, deleted } = await start({ library: [customised()] });
+    expect(await remove("/5?deleteFiles=true")).toMatchObject({ body: { outcome: "removed", files: "deleting" } });
+    expect(deleted()).toEqual([deletingFiles]);
+  });
+
+  it.each([
+    "/5?deleteFiles=1",
+    "/5?deleteFiles=TRUE",
+    "/5?deleteFiles=",
+    "/5?deleteFiles=true&deleteFiles=false",
+    "/5?deletefiles=true",
+    "/0",
+    "/5x",
+  ])("refuses %s", async (path) => {
+    const { remove, requests } = await start({ library: [customised()] });
+    expect((await remove(path)).status).toBe(400);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    ["another series", [other]],
+    ["more than one", [customised(), other]],
+    ["the same one twice", [customised(), customised({ id: 4 })]],
+    ["one without an id", [{ tvdbId: 5, title: "Re:ZERO" }]],
+    ["no list", customised()],
+  ])("deletes nothing if Sonarr answers with %s", async (_what, json) => {
+    const { remove, deleted } = await start({ override: ({ method }) => (method === "GET" ? { json } : undefined) });
+    expect((await remove("/5?deleteFiles=true")).status).toBe(502);
+    expect(deleted()).toEqual([]);
+  });
+
+  it.each([
+    ["", "kept"],
+    ["?deleteFiles=true", "unknown"],
+  ])("looks whether it is gone after a lost answer (%s)", async (query, files) => {
+    const { remove, deleted, library } = await start({
+      library: [customised()],
+      override: ({ method }) => {
+        if (method !== "DELETE") return undefined;
+        library.length = 0;
+        return lose;
+      },
+    });
+    expect(await remove(`/5${query}`)).toMatchObject({ status: 200, body: { outcome: "removed", files } });
+    expect(deleted()).toHaveLength(1);
+  });
+
+  it.each<[string, StubReply, number, string | undefined]>([
+    ["the answer is lost", lose, 504, "outcome-unknown"],
+    ["a proxy fails", { status: 502, text: "" }, 502, "outcome-unknown"],
+    ["Sonarr fails", { status: 500, json: {} }, 502, undefined],
+    ["Sonarr is busy", { status: 429, json: {} }, 503, undefined],
+    ["Sonarr refuses", { status: 400, json: { message: "No." } }, 422, undefined],
+    ["it only seems to work", { text: "<html>" }, 502, undefined],
+  ])("says so if the series is still there after %s, and doesn't try again", async (_what, answer, status, code) => {
+    const { remove, deleted } = await start({
+      library: [customised()],
+      override: ({ method }) => (method === "DELETE" ? answer : undefined),
+    });
+    const message: unknown = expect.any(String);
+    expect(await remove("/5")).toEqual({ status, body: { message, ...(code ? { code } : {}) } });
+    expect(deleted()).toHaveLength(1);
+  });
+
+  it("claims nothing if it can't look afterwards", async () => {
+    let isDown = false;
+    const { remove } = await start({
+      library: [customised()],
+      override: ({ method }) => {
+        if (isDown) return { status: 503, text: "" };
+        isDown = method === "DELETE";
+        return undefined;
+      },
+    });
+    expect(await remove("/5")).toMatchObject({ status: 502, body: { code: "outcome-unknown" } });
+  });
+
+  it("waits until the series has been added", async () => {
+    const { add, remove, library, requests } = await start({ onTvdb: [1] });
+    const [added, removed] = await Promise.all([
+      add({ tvdbId: 5, season: 1 }),
+      new Promise((resolve) => setTimeout(resolve, 5)).then(() => remove("/5")),
+    ]);
+    expect(added).toMatchObject({ body: { outcome: "added" } });
+    expect(removed).toMatchObject({ body: { outcome: "removed" } });
+    expect(library).toEqual([]);
+    const methods = requests.map(({ method }) => method);
+    expect(methods.lastIndexOf("POST")).toBeLessThan(methods.indexOf("DELETE"));
   });
 });

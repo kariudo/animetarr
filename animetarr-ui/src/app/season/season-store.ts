@@ -70,7 +70,9 @@ export class SeasonStore {
       const blockedBy = this.blockChanges().reduce((before, { change }) => change(show, before), server);
       // Its match is only looked up now, so there is nothing to say about it yet.
       if (server && !blockedBy) return [];
-      return [{ ...show, blockedBy, isReported: !isDecided(show.match) && this.mismatches.has(show.media) }];
+      // It can be added again, so "Hide what is already added" doesn't apply to it.
+      const library = this.addShow.isGone(show) ? { inLibrary: false, librarySeason: null } : {};
+      return [{ ...show, ...library, blockedBy, isReported: !isDecided(show.match) && this.mismatches.has(show.media) }];
     })
   );
   /** What the user has blocked, or no longer, since the season was loaded. */

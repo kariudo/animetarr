@@ -1,0 +1,68 @@
+// The names of series can be long.
+[mat-dialog-title],
+mat-dialog-content {
+  overflow-wrap: anywhere;
+}
+
+mat-dialog-content > * {
+  margin: 0 0 14px;
+}
+
+p {
+  margin: 0;
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin-bottom: 4px;
+  color: var(--mat-sys-on-surface);
+  cursor: pointer;
+}
+
+input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--mat-sys-primary);
+}
+
+.files {
+  white-space: nowrap;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.message {
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--mat-sys-on-surface);
+
+  &.warn {
+    background: var(--app-warn-surface);
+  }
+
+  &.danger {
+    display: flex;
+    gap: 10px;
+    color: var(--mat-sys-on-error-container);
+    background: var(--mat-sys-error-container);
+
+    mat-icon {
+      flex: none;
+    }
+  }
+
+  &.failed {
+    margin: 0 24px;
+  }
+}
+
+button.danger:not([aria-disabled="true"]) {
+  --mat-button-filled-container-color: var(--mat-sys-error);
+  --mat-button-filled-label-text-color: var(--mat-sys-on-error);
+  --mat-button-filled-state-layer-color: var(--mat-sys-on-error);
+  --mat-button-filled-ripple-color: color-mix(in srgb, var(--mat-sys-on-error) 12%, transparent);
+}

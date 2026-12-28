@@ -1,0 +1,68 @@
+<h2 mat-dialog-title>Remove {{ series() ? "“" + series()?.title + "”" : "this series" }} from Sonarr?</h2>
+
+<mat-dialog-content>
+  @if (series(); as series) {
+    <p>
+      <strong>The whole series is removed, {{ seasons() }}</strong> and its settings in Sonarr, not only what is on the
+      card “{{ data.name }}”. You can add it again, but with the usual settings.
+    </p>
+    @if (data.isGuess) {
+      <p class="message warn">The match of this card is only a guess, so check that this is the series you mean.</p>
+    }
+    @if (series.fileCount === 0) {
+      <p>Sonarr has no files of it.</p>
+    } @else {
+      <label>
+        <input
+          #box
+          type="checkbox"
+          [checked]="deleteFiles()"
+          [disabled]="isRemoving()"
+          (change)="deleteFiles.set(box.checked)"
+        />
+        <span>Delete the files too @if (files()) {<span class="files">({{ files() }})</span>}</span>
+      </label>
+      <div role="status">
+        @if (deleteFiles()) {
+          <p class="message danger">
+            <mat-icon svgIcon="warning" aria-hidden="true" />
+            <span>
+              <strong>Sonarr deletes the folder of the series with everything in it.</strong> It may be gone for good:
+              whether it can be recovered depends on the recycle bin in Sonarr's settings.
+            </span>
+          </p>
+        } @else {
+          <p>The files stay on the disk.</p>
+        }
+      </div>
+    }
+  } @else if (loadError(); as message) {
+    <div class="message warn" role="alert">
+      <p>Sonarr could not be asked about the series. {{ message }}</p>
+      <button mat-button type="button" (click)="load()">Try again</button>
+    </div>
+  } @else {
+    <p>Asking Sonarr about the series of “{{ data.name }}”…</p>
+    <mat-progress-bar mode="indeterminate" aria-label="Asking Sonarr about the series" />
+  }
+</mat-dialog-content>
+
+@if (removeError(); as message) {
+  <p class="message warn failed" role="alert">{{ message }}</p>
+}
+<mat-dialog-actions align="end">
+  <button mat-button mat-dialog-close class="cancel" type="button" [disabled]="isRemoving()">Cancel</button>
+  <button
+    mat-flat-button
+    type="button"
+    disabledInteractive
+    [class.danger]="deleteFiles()"
+    [disabled]="!series() || isRemoving()"
+    (click)="remove()"
+  >
+    @if (deleteFiles()) {
+      <mat-icon svgIcon="delete" />
+    }
+    {{ isRemoving() ? "Removing…" : deleteFiles() ? "Remove and delete files" : "Remove" }}
+  </button>
+</mat-dialog-actions>
