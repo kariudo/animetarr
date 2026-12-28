@@ -2,7 +2,7 @@
 // one that is not valid is logged and treated as missing, but never deleted.
 import { z } from "zod";
 
-import { describeIssues, errorCode } from "../errors";
+import { describeIssues, describeUnexpected, errorCode } from "../errors";
 import {
   type CachedMatch,
   cachedMatchSchema,
@@ -12,7 +12,8 @@ import {
   type PreviousDecision,
   matchTargetSchema,
 } from "../models";
-import { type Database, explain, StorageError, withoutWaiting } from "./db";
+import { type CacheWrites, cacheWritesOf, PAUSE_MS } from "./cacheWrites";
+import { type Database, explain, StorageError } from "./db";
 
 const id = z.int().positive();
 const time = z.int();
@@ -72,18 +73,18 @@ export class MatchOverrides {
   }
 
   /** Remember it, so that a season can be shown without looking up each choice. */
-  setTitle(target: MatchTarget, title: string): void {
-    this.titles.set(titleKey(target), { title, checkedAt: Date.now() });
+  setTitle(target: MatchTarget, title: string, checkedAt = Date.now()): void {
+    this.titles.set(titleKey(target), { title, checkedAt });
   }
 
   /**
    * Replace a title that was looked up again, unless another one was stored
-   * meanwhile. Nobody waits for it, so it fails at once if the database is in use.
+   * meanwhile. @returns False if the database can't be written now.
    */
-  renewTitle(target: MatchTarget, title: string, old: StoredTitle): void {
+  renewTitle(target: MatchTarget, title: string, old: StoredTitle): boolean {
     const now = this.titleOf(target);
-    if (now?.title !== old.title || now.checkedAt !== old.checkedAt) return;
-    withoutWaiting(this.db, () => this.setTitle(target, title));
+    if (now?.title !== old.title || now.checkedAt !== old.checkedAt) return true;
+    return this.titles.setIfPossible(titleKey(target), { title, checkedAt: Date.now() });
   }
 
   get(anilistId: number): MatchOverride | undefined {
@@ -155,11 +156,21 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
+/** Matches found within this time are written together, instead of one by one. */
+const WRITE_DELAY_MS = 1_000;
+/** While the database can't be written, so many are kept in memory. */
+const MAX_UNWRITTEN = 2_000;
+
 /**
  * Matches that were found automatically, to be looked up again later. Losing
  * them does no harm, so a database that fails is logged instead of thrown.
  */
 export class MatchCache {
+  /** As rows of the table, by AniList id. */
+  private readonly unwritten = new Map<number, Record<string, string | number>>();
+  private readonly writes: CacheWrites;
+  private timer?: NodeJS.Timeout;
+
   /**
    * @param matcher Identifies the rules that produce the matches. Entries made
    * under another name are ignored, so change it whenever the rules or the shape
@@ -168,64 +179,97 @@ export class MatchCache {
   constructor(
     private readonly db: Database,
     private readonly matcher: string
-  ) {}
+  ) {
+    this.writes = cacheWritesOf(db);
+  }
 
   /** @param inputs What the match would be made from now. Another one is out of date. */
   get(anilistId: number, inputs: string): (CachedMatch & { resolvedAt: number }) | undefined {
-    return this.tolerate(() =>
-      read(cacheRow, `match_cache ${anilistId}`, () =>
+    const now = Date.now();
+    const unwritten = this.unwritten.get(anilistId);
+    if (unwritten && unwritten.inputs === inputs && Number(unwritten.expires_at) > now) {
+      return read(cacheRow, `match_cache ${anilistId}`, () => unwritten);
+    }
+    try {
+      return read(cacheRow, `match_cache ${anilistId}`, () =>
         this.db
           .prepare(
             `SELECT * FROM match_cache
              WHERE anilist_id = ? AND matcher = ? AND inputs = ? AND expires_at > ?`
           )
-          .get(anilistId, this.matcher, inputs, Date.now())
-      )
-    );
+          .get(anilistId, this.matcher, inputs, now)
+      );
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      this.writes.report(error);
+      return undefined;
+    }
   }
 
+  /** It is written a little later, or once the database works again. */
   set(anilistId: number, inputs: string, match: CachedMatch, lifetimeMs: number): void {
     const { result, method, confidence, reasons, candidates } = cachedMatchSchema.parse(match);
     const now = Date.now();
-    const values = [
-      id.parse(anilistId),
-      this.matcher,
+    const key = id.parse(anilistId);
+    this.unwritten.delete(key);
+    this.unwritten.set(key, {
+      anilist_id: key,
+      matcher: this.matcher,
       inputs,
-      JSON.stringify(result),
+      result: JSON.stringify(result),
       method,
       confidence,
-      JSON.stringify(reasons),
-      JSON.stringify(candidates),
-      now,
-      now + lifetimeMs,
-    ];
-    this.tolerate(() =>
-      access(() =>
-        this.db
-          .prepare(
-            `INSERT OR REPLACE INTO match_cache
-               (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
-                resolved_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(...values)
-      )
-    );
+      reasons: JSON.stringify(reasons),
+      candidates: JSON.stringify(candidates),
+      resolved_at: now,
+      expires_at: now + lifetimeMs,
+    });
+    const [oldest] = this.unwritten.keys();
+    if (this.unwritten.size > MAX_UNWRITTEN) this.unwritten.delete(oldest);
+    this.writeLater(WRITE_DELAY_MS);
   }
 
   /** Unlike the others, this throws if it fails: the old match would come back. */
   delete(anilistId: number): void {
+    this.unwritten.delete(anilistId);
     access(() => this.db.prepare("DELETE FROM match_cache WHERE anilist_id = ?").run(anilistId));
   }
 
-  private tolerate<T>(work: () => T): T | undefined {
-    try {
-      return work();
-    } catch (error) {
-      if (!(error instanceof StorageError)) throw error;
-      console.warn(`Continuing without the match cache. ${error.message}`);
-      return undefined;
-    }
+  /** Write what is left. Call this before the database is closed. */
+  stop(): void {
+    this.write();
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private writeLater(ms: number): void {
+    this.timer ??= setTimeout(() => {
+      this.timer = undefined;
+      try {
+        this.write();
+      } catch (error) {
+        // Not a problem of the database, so trying again would not help.
+        this.unwritten.clear();
+        console.error(`Storing the matches failed: ${describeUnexpected(error)}`);
+      }
+    }, ms).unref();
+  }
+
+  private write(): void {
+    if (this.unwritten.size === 0 || !this.db.isOpen) return;
+    const isWritten = this.writes.run(() => {
+      const statement = this.db.prepare(
+        `INSERT OR REPLACE INTO match_cache
+           (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
+            resolved_at, expires_at)
+         VALUES
+           (:anilist_id, :matcher, :inputs, :result, :method, :confidence, :reasons, :candidates,
+            :resolved_at, :expires_at)`
+      );
+      for (const row of this.unwritten.values()) statement.run(row);
+    });
+    if (isWritten) this.unwritten.clear();
+    else this.writeLater(PAUSE_MS);
   }
 }
 
@@ -276,6 +320,14 @@ export class KeyValueStore {
         )
         .run(key, JSON.stringify(value), now, expiresAt)
     );
+  }
+
+  /**
+   * Like `set`, but for what can be done without: it does not wait if another
+   * process uses the database. @returns Whether it is stored.
+   */
+  setIfPossible(key: string, value: unknown, lifetimeMs?: number): boolean {
+    return cacheWritesOf(this.db).run(() => this.set(key, value, lifetimeMs));
   }
 
   delete(key: string): void {

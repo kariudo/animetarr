@@ -140,7 +140,7 @@ export class IdMap {
     }
     const stored = { etag: reply.etag, entries };
     this.use(stored);
-    this.tolerate(() => this.kv.set(KEY, stored));
+    this.kv.setIfPossible(KEY, stored);
     console.log(`Updated the id mapping: ${this.size} AniList entries.`);
   }
 
