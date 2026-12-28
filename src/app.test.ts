@@ -218,6 +218,14 @@ describe("requests", () => {
     );
   });
 
+  it("allows a frame only for the player of trailers", async () => {
+    const { baseUrl } = await start();
+    const { headers } = await fetch(baseUrl);
+    const policy = headers.get("content-security-policy")?.split("; ");
+    expect(policy).toContain("frame-src https://www.youtube-nocookie.com");
+    expect(headers.get("referrer-policy")).toBe("same-origin");
+  });
+
   it("neither returns nor logs a body that is not valid JSON", async () => {
     const { request } = await start();
     const response = await request("/auth/session", { method: "POST", body: '{"password": hunter2' });

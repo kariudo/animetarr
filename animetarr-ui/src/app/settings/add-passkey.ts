@@ -32,7 +32,7 @@ import { describePasskeyError, Passkeys } from "../core/passkeys";
           <mat-hint>To tell your passkeys apart, such as the device</mat-hint>
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Password of Animetarr</mat-label>
+          <mat-label>Animetarr Password</mat-label>
           <input
             #passwordField
             matInput

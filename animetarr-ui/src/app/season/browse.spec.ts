@@ -5,7 +5,8 @@ import type { ShowResult } from "@api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openApp, PREFERENCES, settle } from "../../testing/app";
-import { matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
+import { doubtful, matched, media, movie, music, season, show, unmatched } from "../../testing/shows";
+import { Preferences } from "../core/preferences";
 
 const FALL = "/seasons/2026/fall";
 const PAGE = "/dashboard/2026/fall";
@@ -116,6 +117,16 @@ describe("what is remembered", () => {
     await app.shows("Your session has ended.");
   });
 
+  it("keeps a choice that was made before it was known", async () => {
+    const app = await openApp(`${PAGE}?tab=shows&sort=title&country=jp&added=show`, true, null);
+    (await app.requestOf(FALL)).flush(season(SHOWS));
+    await settle();
+    await app.click("Movies 1");
+    (await app.requestOf({ method: "GET", url: "/preferences" })).flush({ ...PREFERENCES, sort: "score" });
+    await settle();
+    expect(TestBed.inject(Preferences).saved()).toEqual({ ...PREFERENCES, sort: "score", tab: "movies" });
+  });
+
   it("is saved one after the other, and says once if that fails", async () => {
     const app = await openSeason();
     await select("#sort", "Title");
@@ -145,15 +156,39 @@ describe("productions of other countries", () => {
   it("can be chosen one by one, which is remembered", async () => {
     const app = await openSeason();
     await app.click("Filters");
-    await app.click("Korea 1");
+    await app.click("Korea, 1 show");
     expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
     expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
     change.flush({});
-    await app.click("Japan 2");
-    await app.click("Korea 1");
+    await app.click("Japan, 2 shows");
+    await app.click("Korea, 1 show");
     // The last one stays.
     expect(titles()).toEqual(["Solo"]);
+  });
+
+  it("that are only shown for now are not remembered with another choice", async () => {
+    const app = await openSeason({ shows: SHOWS.filter(({ media: { countryOfOrigin } }) => countryOfOrigin !== "KR") });
+    await app.click("Show China");
+    await app.click("Filters");
+    await app.click("Korea, 0 shows");
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
+    change.flush({});
+    // It stays in the list, though.
+    expect(address().get("country")).toBe("jp,cn,kr");
+    await app.click("China, 1 show");
+    expect(address().get("country")).toBe("jp,kr");
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("don't replace what is remembered by nothing", async () => {
+    const app = await openSeason();
+    await app.click("Show China and Korea");
+    await app.click("Filters");
+    await app.click("Japan, 2 shows");
+    expect(titles()).toEqual(["Link Click", "Solo"]);
+    app.http.expectNone({ method: "PATCH" });
   });
 });
 
@@ -198,6 +233,34 @@ describe("the search", () => {
   });
 });
 
+describe("web series", () => {
+  const web = (id: number, title: string, genres: string[] = []) => ({
+    ...show(id, title),
+    media: media(id, title, { category: "web-series", format: "ONA", genres }),
+  });
+  const shows = [show(1, "Frieren"), web(7, "Edgerunners 2", ["Sci-Fi"])];
+
+  it("have their own tab, and are found from the shows", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=shows&q=edgerunners`, shows });
+    expect(titles()).toEqual([]);
+    await app.click("See 1 web series");
+    expect(address().get("tab")).toBe("web");
+    expect(titles()).toEqual(["Edgerunners 2"]);
+  });
+
+  it("are also pointed to when only a filter leaves nothing", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=shows&genre=Sci-Fi`, shows });
+    await app.click("See 1 web series");
+    expect(titles()).toEqual(["Edgerunners 2"]);
+  });
+
+  it("are not pointed to without a search or a filter", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=movies`, shows });
+    expect(titles()).toEqual([]);
+    expect(app.find("See 1 web series")).toBeUndefined();
+  });
+});
+
 describe("the filters", () => {
   it("are counted, can be left one by one or all at once, and are not remembered", async () => {
     const app = await openSeason();
@@ -239,6 +302,16 @@ describe("the filters", () => {
     (await app.requestOf("/series")).flush({ tvdbId: 1 });
     await settle();
     expect(titles()).toEqual(["Frieren"]);
+  });
+
+  it("are offered for the shows that need something done", async () => {
+    const failed = { status: "error", target: null, message: "TheTVDB did not answer." } as const;
+    const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", failed), show(3, "Doubt", doubtful(3))] });
+    expect(app.find("1 to review")).toBeDefined();
+    await app.click("1 not looked up");
+    expect(titles()).toEqual(["Akira"]);
+    expect(app.find("1 not looked up")).toBeUndefined();
+    expect(address().get("view")).toBe("failed");
   });
 
   it("close with Escape, and give the focus back", async () => {

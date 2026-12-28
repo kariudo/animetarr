@@ -1,8 +1,8 @@
 // How the user likes to look at a season. The UI uses the types, so a new value
 // has to be added there too.
 
-/** The main categories, each with its own tab. `extras` holds OVAs and specials. */
-export const TABS = ["shows", "movies", "shorts", "extras", "music"] as const;
+/** The main categories, each with its own tab. `web` holds web series, and `extras` OVAs and specials. */
+export const TABS = ["shows", "web", "movies", "shorts", "extras", "music"] as const;
 
 export type Tab = (typeof TABS)[number];
 

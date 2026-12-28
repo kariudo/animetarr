@@ -2,11 +2,12 @@
 // that aren't. Only plain functions, so nothing here knows where a choice is kept.
 import type { Category, Country, Media, Preferences, Sort, Tab } from "@api";
 
-import { type ListedShow, missingSeason, needsReview, seriesOf, titleOf } from "./show-view";
+import { type ListedShow, missingSeason, needsReview, scoreOf, seriesOf, titleOf } from "./show-view";
 
 /** The tabs, in order. */
 export const TABS: readonly { key: Tab; name: string; one: string; many: string }[] = [
   { key: "shows", name: "Shows", one: "show", many: "shows" },
+  { key: "web", name: "Web", one: "web series", many: "web series" },
   { key: "movies", name: "Movies", one: "movie", many: "movies" },
   { key: "shorts", name: "Shorts", one: "short", many: "shorts" },
   { key: "extras", name: "OVAs & specials", one: "OVA or special", many: "OVAs and specials" },
@@ -15,7 +16,7 @@ export const TABS: readonly { key: Tab; name: string; one: string; many: string 
 
 const TAB_OF: Record<Category, Tab> = {
   series: "shows",
-  "web-series": "shows",
+  "web-series": "web",
   // Most of them turn out to be series, and it should not be missed.
   unknown: "shows",
   movie: "movies",
@@ -90,9 +91,6 @@ export type Condition =
   | "kind"
   | "view"
   | "hideAdded";
-
-/** AniList has the score that needs more votes only later. */
-const scoreOf = ({ averageScore, meanScore }: Media) => averageScore ?? meanScore;
 
 /**
  * Nearly everything on AniList is Japanese, so that is what a show counts as
@@ -188,7 +186,7 @@ export function arrange(shows: readonly ListedShow[], options: ListOptions): Lis
   const isFound = searchFor(query);
   const listing = {
     shows: [] as ListedShow[],
-    tabs: { shows: 0, movies: 0, shorts: 0, extras: 0, music: 0 },
+    tabs: { shows: 0, web: 0, movies: 0, shorts: 0, extras: 0, music: 0 },
     views: { review: 0, missing: 0, failed: 0, hidden: 0 },
     countries: { jp: 0, cn: 0, kr: 0, other: 0 },
     hiddenBy: {

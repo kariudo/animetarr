@@ -19,9 +19,9 @@ import { MatTooltipModule } from "@angular/material/tooltip";
 import type { CorrectedShow } from "@api";
 
 import { AddShow } from "./add-show";
-import { ClampedText } from "./clamped-text";
 import { FixMatch } from "./fix-match";
 import { MatchNote } from "./match-note";
+import { ShowDialogs } from "./show-dialogs";
 import {
   categoryLabel,
   descriptionOf,
@@ -29,10 +29,13 @@ import {
   type ListedShow,
   missingSeason,
   needsReview,
+  scoreOf,
   seriesOf,
+  shortNumber,
   startOf,
   titleOf,
-  trailerLinkOf,
+  trailerIdOf,
+  trailerSearch,
   unsupportedReason,
 } from "./show-view";
 
@@ -41,7 +44,7 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [ClampedText, MatButtonModule, MatchNote, MatIconModule, MatTooltipModule],
+  imports: [MatButtonModule, MatchNote, MatIconModule, MatTooltipModule],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
@@ -49,6 +52,7 @@ export class ShowCard {
   protected readonly addShow = inject(AddShow);
 
   private readonly fixMatch = inject(FixMatch);
+  protected readonly dialogs = inject(ShowDialogs);
 
   readonly show = input.required<ListedShow>();
   /** The user changed its match. */
@@ -60,7 +64,14 @@ export class ShowCard {
   protected readonly facts = computed(() => factsOf(this.media()));
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => descriptionOf(this.media()));
-  protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
+  /** On AniList. Nothing while there is none, or nobody has it on a list. */
+  protected readonly score = computed(() => scoreOf(this.media()));
+  protected readonly popularity = computed(() => {
+    const { popularity } = this.media();
+    return popularity && { short: shortNumber(popularity), full: popularity.toLocaleString("en") };
+  });
+  protected readonly hasTrailer = computed(() => trailerIdOf(this.media()) !== undefined);
+  protected readonly trailerSearch = computed(() => trailerSearch(this.media()));
   protected readonly unsupported = computed(() => unsupportedReason(this.show()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   protected readonly missing = computed(() =>
