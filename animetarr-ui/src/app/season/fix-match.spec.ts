@@ -37,6 +37,8 @@ type App = Awaited<ReturnType<typeof openSeason>>;
 async function openDialog(app: App, answer: CandidatesResult, button = "Fix match of Frieren") {
   app.find(button)?.focus();
   await app.click(button);
+  // For a certain match, it is in a menu.
+  if (button.startsWith("About")) await app.click("Change match");
   (await app.requestOf("/matches/1/candidates")).flush(answer);
   await settle();
 }
@@ -77,7 +79,8 @@ describe("fixing a match", () => {
   it("offers what else it may be, with the season that is suggested", async () => {
     const app = await openSeason([show(1, "Frieren", matched(9, "Wrong"))]);
     const others = [candidate(9, "Wrong", 1), candidate(10, "Right", 2)];
-    await openDialog(app, candidates(matched(9, "Wrong"), { currentSeries: pickerSeries(9, "Wrong"), candidates: others }));
+    await openDialog(app, candidates(matched(9, "Wrong"), { currentSeries: pickerSeries(9, "Wrong"), candidates: others }), "About the match of Wrong");
+    expect(app.query("mat-dialog-container")?.textContent).toContain("Frieren on AniList");
     expect(options()).toHaveLength(2);
     expect(chosenIndex()).toBe(0);
     expect(app.text()).toContain("Current match");
@@ -94,15 +97,15 @@ describe("fixing a match", () => {
     const request = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(request.request.body).toEqual({ state: "matched", kind: "series", tvdbId: 10, season: 2 });
     request.flush(corrected(show(1, "Frieren", matched(10, "Right", 2))));
-    await app.shows("“Frieren”: matched to “Right”.");
+    await app.shows("“Wrong”: matched to “Right”, season 2.");
     expect(app.query("mat-dialog-container")).toBeNull();
-    expect(app.query("article")?.textContent).toContain("Right on TheTVDB, season 2");
-    expect(document.activeElement).toBe(app.find("Fix match of Frieren"));
+    expect(app.query("article h2")?.textContent).toContain("Right Season 2");
+    expect(document.activeElement).toBe(app.find("About the match of Right, season 2"));
   });
 
   it("can save that the season is not known, or another one", async () => {
     const app = await openSeason([show(1, "Frieren")]);
-    await openDialog(app, candidates(matched(1), { currentSeries: pickerSeries(1, "On TheTVDB") }));
+    await openDialog(app, candidates(matched(1), { currentSeries: pickerSeries(1, "Frieren") }), "About the match of Frieren");
     const select = seasonChoice();
     select.value = "";
     select.dispatchEvent(new Event("change"));
@@ -257,11 +260,11 @@ describe("fixing a match", () => {
   });
 
   it("goes back to the automatic match", async () => {
-    const app = await openSeason([show(1, "Frieren", chosen(9))]);
-    await openDialog(app, candidates(chosen(9)));
+    const app = await openSeason([show(1, "Frieren", chosen(9, "Frieren"))]);
+    await openDialog(app, candidates(chosen(9)), "About the match of Frieren");
     await app.click("Back to automatic");
     (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(corrected(show(1, "Frieren", doubtful(10))));
-    await app.shows("“Frieren”: maybe “Perhaps This”.");
+    await app.shows("“Frieren”: maybe “Perhaps This”, season not known.");
   });
 
   it("says that searching for a movie needs Radarr", async () => {
@@ -309,7 +312,7 @@ describe("adding a show with a doubtful match", () => {
     expect(app.find("Yes, add it")?.getAttribute("aria-disabled")).toBe("true");
     await select("app-match-option select", "1");
     await app.click("Use this and add");
-    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(9))));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(9, "Frieren"))));
     const adding = await app.requestOf("/series");
     expect(adding.request.body).toEqual({ tvdbId: 9, season: 1, laterSeasons: true });
     adding.flush(seasonsAdded(9));
@@ -326,7 +329,7 @@ describe("adding a show with a doubtful match", () => {
     app.http.match(isStatus).at(-1)?.flush(connections({ sonarr }));
     await settle();
     await app.click("Use this and add");
-    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(9))));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(9, "Frieren"))));
     await app.shows("The match was saved, but “Frieren” was not added. Sonarr can't be reached.");
     app.http.expectNone("/series");
   });
@@ -337,7 +340,7 @@ describe("adding a show with a doubtful match", () => {
     await openDialog(app, candidates(doubtful(9), { candidates: others }), "Add Frieren");
     await choose(1);
     await app.click("Use this and add");
-    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(10))));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(10, "Frieren"))));
     expect((await app.requestOf("/series")).request.body).toEqual({ tvdbId: 10, season: 1, laterSeasons: true });
   });
 
@@ -361,7 +364,7 @@ describe("adding a show with a doubtful match", () => {
     await app.click("Use this and add");
     const answer = corrected(show(1, "Frieren", matched(10, "Other", 2), true, "monitored"));
     (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(answer);
-    await app.shows("“Frieren” is in Sonarr already.");
+    await app.shows("“Other, season 2” is in Sonarr already.");
     app.http.expectNone("/series");
   });
 });
@@ -374,7 +377,7 @@ describe("the parts of a season", () => {
     await app.click("Filters");
     await app.click("Needs review 1");
     expect(app.find("Needs review 1")?.getAttribute("aria-pressed")).toBe("true");
-    expect([...document.querySelectorAll("article h2")].map((title) => title.textContent)).toEqual(["Doubtful"]);
+    expect([...document.querySelectorAll("article h2 .title")].map((title) => title.textContent)).toEqual(["Doubtful"]);
     await app.click("Needs review 1");
     expect(document.querySelectorAll("article")).toHaveLength(2);
   });
@@ -400,7 +403,7 @@ describe("the mismatches of the UI from before 3.0", () => {
     app.http.expectNone("/series");
     expect(app.text()).toContain("You marked it as a mismatch in an earlier version of Animetarr.");
     await app.click("Yes, add it");
-    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", chosen(9))));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", chosen(9, "Frieren"))));
     await app.requestOf("/series");
     await settle();
     expect(app.text()).not.toContain("to review");
@@ -409,7 +412,7 @@ describe("the mismatches of the UI from before 3.0", () => {
 
   it("are forgotten if they were decided elsewhere", async () => {
     localStorage.setItem("mismatches", '["Frieren"]');
-    const app = await openSeason([show(1, "Frieren", chosen(9))]);
+    const app = await openSeason([show(1, "Frieren", chosen(9, "Frieren"))]);
     expect(app.text()).not.toContain("to review");
     expect(stored()).toBeNull();
   });

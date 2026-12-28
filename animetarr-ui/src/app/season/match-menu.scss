@@ -1,0 +1,57 @@
+:host {
+  display: block;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.panel {
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 16px 16px 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container-high);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 14px;
+  margin: 0;
+}
+
+dt {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px -12px 0;
+}

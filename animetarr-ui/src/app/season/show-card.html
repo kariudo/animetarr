@@ -1,4 +1,4 @@
-<article [attr.aria-labelledby]="'show-' + media().id" [style.--cover-color]="media().coverImage?.color">
+<article [class.settling]="isSettling()" [attr.aria-labelledby]="'show-' + media().id" [style.--cover-color]="media().coverImage?.color">
   <div class="cover">
     @if (media().coverImage?.extraLarge; as url) {
       @if (hasCover()) {
@@ -17,10 +17,20 @@
 
   <div class="details">
     <header>
-      <p class="start">{{ start() }}</p>
-      <h2 [id]="'show-' + media().id">{{ title().main }}</h2>
-      @if (title().original; as original) {
-        <p class="original" lang="ja-Latn" [title]="original">{{ original }}</p>
+      <div class="top">
+        <p class="start">{{ start() }}</p>
+        @if (isCertain()) {
+          <app-match-menu [show]="show()" (fix)="fix()" (hide)="acceptMatch.hide(show())" />
+        }
+      </div>
+      <h2 [id]="'show-' + media().id">
+        <span class="title">{{ heading().title }}</span>
+        @if (heading().season; as season) {
+          &ngsp;<span class="season" [class.unknown]="heading().isSeasonUnknown">{{ season }}</span>
+        }
+      </h2>
+      @if (heading().detail; as detail) {
+        <p class="original" [attr.lang]="heading().isDetailRomaji ? 'ja-Latn' : null" [title]="detail">{{ detail }}</p>
       }
       <p class="facts">
         <span class="category">{{ category() }}</span>
@@ -30,10 +40,12 @@
       </p>
     </header>
 
-    <app-match-note [show]="show()" (fix)="fix()" />
+    @if (!isCertain()) {
+      <app-match-note [show]="show()" (fix)="fix()" />
+    }
 
     @if (description(); as text) {
-      <app-clamped-text class="description" [text]="text" [subject]="title().main" [lines]="isDoubtful() ? 3 : 4" />
+      <app-clamped-text class="description" [text]="text" [subject]="name()" [lines]="isDoubtful() ? 3 : 4" />
     } @else {
       <p class="description">There is no description yet.</p>
     }
@@ -51,7 +63,7 @@
           [disabled]="addState() === 'adding'"
           (change)="wantsLater.set(later.checked)"
         />
-        Also get later seasons<span class="cdk-visually-hidden"> of {{ title().main }}</span>
+        Also get later seasons<span class="cdk-visually-hidden"> of {{ name() }}</span>
       </label>
     }
 
@@ -63,7 +75,7 @@
         target="_blank"
         rel="noopener"
         matTooltip="Trailer on YouTube"
-        [attr.aria-label]="'Trailer of ' + title().main + ' on YouTube'"
+        [attr.aria-label]="'Trailer of ' + name() + ' on YouTube'"
         [href]="trailerLink()"
       >
         <mat-icon svgIcon="trailer" />
@@ -90,7 +102,7 @@
               [matButton]="hasToAsk() ? 'outlined' : 'tonal'"
               [disabled]="isAdding || problem !== ''"
               [matTooltip]="problem || (hasPlans ? usual()?.label : '')"
-              [attr.aria-label]="(isAdding ? 'Adding ' : addLabel() + ' ') + title().main"
+              [attr.aria-label]="(isAdding ? 'Adding ' : addLabel() + ' ') + (missingName() && !hasToAsk() ? heading().title : name())"
               (click)="add()"
             >
               <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : hasToAsk() ? "Add…" : missingName() ? "Add " + missingName() : "Add" }}
@@ -103,7 +115,7 @@
                 disabledInteractive
                 [disabled]="isAdding || problem !== ''"
                 [matMenuTriggerFor]="menu"
-                [attr.aria-label]="'Choose the seasons of ' + title().main"
+                [attr.aria-label]="'Choose the seasons of ' + name()"
               >
                 <mat-icon svgIcon="chevron-left" />
               </button>

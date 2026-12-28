@@ -12,6 +12,7 @@ import { describeError } from "../core/api-error";
 import { Connections } from "../core/connections";
 import { type AddPlan, plansOf, usualPlan } from "./add-plans";
 import type { FixedMatch, FixMatchData } from "./fix-match";
+import { nameOf } from "./heading";
 import { MatchOptionView } from "./match-option";
 import { changeTo, describeRestored, resultsOf, suggestedSeason, suggestionsOf } from "./match-options";
 import { categoryLabel, factsOf, needsReview, REPORTED, startOf, titleOf } from "./show-view";
@@ -33,6 +34,7 @@ export class MatchDialog {
   protected readonly data = inject<FixMatchData>(MAT_DIALOG_DATA);
 
   private readonly media = this.data.show.media;
+  protected readonly name = nameOf(this.data.show);
   protected readonly title = titleOf(this.media);
   protected readonly facts = [startOf(this.media), categoryLabel(this.media), ...factsOf(this.media)];
   protected readonly cover = this.media.coverImage?.extraLarge;

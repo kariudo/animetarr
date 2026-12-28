@@ -1,19 +1,19 @@
 import { Component, computed, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import { MatIconModule } from "@angular/material/icon";
-import { MatTooltipModule } from "@angular/material/tooltip";
 
 import { AcceptMatch, guessOf } from "./accept-match";
-import { type ListedShow, needsReview, noteOn, titleOf } from "./show-view";
+import { nameOf } from "./heading";
+import { type ListedShow, noteOn } from "./show-view";
 
 let nextId = 0;
 
-/** Says what a show is matched to, how sure that is and why. */
+/** Says what is known of a match that isn't certain, and why. */
 @Component({
   selector: "app-match-note",
-  imports: [MatIconModule, MatTooltipModule],
+  imports: [MatIconModule],
   template: `
     @let content = note();
-    <p [class]="content.tone" [class.certain]="isCertain()">
+    <p [class]="content.tone">
       @if (content.icon; as icon) {
         <mat-icon [svgIcon]="icon" aria-hidden="true" />
       }
@@ -55,22 +55,9 @@ let nextId = 0;
           Accept
         </button>
       }
-      @if (isCertain()) {
-        <button
-          #editButton
-          class="edit"
-          type="button"
-          matTooltip="Fix match"
-          [attr.aria-label]="'Fix match of ' + title()"
-          (click)="fix.emit()"
-        >
-          <mat-icon svgIcon="edit" />
-        </button>
-      } @else {
-        <button type="button" (click)="fix.emit()">
-          Fix match<span class="cdk-visually-hidden"> of {{ title() }}</span>
-        </button>
-      }
+      <button type="button" (click)="fix.emit()">
+        Fix match<span class="cdk-visually-hidden"> of {{ title() }}</span>
+      </button>
     </div>
     <ul [id]="id" [hidden]="!isOpen()">
       @for (reason of content.reasons; track $index) {
@@ -86,26 +73,21 @@ export class MatchNote {
 
   private readonly acceptMatch = inject(AcceptMatch);
   private readonly acceptButton = viewChild<ElementRef<HTMLElement>>("acceptButton");
-  private readonly editButton = viewChild<ElementRef<HTMLElement>>("editButton");
   readonly guess = computed(() => guessOf(this.show()));
   protected readonly isSaving = computed(() => this.acceptMatch.isSaving(this.show()));
 
   protected readonly id = `match-reasons-${nextId++}`;
   protected readonly isOpen = signal(false);
   protected readonly note = computed(() => noteOn(this.show()));
-  /** Then there is nothing to do, so it is not in the way. */
-  protected readonly isCertain = computed(
-    () => this.show().match.status === "matched" && !needsReview(this.show())
-  );
-  protected readonly title = computed(() => titleOf(this.show().media).main);
+  protected readonly title = computed(() => nameOf(this.show()));
 
   /**
-   * The button for what can be done about the match now.
+   * To accept it.
    *
-   * @param isMoving It is another card, so make sure that all of it can be seen.
+   * @param isMoving From another card, so make sure that all of it can be seen.
    */
   focus(isMoving = false): void {
-    const button = (this.acceptButton() ?? this.editButton())?.nativeElement;
+    const button = this.acceptButton()?.nativeElement;
     // Nothing should move under a pointer.
     button?.focus({ preventScroll: true });
     if (isMoving) button?.scrollIntoView({ block: "center" });

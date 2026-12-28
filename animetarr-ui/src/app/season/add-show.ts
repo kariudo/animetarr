@@ -7,7 +7,8 @@ import { type ApiError, describeError, isOutcomeUnknown } from "../core/api-erro
 import { Connections } from "../core/connections";
 import { Notices } from "../core/notices";
 import { type AddPlan, nameSeasons, usualPlan } from "./add-plans";
-import { missingSeason, seriesOf, titleOf } from "./show-view";
+import { nameOf } from "./heading";
+import { missingSeason, seriesOf } from "./show-view";
 
 /** Sonarr often has to update the series first. */
 export const SLOW_MS = 10_000;
@@ -74,7 +75,7 @@ export class AddShow {
   async add(show: CorrectedShow, plan?: AddPlan, isMatchSaved = false): Promise<void> {
     const { target, status } = show.match;
     if (!target || status !== "matched") return;
-    const { main: title } = titleOf(show.media);
+    const title = nameOf(show);
     // The service can have become unavailable while the user was asked.
     const problem = this.problemWith(show);
     if (problem) {

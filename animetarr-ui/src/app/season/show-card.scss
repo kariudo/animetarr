@@ -56,19 +56,60 @@ p {
   color: var(--mat-sys-primary);
 }
 
+.settling {
+  pointer-events: none;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+app-match-menu {
+  // Its icon is at the edge, and it doesn't make the line higher.
+  margin: -10px -10px -10px 0;
+}
+
 h2 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   margin: 2px 0;
   font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
+}
+
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
   text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+.season {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--mat-sys-on-surface-variant);
+  background: var(--app-quiet-surface);
+
+  &.unknown {
+    padding: 0;
+    font-weight: 400;
+    background: none;
+  }
 }
 
 .original {

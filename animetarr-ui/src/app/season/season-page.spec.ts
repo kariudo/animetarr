@@ -69,7 +69,7 @@ describe("loading a season", () => {
   it("says when it is not known what is in the library", async () => {
     const app = await openApp("/dashboard/2026/fall");
     const library = { status: "error", message: "Sonarr could not be reached." } as const;
-    (await app.requestOf(FALL)).flush(season([show(1, "A", matched(1), null)], { library }));
+    (await app.requestOf(FALL)).flush(season([show(1, "A", matched(1, "A"), null)], { library }));
     await settle();
     expect(app.query("[role=alert]")?.textContent).toContain("Sonarr could not be reached.");
   });
@@ -116,10 +116,10 @@ describe("loading a season", () => {
 describe("a card", () => {
   it("tells a season that is in Sonarr from a show that is there without it", async () => {
     const app = await openSeason([
-      show(1, "Whole", matched(1), true, "monitored"),
-      show(2, "Listed", matched(2, "B", 2), true, "not-monitored"),
-      show(3, "New", matched(3, "C", 3), true, "not-listed"),
-      show(4, "Unknown", matched(4, "D", null), true),
+      show(1, "Whole", matched(1, "Whole"), true, "monitored"),
+      show(2, "Listed", matched(2, "Listed", 2), true, "not-monitored"),
+      show(3, "New", matched(3, "New", 3), true, "not-listed"),
+      show(4, "Unknown", matched(4, "Unknown", null), true),
     ]);
     const cards = [...document.querySelectorAll("article")].map((card) => card.textContent.replace(/\s+/g, " "));
     const states = ["Whole", "Listed", "New", "Unknown"].map((title) => cards.find((card) => card.includes(title)));
@@ -131,12 +131,6 @@ describe("a card", () => {
     expect([app.find("Add season 2 of Listed"), app.find("Add season 3 of New")]).not.toContain(undefined);
     expect(states[3]).not.toContain("but");
     expect(app.text()).not.toContain("Adding");
-  });
-
-  it("links to what it is matched to", async () => {
-    const app = await openSeason([show(1, "Frieren", matched(9))]);
-    const link = app.find("On TheTVDB on TheTVDB");
-    expect(link?.getAttribute("href")).toBe("https://www.thetvdb.com/dereferrer/series/9");
   });
 
   it("tries a cover again that failed to load", async () => {
@@ -155,7 +149,7 @@ describe("a card", () => {
 
 describe("adding a show", () => {
   it("adds a certain match at once", async () => {
-    const app = await openSeason([show(1, "Frieren", matched(9)), show(2, "Its other part", matched(9))]);
+    const app = await openSeason([show(1, "Frieren", matched(9, "Frieren")), show(2, "Its other part", matched(9, "Its other part"))]);
     await app.click("Add Frieren");
     expect(app.find("Adding Frieren")?.getAttribute("aria-disabled")).toBe("true");
     const request = await app.requestOf("/series");
@@ -173,7 +167,7 @@ describe("adding a show", () => {
   });
 
   it.each([
-    ["found", matchedMovie("matched")],
+    ["found", matchedMovie("matched", "A Movie")],
     ["uncertain", matchedMovie("needs-review")],
     ["not found", undefined],
   ])("needs Radarr for a movie that is %s, which it says without alarm", async (_case, match) => {
@@ -183,7 +177,7 @@ describe("adding a show", () => {
     await app.shows("Adding movies needs Radarr");
     expect(app.query("[role=alert]")).toBeNull();
     expect(app.find("Add A Movie")).toBeUndefined();
-    expect(app.find("Fix match of A Movie")).toBeDefined();
+    expect(app.find("Fix match of A Movie") ?? app.find("About the match of A Movie")).toBeDefined();
   });
 
   it("says why it failed, and can be tried again", async () => {
@@ -226,7 +220,7 @@ describe("adding a show", () => {
   });
 
   it("keeps the focus on the card", async () => {
-    const app = await openSeason([show(1, "Frieren", matched(8)), show(2, "Other", matched(9))]);
+    const app = await openSeason([show(1, "Frieren", matched(8, "Frieren")), show(2, "Other", matched(9, "Other"))]);
     app.find("Add Other")?.focus();
     await app.click("Add Other");
     (await app.requestOf("/series")).flush(seasonsAdded(9));

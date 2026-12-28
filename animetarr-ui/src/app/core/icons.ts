@@ -25,6 +25,7 @@ import lightMode from "../../icons/light_mode.svg" with { loader: "text" };
 import coffee from "../../icons/local_cafe.svg" with { loader: "text" };
 import logout from "../../icons/logout.svg" with { loader: "text" };
 import menu from "../../icons/menu.svg" with { loader: "text" };
+import moreVert from "../../icons/more_vert.svg" with { loader: "text" };
 import openInNew from "../../icons/open_in_new.svg" with { loader: "text" };
 import refresh from "../../icons/refresh.svg" with { loader: "text" };
 import search from "../../icons/search.svg" with { loader: "text" };
@@ -57,6 +58,7 @@ const ICONS = {
   key,
   logout,
   menu,
+  more: moreVert,
   "open-in-new": openInNew,
   refresh,
   search,

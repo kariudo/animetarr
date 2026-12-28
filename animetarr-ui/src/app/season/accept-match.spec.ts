@@ -28,7 +28,7 @@ const guess = (id: number, title: string, number: number | null = 1) =>
 const label = (title: string, what = "season 1") => `Accept ${title}?, ${what}, for ${title}`;
 const saving = (app: App, id: number) =>
   app.requestOf({ url: `/matches/${id}?unless-decided=true`, method: "PUT" });
-const titles = () => [...document.querySelectorAll("article h2")].map(({ textContent }) => textContent);
+const titles = () => [...document.querySelectorAll("article h2 .title")].map(({ textContent }) => textContent);
 const isAccepted = (id: number, title: string, number: number | null = 1) =>
   show(id, title, matched(id + 100, `${title}?`, number));
 /** As from a mouse, which counts its clicks. */
@@ -48,8 +48,9 @@ describe("accepting a guess", () => {
     request.flush(isAccepted(1, "Frieren", 2));
     await app.shows("“Frieren” is matched to “Frieren?”, season 2.");
     app.http.expectNone("/series");
-    expect(app.find("Add Frieren")?.textContent).not.toContain("…");
-    expect(document.activeElement).toBe(app.find("Fix match of Frieren"));
+    expect(app.find("Add Frieren?, season 2")?.textContent).not.toContain("…");
+    expect(app.query("article h2")?.textContent).toContain("Frieren? Season 2");
+    expect(document.activeElement).toBe(app.find("About the match of Frieren?, season 2"));
 
     await app.click("Undo");
     (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(guess(1, "Frieren", 2));
@@ -65,7 +66,7 @@ describe("accepting a guess", () => {
     expect(request.request.body).toMatchObject({ season: null });
     request.flush(isAccepted(1, "Frieren", null));
     await app.shows("“Frieren” is matched to “Frieren?”, season not known.");
-    await app.click("Add Frieren");
+    await app.click("Add Frieren? (Frieren)");
     (await app.requestOf("/matches/1/candidates")).flush(candidates(isAccepted(1, "Frieren", null).match));
     await app.shows("What do you want to add?");
   });
@@ -86,7 +87,7 @@ describe("accepting a guess", () => {
       show(1, "Certain"),
       show(2, "Missing", unmatched),
       show(3, "Failed", down),
-      show(4, "Reported", matched(4)),
+      show(4, "Reported", matched(4, "Reported")),
       guess(5, "Guessed"),
     ]);
     expect(document.querySelectorAll("button.accept")).toHaveLength(1);
@@ -104,9 +105,10 @@ describe("accepting a guess", () => {
     const request = await saving(app, 1);
     request.flush(isAccepted(1, "Frieren"));
     await settle();
-    // The rest of a double click hits what is there now.
-    await clickWithMouse(app.find("Fix match of Frieren"));
-    app.http.expectNone("/matches/1/candidates");
+    // The rest of a double click must not hit what is there now.
+    expect(app.query("article")?.className).toBe("settling");
+    await pastDoubleClick();
+    expect(app.query("article")?.className).toBe("");
   });
 
   it("says if it could not be saved, or undone", async () => {
@@ -133,7 +135,7 @@ describe("accepting a guess", () => {
     await app.click(label("Other"));
     (await saving(app, 2)).flush(show(2, "Other", hidden));
     await app.shows("“Other” was decided in another window meanwhile, which stays: hidden.");
-    expect(titles()).toEqual(["Frieren"]);
+    expect(titles()).toEqual(["Right"]);
   });
 });
 
@@ -145,10 +147,10 @@ describe("working through those that need review", () => {
     await clickWithMouse(app.find(label("A")));
     (await saving(app, 1)).flush(isAccepted(1, "A"));
     await app.shows("“A” is matched to");
-    expect(titles()).toEqual(["A", "B", "C"]);
+    expect(titles()).toEqual(["A?", "B", "C"]);
     expect(app.text()).toContain("Needs review");
     // Not the next one, since the pointer is still here.
-    expect(document.activeElement).toBe(app.find("Fix match of A"));
+    expect(document.activeElement).toBe(app.find("About the match of A?"));
     await app.click("Movies 0");
     await app.click("Shows 2");
     expect(titles()).toEqual(["B", "C"]);
@@ -183,5 +185,25 @@ describe("working through those that need review", () => {
     await app.click("Undo");
     (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(guess(1, "A"));
     await app.shows("“A” is back to its automatic match.");
+  });
+});
+
+describe("hiding a show from its menu", () => {
+  it("can be undone", async () => {
+    const app = await openSeason([show(1, "Frieren"), show(2, "Other")]);
+    await app.click("About the match of Frieren");
+    await app.click("Hide this show");
+    const hiding = await app.requestOf({ url: "/matches/1", method: "PUT" });
+    expect(hiding.request.body).toEqual({ state: "hidden" });
+    hiding.flush(show(1, "Frieren", hidden));
+    await app.shows("“Frieren” is hidden now.");
+    expect(titles()).toEqual(["Other"]);
+    expect(document.activeElement).toBe(app.query("h1"));
+    await app.click("Undo");
+    const showing = await app.requestOf({ url: "/matches/1", method: "PUT" });
+    expect(showing.request.body).toEqual({ state: "unhide" });
+    showing.flush(show(1, "Frieren"));
+    await settle();
+    expect(titles()).toHaveLength(2);
   });
 });

@@ -1,8 +1,9 @@
 // Decides which shows are listed, in which order, and what is said about those
 // that aren't. Only plain functions, so nothing here knows where a choice is kept.
-import type { Category, Country, Media, Preferences, Sort, Tab } from "@api";
+import type { Category, Country, Media, Preferences, ShowMatch, Sort, Tab } from "@api";
 
-import { type ListedShow, missingSeason, needsReview, titleOf } from "./show-view";
+import { headingOf } from "./heading";
+import { type ListedShow, missingSeason, needsReview } from "./show-view";
 
 /** The tabs, in order. */
 export const TABS: readonly { key: Tab; name: string; one: string; many: string }[] = [
@@ -143,7 +144,7 @@ const simplify = (text: string) =>
     .trim();
 
 /** Every title of a show, simplified, since a search looks at all of them on each key. */
-const titles = new WeakMap<Media, readonly string[]>();
+const titles = new WeakMap<Media | ShowMatch, readonly string[]>();
 
 function titlesOf(media: Media): readonly string[] {
   let known = titles.get(media);
@@ -155,12 +156,23 @@ function titlesOf(media: Media): readonly string[] {
   return known;
 }
 
+/** What it is matched to can have yet another title. */
+function matchedTitlesOf(match: ShowMatch): readonly string[] {
+  let known = titles.get(match);
+  if (!known) {
+    const title = "title" in match ? match.title : null;
+    known = title ? [simplify(title)] : [];
+    titles.set(match, known);
+  }
+  return known;
+}
+
 /** @returns Whether one title has every word, in any order, or the same letters: "rezero" finds "Re:ZERO". */
-function searchFor(query: string): (media: Media) => boolean {
+function searchFor(query: string): (show: ListedShow) => boolean {
   const words = simplify(query).split(" ").filter(Boolean);
   const letters = words.join("");
-  return (media) =>
-    titlesOf(media).some(
+  return ({ media, match }) =>
+    [...titlesOf(media), ...matchedTitlesOf(match)].some(
       (title) => words.every((word) => title.includes(word)) || title.replaceAll(" ", "").includes(letters)
     );
 }
@@ -185,13 +197,14 @@ export interface Listing {
 /**
  * Search, filter and sort the shows of a season.
  *
- * @param kept Ids of shows that stay in the list although they were just dealt
- * with. Otherwise, the next one would move to where the pointer is.
+ * @param kept Shows that stay in their place although they were just dealt with,
+ * and what they were called then. Otherwise, the next one would move to where
+ * the pointer is.
  */
 export function arrange(
   shows: readonly ListedShow[],
   options: ListOptions,
-  kept: ReadonlySet<number> = new Set()
+  kept: ReadonlyMap<number, string> = new Map()
 ): Listing {
   const { tab, query, genres, score, popularity, kind, view, hideAdded } = options;
   const isFound = searchFor(query);
@@ -225,7 +238,7 @@ export function arrange(
     };
     check("tab", own.tab === tab);
     check("countries", options.countries.includes(own.country));
-    check("query", isFound(media));
+    check("query", isFound(show));
     check("genres", genres.length === 0 || genres.some((genre) => media.genres.includes(genre)));
     // Without a score it can't be said to have a good one.
     check("score", score === undefined || (scoreOf(media) ?? 0) >= score);
@@ -251,7 +264,7 @@ export function arrange(
     if (first === undefined || first === "countries") listing.countries[own.country]++;
     if ((first === undefined || first === "view") && own.view) listing.views[own.view]++;
   }
-  listing.shows.sort(ORDER[options.sort]);
+  listing.shows.sort(orderBy(options.sort, (show) => kept.get(show.media.id) ?? headingOf(show).title));
   return { ...listing, genres: [...allGenres].sort() };
 }
 
@@ -259,7 +272,6 @@ type Order = (a: ListedShow, b: ListedShow) => number;
 
 /** Punctuation around a title, such as in 【OSHI NO KO】, doesn't count. */
 const { compare } = new Intl.Collator(undefined, { numeric: true, ignorePunctuation: true });
-const byTitle: Order = (a, b) => compare(titleOf(a.media).main, titleOf(b.media).main) || a.media.id - b.media.id;
 
 /** The highest first, and those without a value last. */
 const byMost =
@@ -281,16 +293,27 @@ const byStart: Order = (a, b) => {
 
 const byPopularity = byMost(({ popularity }) => popularity);
 
-/** With the same value, the more popular one comes first. */
-const thenPopular =
-  (order: Order): Order =>
-  (a, b) =>
-    order(a, b) || byPopularity(a, b) || byTitle(a, b);
-
-const ORDER: Record<Sort, Order> = {
-  popularity: thenPopular(byPopularity),
-  trending: thenPopular(byMost(({ trending }) => trending)),
-  score: thenPopular(byMost(scoreOf)),
-  start: thenPopular(byStart),
-  title: byTitle,
+const ORDER: Record<Exclude<Sort, "title">, Order> = {
+  popularity: byPopularity,
+  trending: byMost(({ trending }) => trending),
+  score: byMost(scoreOf),
+  start: byStart,
 };
+
+/** @param nameOf What a show is called in the list. */
+function orderBy(sort: Sort, nameOf: (show: ListedShow) => string): Order {
+  const names = new Map<ListedShow, string>();
+  const name = (show: ListedShow) => {
+    const known = names.get(show) ?? nameOf(show);
+    names.set(show, known);
+    return known;
+  };
+  const byTitle: Order = (a, b) =>
+    compare(name(a), name(b)) || seasonOf(a) - seasonOf(b) || a.media.id - b.media.id;
+  // With the same value, the more popular one comes first.
+  return sort === "title" ? byTitle : (a, b) => ORDER[sort](a, b) || byPopularity(a, b) || byTitle(a, b);
+}
+
+/** The specials and those that are not known come last. */
+const seasonOf = ({ match }: ListedShow) =>
+  (match.target?.kind === "series" && match.target.season) || Number.MAX_SAFE_INTEGER;

@@ -5,6 +5,7 @@ import type { CorrectedShow, SeasonResult } from "@api";
 import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
+import { distinguish } from "./heading";
 import { isDecided, Mismatches } from "./mismatches";
 import type { ListedShow } from "./show-view";
 
@@ -56,7 +57,8 @@ export class SeasonStore {
     return continuing?.status === "error" ? continuing.message : "";
   });
 
-  readonly shows = computed(() =>
+  readonly shows = computed(() => distinguish(this.listed()));
+  private readonly listed = computed(() =>
     [
       ...(this.result()?.shows ?? []),
       ...(this.earlierResult()?.shows.filter(({ isContinuing }) => isContinuing) ?? []),

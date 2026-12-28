@@ -30,7 +30,7 @@ async function openSeason({ path = PAGE, shows = SHOWS, preferences = PREFERENCE
   return app;
 }
 
-const titles = () => [...document.querySelectorAll("article h2")].map((title) => title.textContent);
+const titles = () => [...document.querySelectorAll("article h2 .title")].map((title) => title.textContent);
 const address = () => new URLSearchParams(TestBed.inject(Router).url.split("?")[1]);
 
 function field(selector: string): HTMLInputElement | HTMLSelectElement {
@@ -228,7 +228,7 @@ describe("the filters", () => {
   });
 
   it("hide what was in the library, but not what is added now", async () => {
-    const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", matched(2), true)] });
+    const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", matched(2, "Akira"), true)] });
     await app.click("Filters");
     app.query("app-filter-panel mat-checkbox input")?.click();
     await settle();
@@ -290,7 +290,7 @@ describe("shows from earlier seasons", () => {
     await app.click("Fix match of One Piece");
     await app.requestOf("/matches/9/candidates");
     await app.click("Hide this show");
-    (await app.requestOf({ method: "PUT", url: "/matches/9" })).flush({ media: older.media, match: matched(9), inLibrary: false, librarySeason: null });
+    (await app.requestOf({ method: "PUT", url: "/matches/9" })).flush({ media: older.media, match: matched(9, "One Piece"), inLibrary: false, librarySeason: null });
     await settle();
     expect(app.find("Add One Piece")).toBeDefined();
     expect(app.http.match((request) => request.url.startsWith("/seasons"))).toEqual([]);

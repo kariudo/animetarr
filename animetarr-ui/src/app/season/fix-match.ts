@@ -6,7 +6,8 @@ import { firstValueFrom } from "rxjs";
 import { Notices } from "../core/notices";
 import { PageParts } from "../core/page-parts";
 import type { AddPlan } from "./add-plans";
-import { type ListedShow, noteOn, titleOf } from "./show-view";
+import { nameOf } from "./heading";
+import { type ListedShow, noteOn } from "./show-view";
 
 export interface FixMatchData {
   show: ListedShow;
@@ -42,14 +43,16 @@ export class FixMatch {
       autoFocus: "dialog",
     });
     const fixed = await firstValueFrom(dialog.afterClosed());
-    if (fixed && !fixed.add) this.notices.info(describeChange(fixed.show));
+    if (fixed && !fixed.add) this.notices.info(describeChange(nameOf(show), fixed.show));
     return fixed;
   }
 }
 
-function describeChange({ media, match }: CorrectedShow): string {
-  const title = `“${titleOf(media).main}”`;
+/** @param name What it was called before, since a new match can change that. */
+function describeChange(name: string, { media, match }: CorrectedShow): string {
+  const title = `“${name}”`;
   if (match.status === "hidden") return `${title} is hidden now.`;
   const { label, link } = noteOn({ media, match, isReported: false });
-  return link ? `${title}: ${label.toLowerCase()} “${link.title}”.` : `${title}: ${label.toLowerCase()}.`;
+  const season = link?.season ? `, ${link.season}` : "";
+  return link ? `${title}: ${label.toLowerCase()} “${link.title}”${season}.` : `${title}: ${label.toLowerCase()}.`;
 }

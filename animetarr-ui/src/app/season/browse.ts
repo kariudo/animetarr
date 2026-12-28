@@ -4,6 +4,7 @@ import { ActivatedRoute, type ParamMap, type Params, Router } from "@angular/rou
 import type { Country, PreferencesChange } from "@api";
 
 import { Preferences } from "../core/preferences";
+import { headingOf } from "./heading";
 import { SeasonStore } from "./season-store";
 import {
   arrange,
@@ -18,6 +19,7 @@ import {
   TABS,
   VIEWS,
 } from "./show-list";
+import type { ListedShow } from "./show-view";
 
 /** How long after the last key a search goes to the address. Browsers limit how often that may change. */
 const TYPING_MS = 300;
@@ -89,14 +91,15 @@ export class Browse {
   readonly list = computed(() => arrange(this.store.shows(), this.options(), this.kept()));
 
   /** Shows that were dealt with, and stay until something else is listed. */
-  private readonly kept = linkedSignal<unknown, ReadonlySet<number>>({
+  private readonly kept = linkedSignal<unknown, ReadonlyMap<number, string>>({
     source: () => [this.options(), this.store.season()],
-    computation: () => new Set(),
+    computation: () => new Map(),
   });
 
   /** Leave a show in its place until something else is listed. */
-  keep(id: number): void {
-    this.kept.update((ids) => new Set([...ids, id]));
+  keep(show: ListedShow): void {
+    const { id } = show.media;
+    this.kept.update((kept) => (kept.has(id) ? kept : new Map([...kept, [id, headingOf(show).title]])));
   }
 
   /** What is remembered, but not in the address. */

@@ -205,13 +205,13 @@ export class SeasonPage {
 
   protected correct(show: CorrectedShow): void {
     const { id } = show.media;
-    const isListed = () => this.shows().some(({ media }) => media.id === id);
-    const wasListed = isListed();
-    if (wasListed && show.match.status === "matched") this.browse.keep(id);
+    const find = () => this.shows().find(({ media }) => media.id === id);
+    const before = find();
+    if (before && show.match.status === "matched") this.browse.keep(before);
     this.store.apply(show);
-    if (!wasListed) return;
+    if (!before) return;
     // Its card has left the list, and the focus with it.
-    if (!isListed()) this.focusHeading();
+    if (!find()) this.focusHeading();
     // The button that was pressed may have been replaced.
     else this.whenFocusIsLost(() => this.cardOf(id)?.focusMatch());
   }

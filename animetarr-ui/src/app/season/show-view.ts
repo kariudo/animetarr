@@ -5,6 +5,8 @@ import type { Category, CorrectedShow, LibrarySeason, MatchTarget, Media, ShowMa
 export interface ListedShow extends ShowResult {
   /** The user marked it as wrong in the UI from before 3.0. */
   isReported: boolean;
+  /** What tells it apart from another show with the same title and season. */
+  detail?: string;
 }
 
 export interface ShowTitle {

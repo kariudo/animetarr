@@ -39,7 +39,7 @@ export function media(id: number, english: string, overrides: Partial<Media> = {
 
 const details = { confidence: 95, method: "mapping", reasons: ["A reason."], candidates: [] } as const;
 
-export function matched(tvdbId: number, title = "On TheTVDB", season: number | null = 1): ShowMatch {
+export function matched(tvdbId: number, title: string | null = "On TheTVDB", season: number | null = 1): ShowMatch {
   const target = { kind: "series", tvdbId, season } as const;
   return { ...details, reasons: [], candidates: [], status: "matched", target, title };
 }
@@ -92,7 +92,7 @@ export const hidden: ShowMatch = {
 export function show(
   id: number,
   title: string,
-  match: ShowMatch = matched(id),
+  match: ShowMatch = matched(id, title),
   inLibrary: boolean | null = false,
   librarySeason: LibrarySeason | null = null
 ): ShowResult {
@@ -109,9 +109,9 @@ const notSearched: ShowMatch = {
   candidates: [],
 };
 
-export function matchedMovie(status: "matched" | "needs-review"): ShowMatch {
+export function matchedMovie(status: "matched" | "needs-review", title = "On TMDB"): ShowMatch {
   const target = { kind: "movie", tmdbId: 5 } as const;
-  return { ...details, reasons: ["A reason."], candidates: [], status, target, title: "On TMDB" };
+  return { ...details, reasons: ["A reason."], candidates: [], status, target, title };
 }
 
 /** A movie as most of them are now: the mapping doesn't have it yet. */

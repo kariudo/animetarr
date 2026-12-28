@@ -28,18 +28,6 @@ a {
   color: var(--mat-sys-on-surface);
 }
 
-.certain {
-  // Less room, since there is only an icon.
-  &:first-child {
-    margin-right: 2px;
-  }
-
-  a {
-    font-weight: 400;
-    color: inherit;
-  }
-}
-
 .warn {
   mat-icon,
   .confidence {
@@ -70,10 +58,6 @@ a {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 14px;
-
-  &:has(.edit) {
-    vertical-align: middle;
-  }
 }
 
 button {
@@ -119,19 +103,6 @@ button {
     min-height: 36px;
     padding: 0 16px;
     border-radius: 18px;
-  }
-}
-
-.edit {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  // It is higher than a line of text, but doesn't push the lines apart.
-  margin-block: -4px;
-
-  mat-icon {
-    margin: 0;
   }
 }
 

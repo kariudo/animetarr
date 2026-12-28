@@ -39,7 +39,7 @@ const sequel = () => show(1, "Frieren", matched(9, "Frieren", 2));
 describe("the seasons that are added", () => {
   it("are this one and the later ones, unless something else is chosen", async () => {
     const app = await openSeason([sequel()]);
-    await app.click("Choose the seasons of Frieren");
+    await app.click("Choose the seasons of Frieren, season 2");
     const items = [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent.trim());
     expect(items).toEqual(["Season 2 and later ones", "Only season 2", "All seasons"]);
     await app.click("Only season 2");
@@ -57,7 +57,7 @@ describe("the seasons that are added", () => {
     expect(boxes[0].checked).toBe(true);
     boxes[0].click();
     await settle();
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, season 2");
     expect(await app.answer(seasonsAdded(9))).toEqual({ tvdbId: 9, season: 2, laterSeasons: false });
   });
 
@@ -95,7 +95,7 @@ describe("the seasons that are added", () => {
   it("leave out the specials if all were chosen, and then say so", async () => {
     const specials = matched(9, "Frieren", 0);
     const app = await openSeason([show(1, "Frieren", specials)]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, specials");
     (await app.requestOf("/matches/1/candidates")).flush(
       candidates(specials, { currentSeries: pickerSeries(9, "Frieren") })
     );
@@ -108,13 +108,13 @@ describe("the seasons that are added", () => {
     await app.click("Add");
     await app.answer(seasonsAdded(9, { seasons: [1, 2] }));
     expect(app.query("article")?.textContent).toContain("In Sonarr, but specials not monitored");
-    expect(app.find("Add Frieren")).toBeDefined();
+    expect(app.find("Add Frieren, specials")).toBeDefined();
   });
 
   it("include the specials only if that was chosen", async () => {
     const specials = matched(9, "Frieren", 0);
     const app = await openSeason([show(1, "Frieren", specials)]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, specials");
     (await app.requestOf("/matches/1/candidates")).flush(
       candidates(specials, { currentSeries: pickerSeries(9, "Frieren") })
     );
@@ -135,19 +135,19 @@ describe("the seasons that are added", () => {
 
   it("can be completed with later ones that have aired, one by one", async () => {
     const app = await openSeason([sequel(), show(2, "The next", matched(9, "Frieren", 3))]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, season 2");
     await app.answer(seasonsAdded(9, { seasons: [2], releasedLaterSeasons: [3, 4], message: "Added it." }));
     await app.click("Add seasons 3 and 4");
-    expect(app.find("Adding The next")).toBeDefined();
+    expect(app.find("Adding Frieren, season 3")).toBeDefined();
     expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toEqual({ tvdbId: 9, season: 3, laterSeasons: true });
-    expect(app.find("Add The next")).toBeUndefined();
+    expect(app.find("Add Frieren, season 3")).toBeUndefined();
     await app.answer({ message: "Sonarr is busy.", code: "series-busy" }, 503);
-    await app.shows("Season 4 of “Frieren” was not added. Sonarr is busy.");
+    await app.shows("Season 4 of “Frieren, season 2” was not added. Sonarr is busy.");
   });
 
   it("can be completed with later ones that are not monitored", async () => {
     const app = await openSeason([sequel()]);
-    await app.click("Choose the seasons of Frieren");
+    await app.click("Choose the seasons of Frieren, season 2");
     await app.click("Only season 2");
     await app.answer(seasonsAdded(9, { offerLaterSeasons: true }));
     await app.click("Add later seasons");
@@ -160,9 +160,9 @@ describe("a season that can't be added yet", () => {
 
   it("can be waited for", async () => {
     const app = await openSeason([sequel()]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, season 2");
     await app.answer({ message: "Sonarr doesn't have season 2.", code, seasons: [1], canWait: true }, 409);
-    expect(app.text()).toContain("“Frieren” was not added. Sonarr doesn't have season 2.");
+    expect(app.text()).toContain("“Frieren, season 2” was not added. Sonarr doesn't have season 2.");
     await app.click("Wait for it");
     const body = await app.answer(seasonsAdded(9, { outcome: "waiting", seasons: [], message: "It is not there yet." }));
     expect(body).toEqual({ tvdbId: 9, season: 2, laterSeasons: true, waitForSeason: true });
@@ -171,16 +171,16 @@ describe("a season that can't be added yet", () => {
 
   it("is only explained if waiting is of no use", async () => {
     const app = await openSeason([sequel()]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, season 2");
     await app.answer({ message: "The series is gone.", code, seasons: [1], canWait: false }, 409);
-    expect(app.text()).toContain("“Frieren” was not added. The series is gone.");
+    expect(app.text()).toContain("“Frieren, season 2” was not added. The series is gone.");
     expect(app.find("Wait for it")).toBeUndefined();
-    expect(app.find("Add Frieren")).toBeDefined();
+    expect(app.find("Add Frieren, season 2")).toBeDefined();
   });
 
   it("can be tried again when Sonarr is busy, and dismissed", async () => {
     const app = await openSeason([sequel()]);
-    await app.click("Add Frieren");
+    await app.click("Add Frieren, season 2");
     await app.answer({ message: "Sonarr is busy.", code: "series-busy" }, 503);
     await app.click("Try again");
     await app.answer({ message: "Sonarr is busy.", code: "series-busy" }, 503);
@@ -193,17 +193,17 @@ it("says that it is still working on it", async () => {
   const app = await openSeason([sequel()]);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    app.find("Add Frieren")?.click();
+    app.find("Add Frieren, season 2")?.click();
     await vi.advanceTimersByTimeAsync(SLOW_MS);
   } finally {
     vi.useRealTimers();
   }
-  await app.shows("Sonarr is still working on “Frieren”. That can take a minute or more.");
+  await app.shows("Sonarr is still working on “Frieren, season 2”. That can take a minute or more.");
 });
 
 describe("adding a movie", () => {
   it("uses Radarr, and says what it does", async () => {
-    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))], undefined, "?tab=movies");
+    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched", "A Movie"))], undefined, "?tab=movies");
     expect(app.text()).toContain("TheTVDB and TMDB, shows from");
     expect(app.find("Choose the seasons of A Movie")).toBeUndefined();
     await app.click("Add A Movie");
@@ -216,7 +216,7 @@ describe("adding a movie", () => {
   });
 
   it("explains why Radarr refused it", async () => {
-    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched"))], undefined, "?tab=movies");
+    const app = await openSeason([movie(1, "A Movie", matchedMovie("matched", "A Movie"))], undefined, "?tab=movies");
     await app.click("Add A Movie");
     const error = { message: "It is not monitored.", code: "movie-unmonitored" };
     (await app.requestOf("/movies")).flush(error, { status: 409, statusText: "" });
@@ -226,7 +226,7 @@ describe("adding a movie", () => {
 
   it("does not depend on Sonarr", async () => {
     const down = { state: "unreachable", reason: "It is down.", lastChecked: null } as const;
-    const shows = [show(1, "Frieren"), movie(2, "A Movie", matchedMovie("matched"))];
+    const shows = [show(1, "Frieren"), movie(2, "A Movie", matchedMovie("matched", "A Movie"))];
     const app = await openSeason(shows, { sonarr: down, radarr: RADARR });
     expect(app.text()).toContain("Nothing can be added to Sonarr at the moment. It is down.");
     expect(app.text()).not.toContain("added to Radarr");
@@ -243,8 +243,8 @@ describe("when the list leaves out what was added", () => {
 
   it("keeps the card for now, with the focus and the next step", async () => {
     const app = await openSeason([sequel()], undefined, "?added=hide");
-    app.find("Add Frieren")?.focus();
-    await app.click("Add Frieren");
+    app.find("Add Frieren, season 2")?.focus();
+    await app.click("Add Frieren, season 2");
     await app.answer(added);
     expect(app.query("article")?.textContent).toContain("In Sonarr");
     expect(document.activeElement?.textContent).toContain("In Sonarr");

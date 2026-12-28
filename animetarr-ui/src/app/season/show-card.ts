@@ -25,10 +25,11 @@ import { AcceptMatch, guessOf } from "./accept-match";
 import { AddShow } from "./add-show";
 import { ClampedText } from "./clamped-text";
 import { FixMatch } from "./fix-match";
+import { headingOf, isCertain, nameOf, textOf } from "./heading";
+import { MatchMenu } from "./match-menu";
 import { MatchNote } from "./match-note";
 import {
   categoryLabel,
-  descriptionOf,
   factsOf,
   type ListedShow,
   missingSeason,
@@ -36,7 +37,6 @@ import {
   seasonName,
   seriesOf,
   startOf,
-  titleOf,
   trailerLinkOf,
   unsupportedReason,
 } from "./show-view";
@@ -46,7 +46,7 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [ClampedText, MatButtonModule, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
+  imports: [ClampedText, MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
@@ -55,19 +55,24 @@ export class ShowCard {
   private readonly connections = inject(Connections);
 
   private readonly fixMatch = inject(FixMatch);
-  private readonly acceptMatch = inject(AcceptMatch);
-  private readonly note = viewChild.required(MatchNote);
+  protected readonly acceptMatch = inject(AcceptMatch);
+  private readonly note = viewChild(MatchNote);
+  private readonly menu = viewChild(MatchMenu);
 
   readonly show = input.required<ListedShow>();
   /** The user changed its match. */
   readonly corrected = output<CorrectedShow>();
 
   protected readonly media = computed(() => this.show().media);
-  protected readonly title = computed(() => titleOf(this.media()));
+  protected readonly heading = computed(() => headingOf(this.show()));
+  protected readonly name = computed(() => nameOf(this.show()));
+  protected readonly isCertain = computed(() => isCertain(this.show()));
+  /** The rest of a double click must not hit what has moved to where "Accept" was. */
+  protected readonly isSettling = computed(() => this.acceptMatch.isSettling(this.show()));
   protected readonly category = computed(() => categoryLabel(this.media()));
   protected readonly facts = computed(() => factsOf(this.media()));
   protected readonly start = computed(() => startOf(this.media()));
-  protected readonly description = computed(() => descriptionOf(this.media()));
+  protected readonly description = computed(() => textOf(this.show()));
   protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
   protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
@@ -137,7 +142,8 @@ export class ShowCard {
 
   /** Put the focus on what can be done about its match. */
   focusMatch(isMoving = false): void {
-    this.note().focus(isMoving);
+    this.note()?.focus(isMoving);
+    this.menu()?.focus();
   }
 
   /** Add the show, after asking what is not certain. */
@@ -150,8 +156,6 @@ export class ShowCard {
   protected async fix(isAdding = false): Promise<void> {
     const before = this.show();
     if (this.acceptMatch.isSaving(before)) return;
-    // The button for this is now about where the one to accept was.
-    if (!isAdding && this.acceptMatch.wasJustAccepted(before)) return;
     const fixed = await this.fixMatch.open(before, isAdding);
     if (!fixed) return;
     this.corrected.emit(fixed.show);

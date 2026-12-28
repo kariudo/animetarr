@@ -5,7 +5,8 @@ import { firstValueFrom, type Observable, Subject } from "rxjs";
 import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
 import { Notices } from "../core/notices";
-import { type ListedShow, matchLinkOf, noteOn, titleOf } from "./show-view";
+import { nameOf } from "./heading";
+import { type ListedShow, matchLinkOf, noteOn } from "./show-view";
 
 /** Long enough to notice a mistake. Later, the match can be fixed on the card. */
 const UNDO_MS = 10_000;
@@ -30,7 +31,7 @@ export function guessOf({ match, isReported }: ListedShow): MatchChange | undefi
 }
 
 /**
- * Confirms the guess on a card without the dialog. It outlives the page, since
+ * Confirms the guess on a card, or hides it, without the dialog. It outlives the page, since
  * the user may look at something else before the answer is there, or undo it.
  */
 @Injectable({ providedIn: "root" })
@@ -42,15 +43,16 @@ export class AcceptMatch {
   private readonly changes = new Subject<ChangedMatch>();
   /** For the list, which may have another season by then. */
   readonly changed = this.changes.asObservable();
-  private last = { id: 0, at: -Infinity };
+  private acceptedAt = -Infinity;
+  private readonly settling = signal<number | undefined>(undefined);
 
   isSaving({ media }: CorrectedShow): boolean {
     return this.saving().has(media.id);
   }
 
   /** Whether a click may be the second of a double click on "Accept". */
-  wasJustAccepted({ media }: CorrectedShow): boolean {
-    return this.last.id === media.id && this.isTooSoon();
+  isSettling({ media }: CorrectedShow): boolean {
+    return this.settling() === media.id;
   }
 
   /**
@@ -61,10 +63,12 @@ export class AcceptMatch {
     const guess = guessOf(show);
     if (!guess || this.isSaving(show) || (isFromKeyboard && this.isTooSoon())) return;
     const { id } = show.media;
-    const title = `“${titleOf(show.media).main}”`;
+    const title = `“${nameOf(show)}”`;
     const accepted = await this.save(show, this.api.changeMatch(id, guess, true), `${title} was not accepted.`);
     if (!accepted) return;
-    this.last = { id, at: performance.now() };
+    this.acceptedAt = performance.now();
+    this.settling.set(id);
+    setTimeout(() => this.settling.update((settling) => (settling === id ? undefined : settling)), DOUBLE_MS);
     this.changes.next({ show: accepted, isUndone: false, isFromKeyboard });
     if (!isSame(accepted.match.target, show.match.target)) {
       const { label, link } = noteOn({ ...accepted, isReported: false });
@@ -75,6 +79,19 @@ export class AcceptMatch {
     const link = matchLinkOf(accepted.match);
     const match = `“${link?.title ?? ""}”${link?.season ? `, ${link.season}` : ""}`;
     if (await this.notices.offer(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, title);
+  }
+
+  /** Leave a show out of the list. It keeps its match. */
+  async hide(show: ListedShow): Promise<void> {
+    if (this.isSaving(show)) return;
+    const { id } = show.media;
+    const title = `“${nameOf(show)}”`;
+    const hidden = await this.save(show, this.api.changeMatch(id, { state: "hidden" }), `${title} was not hidden.`);
+    if (!hidden) return;
+    this.changes.next({ show: hidden, isUndone: false, isFromKeyboard: false });
+    if (!(await this.notices.offer(`${title} is hidden now.`, "Undo", UNDO_MS))) return;
+    const shown = await this.save(show, this.api.changeMatch(id, { state: "unhide" }), `${title} is still hidden.`);
+    if (shown) this.changes.next({ show: shown, isUndone: true, isFromKeyboard: false });
   }
 
   /** There was no decision before, so this leaves none. */
@@ -104,7 +121,7 @@ export class AcceptMatch {
   }
 
   private isTooSoon(): boolean {
-    return performance.now() - this.last.at < DOUBLE_MS;
+    return performance.now() - this.acceptedAt < DOUBLE_MS;
   }
 }
 

@@ -6,7 +6,10 @@
       <img alt="" referrerpolicy="no-referrer" [src]="cover" />
     }
     <div>
-      <p class="title">{{ title.main }}</p>
+      <p class="title">{{ name }}</p>
+      @if (title.main !== name) {
+        <p>{{ title.main }} on AniList</p>
+      }
       @if (title.original) {
         <p lang="ja-Latn">{{ title.original }}</p>
       }
