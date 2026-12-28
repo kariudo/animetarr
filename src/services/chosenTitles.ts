@@ -1,6 +1,5 @@
 import { describeUnexpected, UpstreamError } from "../errors";
 import type { AnichartMedia, MatchTarget } from "../models";
-import { StorageError } from "./db";
 import { type MatchOverrides, type StoredTitle, titleKey } from "./repositories";
 
 const MINUTE_MS = 60_000;
@@ -108,14 +107,8 @@ export class ChosenTitles {
       this.attempts.set(key, { old, retryAt: Date.now() + RETRY_MS });
       return;
     }
-    try {
-      this.overrides.renewTitle(target, title, old);
-      this.attempts.delete(key);
-    } catch (error) {
-      if (!(error instanceof StorageError)) throw error;
-      console.warn(`Continuing without storing the title of a match. ${error.message}`);
-      this.attempts.set(key, { old, title, retryAt: Date.now() + RETRY_MS });
-    }
+    if (this.overrides.renewTitle(target, title, old)) this.attempts.delete(key);
+    else this.attempts.set(key, { old, title, retryAt: Date.now() + RETRY_MS });
   }
 
   private failed(key: string, { old }: Job, error: unknown): void {

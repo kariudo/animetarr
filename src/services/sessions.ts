@@ -5,6 +5,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 
 import { clearCookie, readCookies, renewCookie, setCookie } from "./cookies";
+import { cacheWritesOf } from "./cacheWrites";
 import { type Database, explain } from "./db";
 
 const MINUTE_MS = 60_000;
@@ -79,17 +80,14 @@ export class Sessions {
       if (now - session.used_at >= RENEW_AFTER_MS) {
         const { idleMs, totalMs } = session.remembered ? LIFETIMES.remembered : LIFETIMES.brief;
         const expiresAt = Math.min(now + idleMs, session.created_at + totalMs);
-        try {
-          access(() =>
-            this.db
-              .prepare("UPDATE session SET used_at = ?, expires_at = ? WHERE token_hash = ?")
-              .run(now, expiresAt, hash)
-          );
-          if (session.remembered) renewCookie(res, fullName, token, expiresAt - now);
-        } catch (error) {
-          // E.g. a full disk. The session is still valid for a while.
-          console.warn("Unable to extend a session.", error instanceof Error ? error.message : "");
-        }
+        // This can hold up every request, so it doesn't wait for the database. If
+        // it fails, the session is still valid for a while.
+        const isExtended = cacheWritesOf(this.db).run(() =>
+          this.db
+            .prepare("UPDATE session SET used_at = ?, expires_at = ? WHERE token_hash = ?")
+            .run(now, expiresAt, hash)
+        );
+        if (isExtended && session.remembered) renewCookie(res, fullName, token, expiresAt - now);
       }
       return true;
     });
