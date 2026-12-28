@@ -119,7 +119,12 @@ describe("adding a new series", () => {
     const { add, sent } = await start({ onTvdb: [0, 1, 2] });
     expect(await add({ tvdbId: 5, allSeasons: true })).toMatchObject({
       status: 200,
-      body: { outcome: "added", seasons: [1, 2] },
+      body: {
+        outcome: "added",
+        seasons: [1, 2],
+        message:
+          "Added New Show to Sonarr with all of its seasons. Sonarr monitors every season that TheTVDB lists from now on.",
+      },
     });
     expect(sent("POST", "/series")).toMatchObject([
       { monitorNewItems: "all", seasons: [{ monitored: false }, { monitored: true }, { monitored: true }] },

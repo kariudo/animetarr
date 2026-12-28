@@ -201,7 +201,7 @@ export class Sonarr {
       offerLaterSeasons: !settled && laterSeasons && !choice.all,
       message: sentences(
         choice.all || hasIt
-          ? `Added ${title} to Sonarr${choice.all ? "" : ` with ${nameSeasons([choice.season])}`}.`
+          ? `Added ${title} to Sonarr with ${choice.all ? "all of its seasons" : nameSeasons([choice.season])}.`
           : `Added ${title} to Sonarr. It doesn't have ${nameSeasons([choice.season])} yet.`,
         describeUpcoming(settled?.later ?? []),
         describeLater(monitorNewItems, released),
