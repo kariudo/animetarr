@@ -339,6 +339,30 @@ describe("adding a show with a doubtful match", () => {
     (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(corrected(show(1, "Frieren", matched(10))));
     expect((await app.requestOf("/series")).request.body).toEqual({ tvdbId: 10, season: 1, laterSeasons: true });
   });
+
+  it("adds the season to a series that turns out to be in Sonarr without it", async () => {
+    const app = await openSeason([show(1, "Frieren", doubtful(9))]);
+    const owned = candidate(10, "Other", 2, { inLibrary: true });
+    await openDialog(app, candidates(doubtful(9), { candidates: [owned] }), "Add Frieren");
+    await choose(1);
+    await app.click("Use this and add");
+    const answer = corrected(show(1, "Frieren", matched(10, "Other", 2), true, "not-listed"));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(answer);
+    expect((await app.requestOf("/series")).request.body).toEqual({ tvdbId: 10, season: 2, laterSeasons: true });
+    expect(app.text()).not.toContain("already");
+  });
+
+  it("says so if the season turns out to be in Sonarr", async () => {
+    const app = await openSeason([show(1, "Frieren", doubtful(9))]);
+    const owned = candidate(10, "Other", 2, { inLibrary: true });
+    await openDialog(app, candidates(doubtful(9), { candidates: [owned] }), "Add Frieren");
+    await choose(1);
+    await app.click("Use this and add");
+    const answer = corrected(show(1, "Frieren", matched(10, "Other", 2), true, "monitored"));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(answer);
+    await app.shows("“Frieren” is in Sonarr already.");
+    app.http.expectNone("/series");
+  });
 });
 
 describe("the parts of a season", () => {
