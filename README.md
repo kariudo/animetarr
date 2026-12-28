@@ -280,7 +280,7 @@ Replace the example tags with the new version's major, minor and full version. A
 
 After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol plays the trailer. With a magnifying glass instead, AniList has no trailer, and it leads to a search on YouTube.
 
-A card also shows the score on AniList and how many of its users have the show on a list. **More** opens the whole description with every title, the genres, the studio, when the next episode airs, and links to other sites.
+A card also shows the score on AniList and how many of its users have the show on a list. The description is that of the whole series, from TheTVDB (or TMDB for a movie), since what AniList says about a later season often gives away the ones before. On an uncertain card, it is about the suggested series, to help you tell whether that is right. It can take until the next visit to appear; until then, and for shows without a match, the text is AniList's. **More** opens the whole description, with AniList's own text about a later season folded up below it, every title, the genres, the studio, when the next episode airs, and links to other sites.
 
 Trailers come from YouTube, which is contacted when you play one, and not before. It then learns your IP address and the address of your Animetarr, such as `https://animetarr.home.example.com`, without which it refuses to play. The player is the one at `youtube-nocookie.com`. In a frame of Home Assistant, press play in the player itself. "Open on YouTube" may not work from there, because of how it restricts its frames; use "Copy link" then.
 
@@ -314,7 +314,7 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known or two cards would look the same. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show.
+A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known or two cards would look the same. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show. For a later season, "About this season" is there too, if AniList says more than which season it is.
 
 A match below 85 is uncertain. Such a card keeps the title from AniList, and says what the show may be and how sure that is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
@@ -442,7 +442,7 @@ Animetarr ships with its own public TheTVDB application key, so no setup is need
 
 ## Where does the data come from?
 
-The shows of each season, with their titles, descriptions and images, come from the AniList GraphQL API. Your browser loads the covers from AniList and, when you correct a match, the posters from TheTVDB. TheTVDB has the series, seasons and dates that they are matched to, since that is what Sonarr uses.
+The shows of each season, with their titles, descriptions and images, come from the AniList GraphQL API. The descriptions of whole series come from TheTVDB, and those of movies from TMDB. Your browser loads the covers from AniList and, when you correct a match, the posters from TheTVDB. TheTVDB has the series, seasons and dates that they are matched to, since that is what Sonarr uses.
 
 The mapping between the two contains information from [anime-lists](https://github.com/Fribb/anime-lists) by Fribb, which is made available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). The license covers the copy in Animetarr's database and the few entries in `src/testing/fixtures` too.
 

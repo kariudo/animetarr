@@ -100,6 +100,11 @@ export function show(
   return { media: media(id, title), match, inLibrary, librarySeason, libraryMovie: null, isContinuing: false };
 }
 
+/** With what TheTVDB or TMDB says about it. */
+export function described(match: ShowMatch, description: string): ShowMatch {
+  return match.status === "matched" || match.status === "needs-review" ? { ...match, description } : match;
+}
+
 /** What is not looked for: music, and movies that the mapping doesn't have. */
 const notSearched: ShowMatch = {
   status: "unmatched",

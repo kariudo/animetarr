@@ -5,7 +5,7 @@ import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatTooltipModule } from "@angular/material/tooltip";
 
-import { nameOf } from "./heading";
+import { nameOf, seasonTextOf } from "./heading";
 import { type ListedShow, matchLinkOf, titleOf } from "./show-view";
 
 /** Below the button, or above it if there is no room. */
@@ -86,6 +86,11 @@ let nextId = 0;
           </dd>
         </dl>
         <div class="actions">
+          @if (seasonText(); as season) {
+            <button mat-button type="button" aria-haspopup="dialog" (click)="isOpen.set(false); about.emit()">
+              <mat-icon svgIcon="info" />{{ season.label }}
+            </button>
+          }
           <button mat-button type="button" (click)="isOpen.set(false); fix.emit()">
             <mat-icon svgIcon="edit" />Change match
           </button>
@@ -102,6 +107,8 @@ export class MatchMenu {
   readonly show = input.required<ListedShow>();
   readonly fix = output();
   readonly hide = output();
+  /** To read what AniList says about the season. */
+  readonly about = output();
 
   private readonly trigger = viewChild.required<string, ElementRef<HTMLElement>>("trigger", { read: ElementRef });
   protected readonly positions = POSITIONS;
@@ -109,6 +116,7 @@ export class MatchMenu {
   protected readonly isOpen = signal(false);
   protected readonly name = computed(() => nameOf(this.show()));
   protected readonly anilist = computed(() => titleOf(this.show().media));
+  protected readonly seasonText = computed(() => seasonTextOf(this.show()));
   protected readonly link = computed(() => matchLinkOf(this.show().match));
   private readonly isChosen = computed(() => {
     const { match } = this.show();

@@ -4,7 +4,22 @@
   @if (cover) {
     <img alt="" referrerpolicy="no-referrer" [src]="cover" />
   }
-  <p class="description">{{ description || "There is no description yet." }}</p>
+  <p class="description">{{ description.text || "There is no description yet." }}</p>
+  @if (description.text) {
+    <p class="source">From {{ description.source }}{{ subject }}</p>
+  }
+  @if (season; as season) {
+    <details [open]="isSeasonOpen">
+      <summary>
+        {{ season.label }}
+        @if (season.isSpoiler) {
+          <span class="hint">may give away what happened before</span>
+        }
+      </summary>
+      <p class="description">{{ season.text }}</p>
+      <p class="source">From AniList</p>
+    </details>
+  }
 
   <dl>
     @for (detail of details; track detail.name) {

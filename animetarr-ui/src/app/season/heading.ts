@@ -70,9 +70,65 @@ export function nameOf(show: Named): string {
   return `${title}${isSaid ? `, ${season.toLowerCase()}` : ""}${more}`;
 }
 
-/** What the card says about a show. */
-export function textOf({ media }: Named): string {
-  return descriptionOf(media);
+export interface ShowText {
+  /** Plain. Empty if there is none. */
+  text: string;
+  source: "AniList" | "TheTVDB" | "TMDB";
+  /** Whether it is about something that the show only may be. */
+  isSuggestion: boolean;
+}
+
+/**
+ * What a show is about. For a season, that is the text of the whole series:
+ * AniList's often gives away what happened before, or only says which season it
+ * is. For a match that isn't certain, it helps to tell whether it is right.
+ */
+export function textOf(show: Named): ShowText {
+  const { media, match, isReported } = show;
+  const isMatched = match.status === "matched" || match.status === "needs-review";
+  // The user has already said that it is something else.
+  if (!isMatched || isReported || !match.description) {
+    return { text: descriptionOf(media), source: "AniList", isSuggestion: false };
+  }
+  const source = match.target.kind === "movie" ? "TMDB" : "TheTVDB";
+  return { text: match.description, source, isSuggestion: !isCertain(show) };
+}
+
+/** A text that only says which season it is, such as "The second season of Frieren." */
+const NO_NEWS = /^(the )?([\w-]+ ){1,3}(seasons?|part|cour|half) of .{1,120}$|^(sequel (series )?to|continuation of) .{1,120}$/i;
+
+export interface SeasonText {
+  label: string;
+  text: string;
+  /** Whether it may give away what happened before. */
+  isSpoiler: boolean;
+}
+
+/**
+ * What AniList says about the season itself, if `textOf` is about something
+ * else and this adds anything to it.
+ */
+export function seasonTextOf(show: Named): SeasonText | undefined {
+  const { media, match } = show;
+  const { text: shown, source, isSuggestion } = textOf(show);
+  const text = descriptionOf(media);
+  const bare = text.replace(/\(source:[^)]*\)/gi, "").trim();
+  if (source === "AniList" || !bare || NO_NEWS.test(bare) || isRepeated(bare, shown)) return undefined;
+  const season = match.target?.kind === "series" ? match.target.season : undefined;
+  // A second half can be the same season on TheTVDB.
+  const isStart = media.continuity === "new" && (season === 1 || season === undefined);
+  // Two texts about how a story begins, or about the same movie, say the same.
+  if (!isSuggestion && (isStart || season === undefined)) return undefined;
+  const label = isSuggestion ? `About “${titleOf(media).main}”` : season === 0 ? "About this special" : "About this season";
+  return { label, text, isSpoiler: isSuggestion ? media.continuity !== "new" : !isStart };
+}
+
+/** Whether nearly every word is in the other text too. */
+function isRepeated(text: string, other: string): boolean {
+  const wordsOf = (from: string) => new Set(from.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const words = [...wordsOf(text)];
+  const known = wordsOf(other);
+  return words.filter((word) => known.has(word)).length >= words.length * 0.85;
 }
 
 /**
