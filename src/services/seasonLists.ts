@@ -60,7 +60,8 @@ export class SeasonLists {
     if (!known) return withoutPast(this.store(key, await load(signal)));
 
     this.kv.keep(key, LIFETIME_MS);
-    if (Date.now() - known.fetchedAt >= freshnessOf(year, season, known.shows)) {
+    // The clock may have been set back since.
+    if (Math.abs(Date.now() - known.fetchedAt) >= freshnessOf(year, season, known.shows)) {
       void this.renew(key, known, () => load(this.stopped.signal, new Priority("low")));
     }
     return withoutPast({ ...known, refreshError: this.failures.get(key)?.message });

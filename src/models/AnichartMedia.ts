@@ -96,6 +96,20 @@ export const anichartPageSchema = z.object({
 });
 
 /**
+ * The same for a list that is loaded page by page. AniList can answer with a part
+ * of it and an error, and a list must not be taken for complete then.
+ */
+export const anichartListPageSchema = anichartPageSchema.extend({
+  errors: z.array(z.unknown()).max(0).nullish(),
+  data: z.object({
+    Page: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean() }),
+      media: z.array(z.unknown()),
+    }),
+  }),
+});
+
+/**
  * Get the first available title of a Anichart Media item.
  *
  * @param media AnichartMedia entry.

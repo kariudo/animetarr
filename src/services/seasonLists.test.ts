@@ -103,6 +103,15 @@ describe("SeasonLists", () => {
     expect(await open()).toMatchObject({ fetchedAt: NOW, shows: [{ id: 1 }] });
   });
 
+  it("renews a list from the future, since the clock was set back", async () => {
+    const { ask, open, settle } = setUp();
+    await open();
+    vi.setSystemTime(NOW - DAY);
+    await open();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves out a next episode that has aired since", async () => {
     const { ask, open } = setUp();
     const airingAt = NOW / 1000 + 60;

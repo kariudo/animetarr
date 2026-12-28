@@ -1,5 +1,6 @@
 import {
   type AnichartMedia,
+  anichartListPageSchema,
   anichartMediaSchema,
   anichartPageSchema,
   Format,
@@ -135,7 +136,10 @@ export class AniList {
     return this.client.parseItems(familyShowSchema, Page.media, "show");
   }
 
-  /** @param query One of a single list, all pages of which are loaded. */
+  /**
+   * @param query One of a single list, all pages of which are loaded.
+   * @throws UpstreamError if any of them is missing or not complete.
+   */
   private async load(
     query: string,
     variables: Record<string, unknown>,
@@ -152,9 +156,9 @@ export class AniList {
         signal,
         priority,
       });
-      const { Page } = this.client.parse(anichartPageSchema, reply).data;
+      const { Page } = this.client.parse(anichartListPageSchema, reply).data;
       items.push(...Page.media);
-      hasNextPage = Page.pageInfo.hasNextPage ?? false;
+      hasNextPage = Page.pageInfo.hasNextPage;
       console.debug(
         `Fetch: ${JSON.stringify(variables)}, page ${page}, hasNextPage: ${hasNextPage}, rolling total: ${items.length}`
       );
