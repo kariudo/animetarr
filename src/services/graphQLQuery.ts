@@ -1,5 +1,23 @@
 /** The most that AniList puts on a page. */
-const PER_PAGE = 50;
+export const PER_PAGE = 50;
+
+/** How a show is related to others. */
+export const relations = `relations {
+    edges {
+      relationType(version: 2)
+      node {
+        id
+        title {
+          romaji
+          native
+          english
+        }
+        siteUrl
+        type
+        format
+      }
+    }
+  }`;
 
 /**
  * The fields of a show, for every query that asks for shows: they are what
@@ -62,22 +80,7 @@ export const mediaFields = `{
       siteUrl
     }
   }
-  relations {
-    edges {
-      relationType(version: 2)
-      node {
-        id
-        title {
-          romaji
-          native
-          english
-        }
-        siteUrl
-        type
-        format
-      }
-    }
-  }
+  ${relations}
   nextAiringEpisode {
     episode
     airingAt

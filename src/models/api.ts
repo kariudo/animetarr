@@ -12,6 +12,15 @@ import type { Preferences } from "./Preferences";
 
 export type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 export type {
+  AddBlockRequest,
+  BlockedBy,
+  BlockEntry,
+  BlockList,
+  BlockPreview,
+  CoveredShow,
+  FranchiseLookup,
+} from "./Blocks";
+export type {
   CandidatesResult,
   MatchChange,
   MovieCandidate,

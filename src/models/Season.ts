@@ -1,6 +1,7 @@
 // The API's answers. These types are meant to be shared with the UI, so new
 // fields and new values of `status` and `method` may be added, but the existing
 // ones keep their meaning.
+import type { BlockedBy } from "./Blocks";
 import type { MatchCandidate, MatchMethod, MatchTarget, PreviousDecision } from "./Match";
 import type { Media } from "./Media";
 import type { Season } from "./Season.enum";
@@ -51,6 +52,12 @@ export interface ShowResult {
    * not in the library, or if the season or its state is not known.
    */
   librarySeason: LibrarySeason | null;
+  /**
+   * The entry of the block list that keeps it out of sight, or null. A blocked
+   * show is not looked up, so a season lists it as unmatched. The server always
+   * sends this. It is optional for the UI, which doesn't use it yet.
+   */
+  blockedBy?: BlockedBy | null;
   /**
    * It started in an earlier season, `media.season` of `media.seasonYear`, and
    * still goes on. Only listed if asked for with `?continuing=true`.

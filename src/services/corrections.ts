@@ -4,6 +4,7 @@ import { HttpError, UpstreamError } from "../errors";
 import {
   AIRED_ORDER,
   type AnichartMedia,
+  type BlockedBy,
   type CandidatesResult,
   type CandidateSearch,
   type CorrectedShow,
@@ -24,6 +25,7 @@ import {
   type TVDBSeriesDetails,
 } from "../models";
 import type { AniList } from "./anichart";
+import type { Blocks } from "./blocks";
 import type { Matcher } from "./matcher";
 import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { MoviePicker, Patience } from "./moviePicker";
@@ -62,6 +64,7 @@ export interface CorrectionServices {
   tvdb: TVDB;
   matcher: Matcher;
   overrides: MatchOverrides;
+  blocks: Blocks;
   sonarr: Sonarr;
   /** Undefined if it is not set up. */
   radarr?: Radarr;
@@ -309,9 +312,11 @@ export class Corrections {
   private async show(
     media: AnichartMedia,
     signal: AbortSignal
-  ): Promise<{ media: AnichartMedia; match: ShowMatch }> {
+  ): Promise<{ media: AnichartMedia; match: ShowMatch; blockedBy: BlockedBy | null }> {
     const [match] = await this.services.matcher.matchAll([media], signal);
-    return { media, match };
+    // The new match may be a series that is blocked.
+    const blockedBy = (await this.services.blocks.check([media], new Map([[media.id, match]]))).get(media.id) ?? null;
+    return { media, match, blockedBy };
   }
 
   /** What the libraries have, as far as it is known soon enough. */

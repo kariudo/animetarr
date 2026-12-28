@@ -4,25 +4,17 @@ import { z } from "zod";
 import { matchChangeSchema } from "../models";
 import type { Corrections } from "../services/corrections";
 import { MAX_QUERY_LENGTH } from "../services/tvdbLink";
-import { parseInput, untilClosed } from "./input";
-
-const anilistIdSchema = z
-  .string()
-  .regex(/^\d{1,10}$/)
-  .transform(Number)
-  .pipe(z.int().min(1).max(2 ** 31 - 1));
+import { parseAnilistId, parseInput, untilClosed } from "./input";
 
 const querySchema = z.string().max(MAX_QUERY_LENGTH);
 
 /** Looking at and changing what a show is matched to. */
 export function matches(corrections: Corrections): Router {
   const router = express.Router();
-  const idOf = (param: string | undefined) =>
-    parseInput(anilistIdSchema, param, "The AniList id must be a positive whole number.");
 
   // GET /matches/:anilistId/candidates?q=
   router.get("/:anilistId/candidates", async (req, res) => {
-    const anilistId = idOf(req.params.anilistId);
+    const anilistId = parseAnilistId(req.params.anilistId);
     const { q } = req.query;
     const query =
       q === undefined
@@ -37,7 +29,7 @@ export function matches(corrections: Corrections): Router {
 
   // PUT /matches/:anilistId
   router.put("/:anilistId", async (req, res) => {
-    const anilistId = idOf(req.params.anilistId);
+    const anilistId = parseAnilistId(req.params.anilistId);
     const change = parseInput(
       matchChangeSchema,
       req.body,
@@ -49,9 +41,8 @@ export function matches(corrections: Corrections): Router {
 
   // DELETE /matches/:anilistId
   router.delete("/:anilistId", async (req, res) => {
-    res.json(await corrections.reset(idOf(req.params.anilistId), untilClosed(res)));
+    res.json(await corrections.reset(parseAnilistId(req.params.anilistId), untilClosed(res)));
   });
 
   return router;
 }
-

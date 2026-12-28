@@ -1,4 +1,4 @@
-import express, { type Request, type Router } from "express";
+import express, { type Router } from "express";
 import { z } from "zod";
 
 import { Season } from "../models";
@@ -37,7 +37,8 @@ export function seasons(services: ScheduleServices): Router {
   return router;
 }
 
-function parseSeason(params: Request["params"]): { year: number; season: Season } {
+/** @throws HttpError 400 if they are not a year and a season. */
+export function parseSeason(params: { year?: unknown; season?: unknown }): { year: number; season: Season } {
   return {
     year: parseInput(
       yearSchema,

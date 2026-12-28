@@ -24,6 +24,7 @@ import {
   unusedAddress,
 } from "./testing/stubServer";
 import { testAuth } from "./testing/testAuth";
+import { testBlocks } from "./testing/testBlocks";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -103,8 +104,9 @@ async function start(
   const aniList = new AniList({ ...quick, baseUrl: anilist.baseUrl, onResult: calls.anilist.record });
   const tvdbClient = new TVDB({}, { ...quick, baseUrl: tvdb.baseUrl, onResult: calls.tvdb.record });
   const overrides = new MatchOverrides(db);
+  const idMap = new IdMap(kv);
   const matcher = new Matcher(
-    { tvdb: tvdbClient, idMap: new IdMap(kv), overrides, cache: new MatchCache(db, "test") },
+    { tvdb: tvdbClient, idMap, overrides, cache: new MatchCache(db, "test") },
     85
   );
   onTestFinished(() => matcher.stop());
@@ -112,6 +114,7 @@ async function start(
     { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick
   );
+  const blocks = testBlocks({ db, kv, anilist: aniList, idMap, overrides });
   const baseUrl = await listen(
     createApp({
       auth: testAuth(PASSWORD, db),
@@ -119,12 +122,14 @@ async function start(
       kv,
       anilist: aniList,
       matcher,
+      blocks,
       sonarr: sonarrService,
       corrections: new Corrections({
         anilist: aniList,
         tvdb: tvdbClient,
         matcher,
         overrides,
+        blocks,
         sonarr: sonarrService,
         kv,
         libraryWaitMs: 100,
@@ -171,6 +176,12 @@ describe("requests", () => {
     "GET /matches/1/candidates",
     "PUT /matches/1",
     "DELETE /matches/1",
+    "GET /blocks",
+    "GET /blocks/preview?anilistId=1",
+    "POST /blocks",
+    "DELETE /blocks/1",
+    "PUT /blocks/1/exceptions/2",
+    "DELETE /blocks/1/exceptions/2",
     "GET /status",
     "GET /passkeys",
     "POST /passkeys/options",
