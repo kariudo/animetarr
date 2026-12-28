@@ -11,7 +11,7 @@ Pronounced [ˈanimādər], like "animator".
 
 Animetarr lists the anime of every season, past, current or announced, and adds what you choose to Sonarr, and movies to Radarr. It finds out which series, and which season of it, a show is on TheTVDB. So Sonarr gets the right one, and your media server too.
 
-![screenshot](./.assests/screenshot.png)
+![A season with its shows, tabs and filters](./.assests/season.webp)
 
 - **[Quick start](#quick-start)** · [Settings](#settings) · [Upgrading](#upgrading-from-2x) · [Troubleshooting](#troubleshooting)
 - **Using it:** [Adding shows](#adding-shows) · [Finding shows](#finding-shows) · [Movies and Radarr](#movies-and-radarr) · [Correcting a match](#correcting-a-match) · [Blocking a franchise](#blocking-a-franchise)
@@ -100,6 +100,8 @@ They are environment variables. You can also mount a file with them at `/app/.en
 
 ## Using Animetarr
 
+<img src="./.assests/phone.webp" width="260" align="right" alt="The same season on a phone">
+
 ### Adding shows
 
 You start with the current season. Choose another one at the top. It is part of the address, so you can bookmark it. A season that you have opened before opens at once, also while AniList is down. Animetarr renews its list in the background now and then, more often for the current and coming seasons than for old ones.
@@ -151,6 +153,8 @@ If a show has no match, TheTVDB often lacks its English or romaji title. You can
 ### Blocking a franchise
 
 "Hide this show" is for a single show. To never see a franchise again, in this season or any other, block it: press the button with three dots on the card of one of its shows, and choose "Never show this franchise". That covers its seasons, movies, specials, spin-offs and remakes. A dialog first tells which shows those are, and whether they belong to something larger that you can block instead.
+
+<img src="./.assests/block.webp" width="480" alt="The dialog that blocks a franchise, with its shows in the season">
 
 "1 hidden" and "2 blocked" above the shows list what is left out of the current tab. There you can show a single show all the same, or unblock the franchise. The settings have the whole list.
 
