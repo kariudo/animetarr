@@ -8,6 +8,7 @@ import {
 import { type FamilyShow, familyShowSchema } from "./family";
 import { endedLaterQuery, musicQuery, runningQuery, seasonQuery } from "./graphQLQuery";
 import { mediaByIdQuery, relationsQuery } from "./mediaQuery";
+import type { Priority } from "./rateLimiter";
 import { SharedWork } from "./sharedWork";
 import { UpstreamClient, type UpstreamOptions, type UpstreamRequest } from "./upstream";
 
@@ -47,22 +48,32 @@ export class AniList {
    * Get everything in a season, whatever its format, except what is for adults
    * and nearly all music.
    */
-  getSeasonMedia(year: number, season: Season, signal?: AbortSignal): Promise<AnichartMedia[]> {
+  getSeasonMedia(
+    year: number,
+    season: Season,
+    signal?: AbortSignal,
+    priority?: Priority
+  ): Promise<AnichartMedia[]> {
     return this.loading.run(
       `${year} ${season}`,
-      (shared) => this.load(seasonQuery, { season, year }, shared),
+      (shared) => this.load(seasonQuery, { season, year }, shared, priority),
       signal
     );
   }
 
   /** Get the music videos that came out in a season. */
-  getMusic(year: number, season: Season, signal?: AbortSignal): Promise<AnichartMedia[]> {
+  getMusic(
+    year: number,
+    season: Season,
+    signal?: AbortSignal,
+    priority?: Priority
+  ): Promise<AnichartMedia[]> {
     const first = startOf(year, season);
     // A fuzzy date without a day has 00 for it, and is to be included.
     const variables = { after: first - 1, before: first + 300 };
     return this.loading.run(
       `music of ${year} ${season}`,
-      (shared) => this.load(musicQuery, variables, shared),
+      (shared) => this.load(musicQuery, variables, shared, priority),
       signal
     );
   }
@@ -72,7 +83,12 @@ export class AniList {
    * still go on in it. Older ones, some of which have been on for decades, are
    * left out: nobody looks for them in a season.
    */
-  getContinuingMedia(year: number, season: Season, signal?: AbortSignal): Promise<AnichartMedia[]> {
+  getContinuingMedia(
+    year: number,
+    season: Season,
+    signal?: AbortSignal,
+    priority?: Priority
+  ): Promise<AnichartMedia[]> {
     const first = startOf(year, season);
     // From a month earlier, because some start before their season does.
     const oldest = season === Season.winter ? first - 20_000 + 1100 : first - 10_000 - 100;
@@ -81,8 +97,8 @@ export class AniList {
     return this.loading.run(
       `continuing in ${year} ${season}`,
       async (shared) => {
-        const running = await this.load(runningQuery, started, shared);
-        const ended = await this.load(endedLaterQuery, { ...started, until }, shared);
+        const running = await this.load(runningQuery, started, shared, priority);
+        const ended = await this.load(endedLaterQuery, { ...started, until }, shared, priority);
         return unique([...running, ...ended]).filter((show) => isContinuing(show, year, season));
       },
       signal
@@ -123,7 +139,8 @@ export class AniList {
   private async load(
     query: string,
     variables: Record<string, unknown>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    priority?: Priority
   ): Promise<AnichartMedia[]> {
     const items: unknown[] = [];
     let hasNextPage = true;
@@ -133,6 +150,7 @@ export class AniList {
         body: { query, variables: { ...variables, page } },
         repeatable: true, // It only reads.
         signal,
+        priority,
       });
       const { Page } = this.client.parse(anichartPageSchema, reply).data;
       items.push(...Page.media);

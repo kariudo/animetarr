@@ -19,6 +19,7 @@ import { Matcher, MATCHER_VERSION } from "./services/matcher";
 import { Passkeys } from "./services/passkeys";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
 import { Radarr } from "./services/radarr";
+import { SeasonLists } from "./services/seasonLists";
 import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
@@ -94,8 +95,10 @@ const matcher = new Matcher(
   { tvdb, radarr, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
   config.matchThreshold
 );
+const lists = new SeasonLists(anilist, kv);
 const blocks = new Blocks({
   anilist,
+  lists,
   kv,
   store: new BlockStore(storage.db),
   families: new Families(anilist, kv),
@@ -116,7 +119,7 @@ const server = createServer(
     ),
     uiPath: findUiPath(),
     frameAncestors: config.frameAncestors,
-    anilist,
+    lists,
     matcher,
     blocks,
     sonarr,
@@ -132,6 +135,7 @@ server.on("error", (error) => {
 });
 shutDownOnSignal(server, () => {
   idMap.stop();
+  lists.stop();
   blocks.stop();
   matcher.stop();
   storage.db.close();

@@ -1,9 +1,6 @@
-import { z } from "zod";
-
 import { HttpError } from "../errors";
 import {
   type AnichartMedia,
-  anichartMediaSchema,
   type Availability,
   type BlockedBy,
   type CorrectedShow,
@@ -11,24 +8,21 @@ import {
   type LibrarySeason,
   type LibrarySeries,
   type Season,
+  type Listing,
   type SeasonResult,
   type MatchTarget,
   type ShowMatch,
 } from "../models";
-import type { AniList } from "./anichart";
 import type { Blocks } from "./blocks";
-import { StorageError } from "./db";
 import type { Matcher } from "./matcher";
 import { toMedia } from "./media";
 import type { KeyValueStore } from "./repositories";
 import type { Radarr } from "./radarr";
+import type { List, SeasonLists } from "./seasonLists";
 import type { Sonarr } from "./sonarr";
 
-/** Long enough for switching between seasons, short enough for new shows. */
-const SEASON_LIFETIME_MS = 60 * 60 * 1000;
-
 export interface ScheduleServices {
-  anilist: AniList;
+  lists: SeasonLists;
   matcher: Matcher;
   blocks: Blocks;
   sonarr: Sonarr;
@@ -70,6 +64,7 @@ export async function getSeason(
     const matchOf = new Map(wanted.map(({ id }, index) => [id, matches[index]]));
     for (const [id, by] of await blocks.check(wanted, matchOf)) blocked.set(id, by);
     return {
+      listing: listed.listing,
       music: listed.music,
       continuing: others.availability,
       shows: shows.map((media, index) => ({
@@ -80,7 +75,7 @@ export async function getSeason(
       })),
     };
   };
-  const [{ shows, music, continuing }, series, movies] = await Promise.all([
+  const [{ shows, listing, music, continuing }, series, movies] = await Promise.all([
     load(),
     readLibrary(() => readSeries(sonarr)),
     radarr && readLibrary(() => readMovies(radarr)),
@@ -92,6 +87,7 @@ export async function getSeason(
     matchThreshold: matcher.threshold,
     library: series.status,
     movieLibrary: movies?.status ?? { status: "not-configured" },
+    listing,
     music,
     continuing,
     shows: shows.map((show) => ({
@@ -117,15 +113,20 @@ const NOT_FOR_BLOCKED: ShowMatch = {
  * still useful.
  */
 export async function getListed(
-  services: Pick<ScheduleServices, "anilist" | "kv">,
+  services: Pick<ScheduleServices, "lists">,
   year: number,
   season: Season,
   signal: AbortSignal
-): Promise<{ shows: AnichartMedia[]; music: Availability }> {
-  const listed = await getShows(services, "season", year, season, signal);
+): Promise<{ shows: AnichartMedia[]; music: Availability; listing: Listing }> {
+  const listed = await services.lists.get("season", year, season, signal);
   const music = await tryShows(services, "music", year, season, signal);
-  const shows = new Map([...listed, ...music.shows].map((show) => [show.id, show]));
-  return { shows: [...shows.values()], music: music.availability };
+  const shows = new Map([...listed.shows, ...music.shows].map((show) => [show.id, show]));
+  const { fetchedAt, refreshError } = listed;
+  return {
+    shows: [...shows.values()],
+    music: music.availability,
+    listing: { fetchedAt: new Date(fetchedAt).toISOString(), ...(refreshError && { refreshError }) },
+  };
 }
 
 /** What Sonarr and Radarr have. Undefined if that is not known. */
@@ -181,45 +182,21 @@ function findLibrarySeason(target: MatchTarget | null, library: SeriesLibrary): 
   return season.monitored && series.monitored !== false ? "monitored" : "not-monitored";
 }
 
-type List = "season" | "music" | "continuing";
-
-/** Like getShows, but the season is still useful if this list is unavailable. */
+/** Like SeasonLists.get, but the season is still useful if this list is unavailable. */
 async function tryShows(
-  services: Pick<ScheduleServices, "anilist" | "kv">,
+  { lists }: Pick<ScheduleServices, "lists">,
   list: List,
   year: number,
   season: Season,
   signal: AbortSignal
 ): Promise<{ shows: AnichartMedia[]; availability: Availability }> {
   try {
-    const shows = await getShows(services, list, year, season, signal);
+    const { shows } = await lists.get(list, year, season, signal);
     return { shows, availability: { status: "ok" } };
   } catch (error) {
     if (!(error instanceof HttpError) || signal.aborted) throw error;
     return { shows: [], availability: { status: "error", message: error.message } };
   }
-}
-
-/** Ask AniList, or use its recent answer. */
-async function getShows(
-  { anilist, kv }: { anilist: AniList; kv: KeyValueStore },
-  list: List,
-  year: number,
-  season: Season,
-  signal: AbortSignal
-): Promise<AnichartMedia[]> {
-  // Change the number when anichartMediaSchema needs more than before.
-  const key = `anilist:2:${list}:${year}:${season}`;
-  const known = tolerate(() => kv.get(key, z.array(anichartMediaSchema)));
-  if (known) return known;
-  const load = {
-    season: () => anilist.getSeasonMedia(year, season, signal),
-    music: () => anilist.getMusic(year, season, signal),
-    continuing: () => anilist.getContinuingMedia(year, season, signal),
-  };
-  const shows = await load[list]();
-  kv.cache(key, shows, SEASON_LIFETIME_MS);
-  return shows;
 }
 
 /** The series in Sonarr, by TheTVDB id. */
@@ -248,16 +225,5 @@ async function readLibrary<T>(read: () => Promise<T>): Promise<{ status: Availab
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     return { status: { status: "error", message: error.message } };
-  }
-}
-
-/** AniList can be asked again, so a failing database is no problem. */
-function tolerate<T>(work: () => T): T | undefined {
-  try {
-    return work();
-  } catch (error) {
-    if (!(error instanceof StorageError)) throw error;
-    console.warn(`Continuing without the stored seasons. ${error.message}`);
-    return undefined;
   }
 }

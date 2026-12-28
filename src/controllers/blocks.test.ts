@@ -15,6 +15,7 @@ import { Corrections } from "../services/corrections";
 import { Families } from "../services/families";
 import { IdMap, type MappedIds } from "../services/idMap";
 import { KeyValueStore } from "../services/repositories";
+import { SeasonLists } from "../services/seasonLists";
 import { Sonarr } from "../services/sonarr";
 import { RecentCalls, StatusService } from "../services/status";
 import { TVDB } from "../services/tvdb";
@@ -145,8 +146,11 @@ async function start({
   );
   /** Again with the same database, as after a restart. */
   const serve = async () => {
+    const lists = new SeasonLists(anilist, kv);
+    onTestFinished(() => lists.stop());
     const blocks = new Blocks({
       anilist,
+      lists,
       kv,
       store: new BlockStore(db),
       families: new Families(anilist, new KeyValueStore(db)),
@@ -159,7 +163,7 @@ async function start({
       createApp({
         auth: testAuth(PASSWORD, db),
         uiPath,
-        anilist,
+        lists,
         matcher,
         blocks,
         sonarr,
