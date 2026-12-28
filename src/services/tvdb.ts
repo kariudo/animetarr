@@ -9,6 +9,7 @@ import {
   tvdbSeriesReplySchema,
   tvdbSeriesSchema,
   tvdbSlugReplySchema,
+  tvdbTranslationReplySchema,
 } from "../models";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -65,12 +66,15 @@ export class TVDB {
 
   /** @returns The series with its episodes, or undefined if it does not exist. */
   async getSeries(tvdbId: number, signal?: AbortSignal): Promise<TVDBSeriesDetails | undefined> {
+    const get = (meta: string) =>
+      this.authorizedGet(`/series/${tvdbId}/extended?meta=${meta}&short=true`, signal);
     let reply: unknown;
     try {
-      reply = await this.authorizedGet(
-        `/series/${tvdbId}/extended?meta=episodes&short=true`,
-        signal
-      );
+      // The documentation only has one of them at a time, so this may stop working.
+      reply = await get("episodes,translations").catch((error: unknown) => {
+        if (error instanceof UpstreamError && error.upstreamStatus === 400) return get("episodes");
+        throw error;
+      });
     } catch (error) {
       if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
       throw error;
@@ -88,6 +92,21 @@ export class TVDB {
       throw error;
     }
     return this.client.parse(tvdbRemoteIdReplySchema, reply).data.map(({ movie }) => movie);
+  }
+
+  /**
+   * @param movieId Of TheTVDB, not of TMDB.
+   * @returns What the movie is called in English, if TheTVDB knows that.
+   */
+  async getEnglishMovieName(movieId: number, signal?: AbortSignal): Promise<string | undefined> {
+    let reply: unknown;
+    try {
+      reply = await this.authorizedGet(`/movies/${movieId}/translations/eng`, signal);
+    } catch (error) {
+      if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
+      throw error;
+    }
+    return this.client.parse(tvdbTranslationReplySchema, reply).data.name || undefined;
   }
 
   /**

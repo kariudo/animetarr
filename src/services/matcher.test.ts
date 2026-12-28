@@ -706,3 +706,123 @@ describe("loads at the same time", () => {
     expect(requests).toEqual(["A Show", "#9"]);
   });
 });
+
+describe("the title of a match", () => {
+  const translated = (id: number, name: string, english: string, ...more: { language: string; name: string; isAlias?: boolean }[]) => ({
+    ...details(id, name, ["2026-10-04"]),
+    translations: { nameTranslations: [...more, { language: "jpn", name }, { language: "eng", name: english }] },
+  });
+  const mapping = { 1: { tvdbId: 9, season: 1 } };
+
+  it("is in English if TheTVDB has an English name", async () => {
+    const alias = { language: "eng", name: "Ao no Hako", isAlias: true };
+    const { matcher } = stubMatcher({ mapping, series: () => translated(9, "アオのハコ", "Blue Box", alias) });
+    expect(await matcher.matchAll([show(1, "Blue Box")])).toMatchObject([
+      { title: "Blue Box", candidates: [{ title: "Blue Box" }] },
+    ]);
+  });
+
+  it("is an English alias, or else the original", async () => {
+    const original = details(9, "アオのハコ", ["2026-10-04"]);
+    const aliased = { ...original, aliases: [{ language: "eng", name: "Blue Box" }] };
+    for (const [series, title] of [[aliased, "Blue Box"], [original, "アオのハコ"]] as const) {
+      const { matcher } = stubMatcher({ mapping, series: () => series });
+      expect(await matcher.matchAll([show(1, "Blue Box")])).toMatchObject([{ title }]);
+    }
+  });
+
+  it("is in English for a search result that lacks the translation", async () => {
+    const { matcher } = stubMatcher({
+      search: () => [found(9, "アオのハコ")],
+      series: () => translated(9, "アオのハコ", "Blue Box"),
+    });
+    const title = { native: "アオのハコ", english: null, romaji: null };
+    expect(await matcher.matchAll([show(1, "x", { title })])).toMatchObject([{ title: "Blue Box" }]);
+  });
+
+  it("does not change the scores", async () => {
+    const confidenceWith = async (series: ReturnType<typeof details>) => {
+      const { matcher } = stubMatcher({ search: () => [found(9, "Blue Bax")], series: () => series });
+      const [match] = await matcher.matchAll([show(1, "Blue Box")]);
+      return match.status === "error" ? undefined : match.confidence;
+    };
+    expect(await confidenceWith(translated(9, "Blue Bax", "Blue Box"))).toBe(
+      await confidenceWith(details(9, "Blue Bax", ["2026-10-04"]))
+    );
+  });
+
+  describe("of a movie", () => {
+    const movie = { id: 70, name: "映画", year: "2026", nameTranslations: ["jpn", "eng"], aliases: [] };
+    const media = show(1, "Eiga", { format: "MOVIE", title: { native: "映画", english: null, romaji: null } });
+    const match = async (one: object, native = media) => {
+      const { matcher, requests } = stubMatcher({
+        mapping: { 1: { tmdbMovieIds: [7] } },
+        movies: () => [{ ...movie, ...one }],
+        movieNames: { 70: "The Movie" },
+      });
+      return { match: (await matcher.matchAll([native]))[0], requests };
+    };
+
+    it("is asked for if there is one in English", async () => {
+      const { match: found, requests } = await match({});
+      expect(found).toMatchObject({ status: "matched", confidence: 95, title: "The Movie" });
+      expect(requests).toEqual(["movie 7", "name of movie 70"]);
+    });
+
+    it("costs no request if there is none, or if it is known already", async () => {
+      const none = await match({ nameTranslations: ["jpn"] });
+      expect(none.match).toMatchObject({ title: "映画" });
+      expect(none.requests).toEqual(["movie 7"]);
+      const known = await match({ name: "A Movie" }, show(1, "A Movie", { format: "MOVIE" }));
+      expect(known.match).toMatchObject({ title: "A Movie" });
+      expect(known.requests).toEqual(["movie 7"]);
+    });
+  });
+});
+
+describe("the stored title of a choice", () => {
+  const target = { kind: "series" as const, tvdbId: 9, season: 1 };
+  const english = { ...details(9, "アオのハコ"), aliases: [{ language: "eng", name: "Blue Box" }] };
+  const titleIn = async ({ matcher }: ReturnType<typeof stubMatcher>) => {
+    const [match] = await matcher.matchAll([show(1, "Blue Box")]);
+    return "title" in match ? match.title : undefined;
+  };
+
+  it("is looked up again if it was stored without a time, once", async () => {
+    const stub = stubMatcher({ series: () => english });
+    stub.overrides.set(1, { state: "matched", target });
+    stub.kv.set("match-title:series:9", "アオのハコ");
+    expect(await titleIn(stub)).toBe("Blue Box");
+    expect(await titleIn(stub)).toBe("Blue Box");
+    expect(stub.requests).toEqual(["#9"]);
+    vi.setSystemTime(NOW + 31 * 24 * 60 * 60_000);
+    await titleIn(stub);
+    expect(stub.requests).toEqual(["#9", "#9"]);
+  });
+
+  it("is kept if TheTVDB does not answer, or no longer has the series", async () => {
+    const stub = stubMatcher({ series: down });
+    stub.overrides.set(1, { state: "matched", target });
+    stub.kv.set("match-title:series:9", "アオのハコ");
+    expect(await titleIn(stub)).toBe("アオのハコ");
+    // It is tried again, because nothing was found out.
+    await titleIn(stub);
+    expect(stub.requests).toEqual(["#9", "#9"]);
+    const gone = stubMatcher({ series: () => undefined });
+    gone.overrides.set(1, { state: "matched", target });
+    gone.kv.set("match-title:series:9", "アオのハコ");
+    expect(await titleIn(gone)).toBe("アオのハコ");
+    await titleIn(gone);
+    expect(gone.requests).toEqual(["#9"]);
+  });
+
+  it("is also renewed for a movie", async () => {
+    const stub = stubMatcher({
+      movies: () => [{ id: 70, name: "映画", year: "2026", nameTranslations: ["eng"], aliases: [] }],
+      movieNames: { 70: "The Movie" },
+    });
+    stub.overrides.set(1, { state: "matched", target: { kind: "movie", tmdbId: 7 } });
+    stub.kv.set("match-title:movie:7", "映画");
+    expect(await titleIn(stub)).toBe("The Movie");
+  });
+});

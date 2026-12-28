@@ -50,6 +50,12 @@ const overrideRow = z
     return z.NEVER;
   });
 
+/** Text alone is from before there was a time, and often not in English. */
+const storedTitle = z.union([
+  z.object({ title: z.string(), checkedAt: time }),
+  z.string().transform((title) => ({ title, checkedAt: 0 })),
+]);
+
 /** The user's own decisions, which take precedence over any found match. */
 export class MatchOverrides {
   private readonly titles: KeyValueStore;
@@ -58,14 +64,14 @@ export class MatchOverrides {
     this.titles = new KeyValueStore(db);
   }
 
-  /** What a series or movie that was chosen is called, if that is known. */
-  titleOf(target: MatchTarget): string | null {
-    return this.titles.get(titleKey(target), z.string()) ?? null;
+  /** What a series or movie that was chosen is called, if that is known, and since when. */
+  titleOf(target: MatchTarget): { title: string; checkedAt: number } | undefined {
+    return this.titles.get(titleKey(target), storedTitle);
   }
 
   /** Remember it, so that a season can be shown without looking up each choice. */
   setTitle(target: MatchTarget, title: string): void {
-    this.titles.set(titleKey(target), title);
+    this.titles.set(titleKey(target), { title, checkedAt: Date.now() });
   }
 
   get(anilistId: number): MatchOverride | undefined {

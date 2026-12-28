@@ -168,8 +168,20 @@ describe("getSeries", () => {
       seasons: [],
       episodes: [{ seasonNumber: 1, aired: "2023-09-29" }],
     });
-    expect(searches()[0].url).toBe("/series/1/extended?meta=episodes&short=true");
+    expect(searches()[0].url).toBe("/series/1/extended?meta=episodes,translations&short=true");
     await expect(tvdb.getSeries(2)).resolves.toBeUndefined();
+  });
+
+  it("does without the translations if TheTVDB refuses them", async () => {
+    const { tvdb, searches } = await setUp({
+      search: ({ url }) =>
+        url.includes("translations") ? { status: 400, json: {} } : { json: { status: "success", data: { id: 1 } } },
+    });
+    await expect(tvdb.getSeries(1)).resolves.toMatchObject({ id: 1 });
+    expect(searches().map(({ url }) => url)).toEqual([
+      "/series/1/extended?meta=episodes,translations&short=true",
+      "/series/1/extended?meta=episodes&short=true",
+    ]);
   });
 
   it("fails for a reply of another form", async () => {
