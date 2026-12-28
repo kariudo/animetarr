@@ -82,12 +82,12 @@ export class Sessions {
         const expiresAt = Math.min(now + idleMs, session.created_at + totalMs);
         // This can hold up every request, so it doesn't wait for the database. If
         // it fails, the session is still valid for a while.
-        const isExtended = cacheWritesOf(this.db).run(() =>
+        const result = cacheWritesOf(this.db).run(() =>
           this.db
             .prepare("UPDATE session SET used_at = ?, expires_at = ? WHERE token_hash = ?")
             .run(now, expiresAt, hash)
         );
-        if (isExtended && session.remembered) renewCookie(res, fullName, token, expiresAt - now);
+        if (result === "stored" && session.remembered) renewCookie(res, fullName, token, expiresAt - now);
       }
       return true;
     });

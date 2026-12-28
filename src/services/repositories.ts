@@ -257,7 +257,7 @@ export class MatchCache {
 
   private write(): void {
     if (this.unwritten.size === 0 || !this.db.isOpen) return;
-    const isWritten = this.writes.run(() => {
+    const result = this.writes.run(() => {
       const statement = this.db.prepare(
         `INSERT OR REPLACE INTO match_cache
            (anilist_id, matcher, inputs, result, method, confidence, reasons, candidates,
@@ -266,19 +266,26 @@ export class MatchCache {
            (:anilist_id, :matcher, :inputs, :result, :method, :confidence, :reasons, :candidates,
             :resolved_at, :expires_at)`
       );
-      for (const row of this.unwritten.values()) statement.run(row);
+      for (const row of this.unwritten.values()) this.writes.attempt(() => statement.run(row));
     });
-    if (isWritten) this.unwritten.clear();
-    else this.writeLater(PAUSE_MS);
+    // A little later than the pause, which a timer can otherwise just miss.
+    if (result === "postponed") this.writeLater(PAUSE_MS + WRITE_DELAY_MS);
+    else this.unwritten.clear();
   }
 }
 
+/** Enough for three seasons, which have up to three lists each. */
+const MAX_UNWRITTEN_VALUES = 9;
+
 /** Single values, stored as JSON under a name. */
 export class KeyValueStore {
+  /** What `cache` could not store, as JSON. */
+  private readonly unwritten = new Map<string, { value: string; expiresAt: number }>();
+
   constructor(private readonly db: Database) {}
 
   get<T>(key: string, schema: z.ZodType<T>): T | undefined {
-    const row = read(z.object({ value: z.string() }), "kv entry", () =>
+    const row = this.getUnwritten(key) ?? read(z.object({ value: z.string() }), "kv entry", () =>
       this.db
         .prepare("SELECT value FROM kv WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)")
         .get(key, Date.now())
@@ -296,15 +303,21 @@ export class KeyValueStore {
     const rows = access(() =>
       this.db
         .prepare(
-          `SELECT value FROM kv
+          `SELECT key, value FROM kv
            WHERE substr(key, 1, length(?1)) = ?1 AND (expires_at IS NULL OR expires_at > ?2)`
         )
         .all(prefix, Date.now())
     );
-    return rows.flatMap((row) => {
-      const stored = z.object({ value: z.string() }).safeParse(row);
-      const value = stored.success ? json.pipe(schema).safeParse(stored.data.value) : undefined;
-      return value?.success ? [value.data] : [];
+    const texts = new Map(
+      rows.map((row) => z.object({ key: z.string(), value: z.string() }).parse(row)).map((row) => [row.key, row.value])
+    );
+    for (const key of [...this.unwritten.keys()].filter((one) => one.startsWith(prefix))) {
+      const known = this.getUnwritten(key);
+      if (known) texts.set(key, known.value);
+    }
+    return [...texts.values()].flatMap((text) => {
+      const value = json.pipe(schema).safeParse(text);
+      return value.success ? [value.data] : [];
     });
   }
 
@@ -320,6 +333,7 @@ export class KeyValueStore {
         )
         .run(key, JSON.stringify(value), now, expiresAt)
     );
+    this.unwritten.delete(key);
   }
 
   /**
@@ -327,10 +341,31 @@ export class KeyValueStore {
    * process uses the database. @returns Whether it is stored.
    */
   setIfPossible(key: string, value: unknown, lifetimeMs?: number): boolean {
-    return cacheWritesOf(this.db).run(() => this.set(key, value, lifetimeMs));
+    return cacheWritesOf(this.db).run(() => this.set(key, value, lifetimeMs)) === "stored";
+  }
+
+  /**
+   * Like `setIfPossible`, but a value that can't be stored is kept in memory.
+   * Only the last few are, so this is for what can be looked up again.
+   */
+  cache(key: string, value: unknown, lifetimeMs: number): void {
+    const expiresAt = Date.now() + lifetimeMs;
+    if (this.setIfPossible(key, value, lifetimeMs)) return;
+    this.unwritten.delete(key);
+    this.unwritten.set(key, { value: JSON.stringify(value), expiresAt });
+    const [oldest] = this.unwritten.keys();
+    if (this.unwritten.size > MAX_UNWRITTEN_VALUES) this.unwritten.delete(oldest);
+  }
+
+  private getUnwritten(key: string): { value: string } | undefined {
+    const known = this.unwritten.get(key);
+    if (known && known.expiresAt > Date.now()) return known;
+    this.unwritten.delete(key);
+    return undefined;
   }
 
   delete(key: string): void {
+    this.unwritten.delete(key);
     access(() => this.db.prepare("DELETE FROM kv WHERE key = ?").run(key));
   }
 }

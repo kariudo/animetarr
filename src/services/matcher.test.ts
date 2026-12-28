@@ -939,6 +939,9 @@ describe("the stored title of a choice", () => {
     expect(stub.db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5_000 });
 
     other.exec("ROLLBACK");
+    const later = performance.now() + 6 * MINUTE;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(later);
+    onTestFinished(() => clock.mockRestore());
     vi.setSystemTime(NOW + 6 * MINUTE);
     await titlesIn(stub);
     await settled();
