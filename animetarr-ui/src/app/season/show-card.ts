@@ -19,6 +19,7 @@ import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import type { CorrectedShow } from "@api";
 
+import { BlockNote } from "../blocks/block-note";
 import { Connections } from "../core/connections";
 import { plansOf, usualPlan } from "./add-plans";
 import { AcceptMatch, guessOf } from "./accept-match";
@@ -35,6 +36,7 @@ import {
   missingFrom,
   needsReview,
   scoreOf,
+  shortFact,
   seasonName,
   seriesOf,
   shortNumber,
@@ -49,7 +51,7 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
+  imports: [BlockNote, MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
@@ -62,10 +64,14 @@ export class ShowCard {
   protected readonly dialogs = inject(ShowDialogs);
   private readonly note = viewChild(MatchNote);
   private readonly menu = viewChild(MatchMenu);
+  private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly show = input.required<ListedShow>();
   /** The user changed its match. */
   readonly corrected = output<CorrectedShow>();
+  /** The user wants to block its franchise. */
+  readonly block = output();
 
   protected readonly media = computed(() => this.show().media);
   protected readonly heading = computed(() => headingOf(this.show()));
@@ -73,8 +79,8 @@ export class ShowCard {
   protected readonly isCertain = computed(() => isCertain(this.show()));
   /** The rest of a double click must not hit what has moved to where "Accept" was. */
   protected readonly isSettling = computed(() => this.acceptMatch.isSettling(this.show()));
-  protected readonly category = computed(() => categoryLabel(this.media()));
-  protected readonly facts = computed(() => factsOf(this.media()));
+  protected readonly shortFact = shortFact;
+  protected readonly facts = computed(() => [categoryLabel(this.media()), ...factsOf(this.media())]);
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => textOf(this.show()));
   /** On AniList. Nothing while there is none, or nobody has it on a list. */
@@ -85,7 +91,9 @@ export class ShowCard {
   });
   protected readonly hasTrailer = computed(() => trailerIdOf(this.media()) !== undefined);
   protected readonly trailerSearch = computed(() => trailerSearch(this.media()));
-  protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
+  protected readonly unsupported = computed(() =>
+    this.show().blockedBy ? undefined : unsupportedReason(this.show(), this.connections.isRadarrMissing())
+  );
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   private readonly inLibraryNow = computed(() => this.addShow.libraryOf(this.show()));
   protected readonly missing = computed(() => missingFrom(this.inLibraryNow()));
@@ -130,7 +138,11 @@ export class ShowCard {
     const series = seriesOf(this.show().match);
     return this.isDoubtful() || (series !== undefined && !usualPlan(series.season));
   });
-  protected readonly addState = computed(() => this.addShow.stateOf(this.show()));
+  protected readonly addState = computed(() => {
+    const state = this.addShow.stateOf(this.show());
+    // First, it has to be shown again.
+    return this.show().blockedBy && state === "possible" ? "impossible" : state;
+  });
   protected readonly hasCover = signal(true);
   private coverFailures = 0;
   private coverTimer?: ReturnType<typeof setTimeout>;
@@ -158,8 +170,17 @@ export class ShowCard {
 
   /** Put the focus on what can be done about its match. */
   focusMatch(isMoving = false): void {
-    this.note()?.focus(isMoving);
-    this.menu()?.focus();
+    if (this.hasGuess()) this.note()?.focus(isMoving);
+    else this.menu()?.focus();
+  }
+
+  /** To go on from here, after another card has left. */
+  focus(): void {
+    this.title().nativeElement.focus({ preventScroll: true });
+  }
+
+  hasFocus(active: Element | null): boolean {
+    return this.host.nativeElement.contains(active);
   }
 
   /** Add the show, after asking what is not certain. */

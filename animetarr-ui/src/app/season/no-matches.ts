@@ -20,7 +20,7 @@ const names = new Intl.ListFormat("en", { type: "disjunction" });
       <h2>No {{ tab().many }}</h2>
       <p>
         There are no {{ tab().many }} in {{ season()
-        }}{{ browse.list().views.hidden > 0 ? ", except what you have hidden" : "" }}.
+        }}{{ browse.list().views.hidden + browse.list().views.blocked > 0 ? ", except what you have hidden or blocked" : "" }}.
       </p>
     }
     <div class="ways">

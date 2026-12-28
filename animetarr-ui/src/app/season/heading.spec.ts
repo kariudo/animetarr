@@ -217,6 +217,24 @@ describe("the list", () => {
   });
 });
 
+describe("the season on a card", () => {
+  it.each([
+    ["a later one", matched(9, "Elf", 2), "Elf Season 2", "Season 2"],
+    ["the specials", matched(9, "Elf", 0), "Elf Specials", "Specials"],
+    ["one that is not known", matched(9, "Elf", null), "Elf Season not known", undefined],
+    ["none, for a movie", matchedMovie("matched"), "On TMDB", undefined],
+  ])("is seen before the format, but read with the title: %s", async (_, match, name, chip) => {
+    const app = await openApp("/dashboard/2026/fall");
+    (await app.requestOf("/seasons/2026/fall")).flush(season([show(1, "Elf", match)]));
+    await settle();
+    expect(app.query("article h2")?.textContent.replace(/\s+/g, " ").trim()).toBe(name);
+    const [first] = app.query("article .facts")?.children ?? [];
+    expect(first.getAttribute("aria-hidden")).toBe(chip ? "true" : null);
+    if (chip) expect(first.textContent).toBe(chip);
+    else expect(first.classList).toContain("category");
+  });
+});
+
 describe("the menu of a certain match", () => {
   async function openSeason(shows: ShowResult[]) {
     const app = await openApp("/dashboard/2026/fall");
@@ -234,8 +252,8 @@ describe("the menu of a certain match", () => {
     for (const text of ["Matched to", "The End", "Owari"]) expect(card).not.toContain(text);
     expect(app.text()).toContain("Matched with TheTVDB, shows from AniList");
 
-    app.find("About the match of Finale, season 2")?.focus();
-    await app.click("About the match of Finale, season 2");
+    app.find("Options for Finale, season 2")?.focus();
+    await app.click("Options for Finale, season 2");
     const panel = app.query("[role=dialog]");
     const parts = [...(panel?.querySelectorAll("dd") ?? [])].map((part) => part.textContent.replace(/\s+/g, " ").trim());
     expect(parts).toEqual(["The End Owari", "Finale on TheTVDB, season 2", "95% sure The dates agree."]);
@@ -243,7 +261,7 @@ describe("the menu of a certain match", () => {
     panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true }));
     await settle();
     expect(app.query("[role=dialog]")).toBeNull();
-    expect(document.activeElement).toBe(app.find("About the match of Finale, season 2"));
+    expect(document.activeElement).toBe(app.find("Options for Finale, season 2"));
   });
 
   it("is not the only place with the titles of AniList", async () => {
@@ -274,8 +292,8 @@ describe("the menu of a certain match", () => {
     expect(details()?.querySelector("summary")?.textContent).toContain("may give away what happened before");
     await app.click("Close");
 
-    app.find("About the match of Elf, season 2")?.focus();
-    await app.click("About the match of Elf, season 2");
+    app.find("Options for Elf, season 2")?.focus();
+    await app.click("Options for Elf, season 2");
     await app.click("About this season");
     await app.shows("From AniList");
     expect(details()?.hasAttribute("open")).toBe(true);
@@ -283,13 +301,13 @@ describe("the menu of a certain match", () => {
     // Plain text, whatever is in it.
     expect(details()?.textContent).toContain(story);
     await app.click("Close");
-    expect(document.activeElement).toBe(app.find("About the match of Elf, season 2"));
+    expect(document.activeElement).toBe(app.find("Options for Elf, season 2"));
   });
 
   it("doesn't have AniList's text for a new show, which is folded up in the details", async () => {
     const match = described(matched(9, "Elf"), "An elf travels after the king is dead.");
     const app = await openSeason([{ ...show(1, "Elf", match), media: media(1, "Elf", { description: "She was at his side for ten years." }) }]);
-    await app.click("About the match of Elf");
+    await app.click("Options for Elf");
     expect(app.query(".panel")?.textContent).not.toContain("description");
     document.querySelector<HTMLElement>(".cdk-overlay-backdrop")?.click();
     await app.click("More about Elf");
@@ -321,7 +339,7 @@ describe("the menu of a certain match", () => {
 
   it("says that the user chose it", async () => {
     const app = await openSeason([show(1, "Frieren", chosen(9, "Frieren"))]);
-    await app.click("About the match of Frieren");
+    await app.click("Options for Frieren");
     expect(app.query("[role=dialog]")?.textContent).toContain("You chose it.");
   });
 });

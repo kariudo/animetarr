@@ -54,6 +54,7 @@ export const VIEWS = [
   { key: "missing", name: "Not found" },
   { key: "failed", name: "Not looked up" },
   { key: "hidden", name: "Hidden" },
+  { key: "blocked", name: "Blocked" },
 ] as const;
 
 export type View = (typeof VIEWS)[number]["key"];
@@ -111,8 +112,12 @@ export function countryOf({ countryOfOrigin }: Pick<Media, "countryOfOrigin">): 
   }
 }
 
+/** Only listed in their own view, since the user doesn't want to see them. */
+const isAway = (view: View | undefined) => view === "hidden" || view === "blocked";
+
 /** Which view a show belongs to. Nothing if there is nothing to do about its match. */
 function viewOf(show: ListedShow): View | undefined {
+  if (show.blockedBy) return "blocked";
   if (needsReview(show)) return "review";
   switch (show.match.status) {
     case "unmatched":
@@ -187,7 +192,7 @@ export interface Listing {
   countries: Record<Country, number>;
   /** How many of this tab don't meet a condition, and how many only don't meet that one. */
   hiddenBy: Record<Exclude<Condition, "tab">, { all: number; alone: number }>;
-  /** How many this tab has at all, without those that the user has hidden. */
+  /** How many this tab has at all, without those that the user has hidden or blocked. */
   total: number;
   /** Every genre in the season, by name. */
   genres: readonly string[];
@@ -220,7 +225,7 @@ export function arrange(
       extras: noCountries(),
       music: noCountries(),
     },
-    views: { review: 0, missing: 0, failed: 0, hidden: 0 },
+    views: { review: 0, missing: 0, failed: 0, hidden: 0, blocked: 0 },
     countries: noCountries(),
     hiddenBy: {
       countries: { all: 0, alone: 0 },
@@ -239,7 +244,7 @@ export function arrange(
   for (const show of shows) {
     const { media } = show;
     const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show) };
-    media.genres.forEach((genre) => allGenres.add(genre));
+    if (!isAway(own.view) || own.view === view) media.genres.forEach((genre) => allGenres.add(genre));
 
     const failed: Condition[] = [];
     const check = (condition: Condition, isMet: boolean) => {
@@ -254,11 +259,10 @@ export function arrange(
     check("popularity", popularity === undefined || (media.popularity ?? 0) >= popularity);
     check("kind", kind === undefined || (kind === "new") === (media.continuity === "new"));
     check("hideAdded", !hideAdded || !isAdded(show) || kept.has(media.id));
-    // Those that the user has hidden are only in their own view.
     const isKept = view !== undefined && own.view === undefined && kept.has(media.id);
-    check("view", isKept || view === own.view || (view === undefined && own.view !== "hidden"));
+    check("view", isKept || view === own.view || (view === undefined && !isAway(own.view)));
 
-    if (own.tab === tab && own.view !== "hidden") {
+    if (own.tab === tab && !isAway(own.view)) {
       listing.total++;
       for (const condition of failed) {
         if (condition === "tab") continue;

@@ -51,14 +51,15 @@ describe("accepting a guess", () => {
     app.http.expectNone("/series");
     expect(app.find("Add Frieren?, season 2")?.textContent).not.toContain("…");
     expect(app.query("article h2")?.textContent).toContain("Frieren? Season 2");
-    expect(document.activeElement).toBe(app.find("About the match of Frieren?, season 2"));
+    expect(document.activeElement).toBe(app.find("Options for Frieren?, season 2"));
 
     await app.click("Undo");
     const undoing = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(undoing.request.body).toEqual({ state: "undo", kind: "series", tvdbId: 101, season: 2 });
     undoing.flush(guess(1, "Frieren", 2));
     await app.shows("“Frieren” is back to its automatic match.");
-    expect(document.activeElement).toBe(app.find(label("Frieren", "season 2")));
+    // Which has not gone away.
+    expect(document.activeElement).toBe(app.find("Options for Frieren"));
   });
 
   it("says that the season is not known, and asks for it when adding", async () => {
@@ -164,7 +165,7 @@ describe("working through those that need review", () => {
     expect(titles()).toEqual(["A?", "B", "C"]);
     expect(app.text()).toContain("Needs review");
     // Not the next one, since the pointer is still here.
-    expect(document.activeElement).toBe(app.find("About the match of A?"));
+    expect(document.activeElement).toBe(app.find("Options for A?"));
     await app.click("Movies 0");
     await app.click("Shows 2");
     expect(titles()).toEqual(["B", "C"]);
@@ -205,7 +206,7 @@ describe("working through those that need review", () => {
 describe("hiding a show from its menu", () => {
   it("can be undone", async () => {
     const app = await openSeason([show(1, "Frieren"), show(2, "Other")]);
-    await app.click("About the match of Frieren");
+    await app.click("Options for Frieren");
     await app.click("Hide this show");
     const hiding = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(hiding.request.body).toEqual({ state: "hidden" });
