@@ -38,7 +38,7 @@ async function openDialog(app: App, answer: CandidatesResult, button = "Fix matc
   app.find(button)?.focus();
   await app.click(button);
   // For a certain match, it is in a menu.
-  if (button.startsWith("About")) await app.click("Change match");
+  if (button.startsWith("Options")) await app.click("Change match");
   (await app.requestOf("/matches/1/candidates")).flush(answer);
   await settle();
 }
@@ -79,7 +79,7 @@ describe("fixing a match", () => {
   it("offers what else it may be, with the season that is suggested", async () => {
     const app = await openSeason([show(1, "Frieren", matched(9, "Wrong"))]);
     const others = [candidate(9, "Wrong", 1), candidate(10, "Right", 2)];
-    await openDialog(app, candidates(matched(9, "Wrong"), { currentSeries: pickerSeries(9, "Wrong"), candidates: others }), "About the match of Wrong");
+    await openDialog(app, candidates(matched(9, "Wrong"), { currentSeries: pickerSeries(9, "Wrong"), candidates: others }), "Options for Wrong");
     expect(app.query("mat-dialog-container")?.textContent).toContain("Frieren on AniList");
     expect(options()).toHaveLength(2);
     expect(chosenIndex()).toBe(0);
@@ -100,12 +100,12 @@ describe("fixing a match", () => {
     await app.shows("“Wrong”: matched to “Right”, season 2.");
     expect(app.query("mat-dialog-container")).toBeNull();
     expect(app.query("article h2")?.textContent).toContain("Right Season 2");
-    expect(document.activeElement).toBe(app.find("About the match of Right, season 2"));
+    expect(document.activeElement).toBe(app.find("Options for Right, season 2"));
   });
 
   it("can save that the season is not known, or another one", async () => {
     const app = await openSeason([show(1, "Frieren")]);
-    await openDialog(app, candidates(matched(1), { currentSeries: pickerSeries(1, "Frieren") }), "About the match of Frieren");
+    await openDialog(app, candidates(matched(1), { currentSeries: pickerSeries(1, "Frieren") }), "Options for Frieren");
     const select = seasonChoice();
     select.value = "";
     select.dispatchEvent(new Event("change"));
@@ -261,7 +261,7 @@ describe("fixing a match", () => {
 
   it("goes back to the automatic match", async () => {
     const app = await openSeason([show(1, "Frieren", chosen(9, "Frieren"))]);
-    await openDialog(app, candidates(chosen(9)), "About the match of Frieren");
+    await openDialog(app, candidates(chosen(9)), "Options for Frieren");
     await app.click("Back to automatic");
     (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(corrected(show(1, "Frieren", doubtful(10))));
     await app.shows("“Frieren”: maybe “Perhaps This”, season not known.");

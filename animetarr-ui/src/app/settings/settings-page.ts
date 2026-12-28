@@ -15,6 +15,7 @@ import { Notices } from "../core/notices";
 import { Passkeys } from "../core/passkeys";
 import { Wordmark } from "../shell/wordmark";
 import { AddPasskey } from "./add-passkey";
+import { BlockedFranchises } from "./blocked-franchises";
 import { RemovePasskey } from "./remove-passkey";
 import { RenamePasskey } from "./rename-passkey";
 
@@ -23,9 +24,9 @@ type Situation = "not-set" | "not-https" | "ip-address" | "elsewhere" | "own-tab
 
 @Component({
   selector: "app-settings-page",
-  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule, RouterLink, Wordmark],
+  imports: [BlockedFranchises, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule, RouterLink, Wordmark],
   templateUrl: "./settings-page.html",
-  styleUrl: "./settings-page.scss",
+  styleUrls: ["./section.scss", "./settings-page.scss"],
   host: { "(document:visibilitychange)": "refresh()" },
 })
 export class SettingsPage {

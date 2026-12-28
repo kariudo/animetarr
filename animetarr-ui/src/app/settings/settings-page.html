@@ -37,7 +37,7 @@
       }
 
       @if (current.passkeys.length > 0) {
-        <ul class="passkeys">
+        <ul class="items">
           @for (passkey of current.passkeys; track passkey.id) {
             <li>
               <mat-icon svgIcon="key" aria-hidden="true" />
@@ -147,4 +147,6 @@
       <mat-progress-bar mode="indeterminate" aria-label="Loading the passkeys" />
     }
   </section>
+
+  <app-blocked-franchises />
 </main>

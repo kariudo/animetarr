@@ -1,0 +1,141 @@
+mat-dialog-content {
+  overflow-wrap: anywhere;
+
+  > * {
+    margin: 0 0 14px;
+  }
+}
+
+p {
+  margin: 0;
+}
+
+h3 {
+  margin-bottom: 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+h3 + p {
+  margin-bottom: 4px;
+}
+
+ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}
+
+mat-dialog-content > ul {
+  margin-bottom: 14px;
+  color: var(--mat-sys-on-surface);
+}
+
+li {
+  padding: 2px 0;
+}
+
+.format,
+.count {
+  margin-left: 4px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.reason {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+fieldset {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0 0 4px;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  color: var(--mat-sys-on-surface);
+  cursor: pointer;
+}
+
+input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--mat-sys-primary);
+}
+
+details {
+  padding: 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+
+  ul {
+    margin-bottom: 10px;
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+summary {
+  padding: 10px 0;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+  cursor: pointer;
+}
+
+.looking {
+  display: grid;
+  gap: 8px;
+}
+
+.looking,
+.quiet,
+.library {
+  font-size: 0.875rem;
+}
+
+.library {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+
+  mat-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.message {
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--mat-sys-on-surface);
+  background: var(--app-quiet-surface);
+
+  &.warn {
+    background: var(--app-warn-surface);
+  }
+
+  &.failed {
+    margin: 0 24px;
+  }
+}
+
+// Only gets the focus when the button that had it has gone.
+h2:focus {
+  outline: none;
+}

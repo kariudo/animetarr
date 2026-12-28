@@ -16,6 +16,11 @@ import { countOf, SORTS, TABS } from "./show-list";
 export class BrowseBar {
   protected readonly browse = inject(Browse);
   protected readonly tabs = TABS;
+  /** What the user doesn't want to see, but may want to look for. */
+  protected readonly awayViews = [
+    { key: "blocked", name: "blocked" },
+    { key: "hidden", name: "hidden" },
+  ] as const;
   protected readonly sorts = SORTS;
   protected readonly countOf = countOf;
   protected readonly isOpen = signal(false);
