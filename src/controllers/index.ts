@@ -1,4 +1,5 @@
 export * from "./auth";
+export * from "./blocks";
 export * from "./errors";
 export * from "./matches";
 export * from "./movies";

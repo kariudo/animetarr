@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { HttpError } from "../errors";
 
@@ -8,6 +8,20 @@ export function parseInput<T>(schema: z.ZodType<T>, input: unknown, message: str
   const result = schema.safeParse(input);
   if (!result.success) throw new HttpError(400, message);
   return result.data;
+}
+
+/** An AniList id in a body. */
+export const anilistIdSchema = z.int().min(1).max(2 ** 31 - 1);
+
+const idParameterSchema = z
+  .string()
+  .regex(/^\d{1,10}$/)
+  .transform(Number)
+  .pipe(anilistIdSchema);
+
+/** An AniList id in an address. */
+export function parseAnilistId(input: unknown): number {
+  return parseInput(idParameterSchema, input, "The AniList id must be a positive whole number.");
 }
 
 /** Stops looking things up when nobody is waiting for the answer any more. */

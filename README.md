@@ -369,6 +369,34 @@ curl -H "$AUTH" -X PUT -H 'Content-Type: application/json' \
 curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 ```
 
+### Blocking a franchise
+
+To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, recaps, spin-offs and remakes. The UI does not have this yet; the API does, for signed-in users and [scripts](#scripts). Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+
+An entry starts from one show, and covers what AniList relates to it, over any number of steps:
+
+- prequels, sequels, alternative versions, side stories, spin-offs and summaries, and the main show if you start from one of its parts;
+- a show related as "other" or "character", but only if it names a show of the franchise as its parent, or has the words in its title that most titles of the franchise share. So a crossover movie of Precure is covered, but Toriko is not covered by One Piece because of an episode with both;
+- another season of the same series on TheTVDB, for new seasons that AniList does not relate yet.
+
+A crossover such as "Lupin vs Conan" is covered by either of the two, but does not join them. If you start from a crossover, only that is covered, so look at the preview first.
+
+AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 26 franchises, and at most 12 a minute. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB.
+
+- `GET /blocks` lists the `entries`. Each has an `id` (the AniList id of the show that it starts from), a `name`, `showCount`, its `exceptions`, and `lookup`, whose `status` is `looking-up`, `complete`, or `error` with a `message`. Until it is `complete`, only a part may be covered. A lookup that failed is tried again after 5 minutes.
+- `GET /blocks/preview?anilistId=21` returns the `shows` that an entry would cover, each with the `reason`. With `&year=2026&season=fall`, `inSeason` has those of that season. It waits up to 8 seconds for AniList; if `lookup` still says `looking-up`, ask again.
+- `POST /blocks` with `{"anilistId": 21}` adds an entry, and answers at once. `"name"` is optional. If an entry covers the show already, that one is returned instead, with status 200 instead of 201.
+- `DELETE /blocks/<id>` removes an entry.
+- `PUT /blocks/<id>/exceptions/<anilist id>` lists one show of the franchise all the same, and `DELETE` takes that back. Both return the entry.
+
+`GET /seasons` still has the blocked shows, with `blockedBy`: the `id` and `name` of the entry, and the `reason`. It is null for all others.
+
+```sh
+curl -H "$AUTH" 'http://localhost:3000/blocks/preview?anilistId=21&year=2026&season=fall'
+curl -H "$AUTH" -X POST -H 'Content-Type: application/json' -d '{"anilistId":21}' http://localhost:3000/blocks
+curl -H "$AUTH" -X PUT http://localhost:3000/blocks/21/exceptions/141902
+```
+
 ### The API for seasons
 
 `GET /seasons/2026/fall` returns everything of a season in one list. The UI does its searching, filtering and sorting itself.
@@ -376,6 +404,7 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
+- `blockedBy` tells which entry of the [block list](#blocking-a-franchise) covers the show, or is null.
 - `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
