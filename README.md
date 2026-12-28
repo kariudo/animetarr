@@ -278,11 +278,11 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says that instead. The button next to it leads to the trailer on YouTube.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol leads to the trailer on YouTube.
 
 What needs your attention is counted above the shows: those that need review, that were not found, that could not be looked up, and that you have hidden. Press one of them to see only those.
 
-The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr can't be used, nothing can be added, and the page says why.
+The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr or Radarr can't be used, nothing can be added to it, and the page says why.
 
 The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys), and an About page with the sources of the data and the licenses.
 
@@ -310,7 +310,7 @@ Music videos are not looked up.
 
 ### Correcting a match
 
-Press "Fix match" on a card. You can choose:
+Press "Fix match" on a card, which is a pencil if the match is certain. You can choose:
 
 - another series that Animetarr has found, with the reasons for and against it,
 - a series that you search for by its title, its id or the address of its page on TheTVDB,
@@ -361,7 +361,9 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 
 ### Adding to Sonarr
 
-The "Add" button of the UI adds a series with all of its seasons except the specials, and has Sonarr search for them. The server can also add a single season, which the UI does not use yet. `POST /series` takes a `tvdbId` and one of these:
+The "Add" button of the UI adds the season that the show is, has Sonarr search for it, and gets later seasons too. If it isn't known which season that is, or if it is one of the specials, you are asked what to add. The UI also offers later seasons that have already aired, and to wait for a season that TheTVDB doesn't have yet.
+
+For scripts, `POST /series` takes a `tvdbId` and one of these:
 
 | Request | A series that is new in Sonarr | A series that is there already |
 |---|---|---|
@@ -392,7 +394,7 @@ Animetarr waits for Sonarr to finish what it is doing with the series, and often
 
 ### Adding to Radarr
 
-`POST /movies` with `{"tmdbId": 916224}` adds a movie to Radarr, monitored, and has Radarr search for it. The UI does not use it yet. The answer has a `message` and an `outcome`:
+`POST /movies` with `{"tmdbId": 916224}` adds a movie to Radarr, monitored, and has Radarr search for it. The answer has a `message` and an `outcome`:
 
 - `added`: Radarr is searching for it.
 - `waiting`: it was added but is not available yet, as `RADARR_MINIMUM_AVAILABILITY` defines it. Radarr looks for it once it is.
