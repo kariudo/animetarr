@@ -87,6 +87,14 @@ export type CorrectedShow = Omit<ShowResult, "isContinuing">;
 /** Whether something could be read, and if not why, as a sentence for the user. */
 export type Availability = { status: "ok" } | { status: "error"; message: string };
 
+/** How old the list of a season is. AniList is only asked again now and then. */
+export interface Listing {
+  /** When AniList gave it, as an ISO date. */
+  fetchedAt: string;
+  /** Why it could not be renewed since then, as a sentence for the user. */
+  refreshError?: string;
+}
+
 export interface SeasonResult {
   year: number;
   season: Season;
@@ -96,6 +104,11 @@ export interface SeasonResult {
   library: Availability;
   /** The same for the movies among them, which are in Radarr if it is set up. */
   movieLibrary: Availability | { status: "not-configured" };
+  /**
+   * If the list is old, a new one is fetched for the next time. The server always
+   * sends this. It is optional for the UI, which doesn't use it yet.
+   */
+  listing?: Listing;
   /** If it could not be read, `shows` lacks the music videos. */
   music: Availability;
   /**

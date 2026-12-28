@@ -310,6 +310,7 @@ export class MatchCache {
   }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Enough for three seasons, which have up to three lists each. */
 const MAX_UNWRITTEN_VALUES = 9;
 
@@ -334,22 +335,30 @@ export class KeyValueStore {
     return undefined;
   }
 
-  /** Every stored value whose key starts with the prefix, as far as it has the expected form. */
-  getAll<T>(prefix: string, schema: z.ZodType<T>): T[] {
+  /**
+   * Every stored value whose key starts with the prefix, as far as it has the
+   * expected form, the newest first.
+   *
+   * @param part Only those that have this in their JSON. The others are not even
+   * parsed, which takes a while for large ones.
+   */
+  getAll<T>(prefix: string, schema: z.ZodType<T>, part = ""): T[] {
     const rows = access(() =>
       this.db
         .prepare(
           `SELECT key, value FROM kv
-           WHERE substr(key, 1, length(?1)) = ?1 AND (expires_at IS NULL OR expires_at > ?2)`
+           WHERE substr(key, 1, length(?1)) = ?1 AND (expires_at IS NULL OR expires_at > ?2)
+             AND instr(value, ?3) > 0
+           ORDER BY updated_at DESC`
         )
-        .all(prefix, Date.now())
+        .all(prefix, Date.now(), part)
     );
     const texts = new Map(
       rows.map((row) => z.object({ key: z.string(), value: z.string() }).parse(row)).map((row) => [row.key, row.value])
     );
     for (const key of [...this.unwritten.keys()].filter((one) => one.startsWith(prefix))) {
       const known = this.getUnwritten(key);
-      if (known) texts.set(key, known.value);
+      if (known?.value.includes(part)) texts.set(key, known.value);
     }
     return [...texts.values()].flatMap((text) => {
       const value = json.pipe(schema).safeParse(text);
@@ -391,6 +400,28 @@ export class KeyValueStore {
     this.unwritten.set(key, { value: JSON.stringify(value), expiresAt });
     const [oldest] = this.unwritten.keys();
     if (this.unwritten.size > MAX_UNWRITTEN_VALUES) this.unwritten.delete(oldest);
+  }
+
+  /** Let a value expire later. That is written once a day at most, if it is possible. */
+  keep(key: string, lifetimeMs: number): void {
+    const expiresAt = Date.now() + lifetimeMs;
+    const change = "UPDATE kv SET expires_at = ? WHERE key = ? AND expires_at < ?";
+    cacheWritesOf(this.db).run(() => {
+      this.db.prepare(change).run(expiresAt, key, expiresAt - DAY_MS);
+    });
+  }
+
+  /** Delete those with the prefix that expire first, if there are more than `max`. */
+  trim(prefix: string, max: number): void {
+    cacheWritesOf(this.db).run(() => {
+      this.db
+        .prepare(
+          `DELETE FROM kv WHERE key IN (
+             SELECT key FROM kv WHERE substr(key, 1, length(?1)) = ?1
+             ORDER BY expires_at DESC LIMIT -1 OFFSET ?2)`
+        )
+        .run(prefix, max);
+    });
   }
 
   private getUnwritten(key: string): { value: string } | undefined {

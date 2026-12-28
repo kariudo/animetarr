@@ -22,6 +22,7 @@ import { type FamilyMember, growFamily, nameOf } from "./family";
 import type { IdMap } from "./idMap";
 import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { getListed } from "./schedule";
+import type { SeasonLists } from "./seasonLists";
 import { ShowLookup } from "./showLookup";
 
 /** How long a preview waits for AniList before it answers with what is known. */
@@ -31,6 +32,7 @@ const MAX_ENTRIES = 200;
 
 export interface BlockServices {
   anilist: AniList;
+  lists: SeasonLists;
   /** Where the stored seasons are, which have the shows. */
   kv: KeyValueStore;
   store: BlockStore;

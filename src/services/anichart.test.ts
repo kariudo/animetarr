@@ -34,6 +34,22 @@ it("gets all formats of a season with the same requests", async () => {
   expect(JSON.stringify(requests[0].body)).toContain("perPage: 50");
 });
 
+it.each([
+  ["has an error", { ...anilistPage([]), errors: [{ message: "Internal Server Error" }] }],
+  ["does not say whether there are more", {
+    data: { Page: { pageInfo: { hasNextPage: null }, media: [anilistShow(2, "B")] } },
+  }],
+])("does not take a list for complete if a page %s", async (_name, second) => {
+  vi.spyOn(console, "warn").mockReturnValue();
+  const { baseUrl } = await stubService((_request, count) => ({
+    json: count === 1 ? anilistPage([anilistShow(1, "A")], true) : second,
+  }));
+  await expect(new AniList({ baseUrl }).getSeasonMedia(2026, Season.fall)).rejects.toMatchObject({
+    name: "UpstreamError",
+    kind: "invalid-response",
+  });
+});
+
 it("gets music by its date", async () => {
   const { anilist, requests } = await start({ media: [anilistShow(3, "Song", { format: "MUSIC" })] });
   expect(await anilist.getMusic(2026, Season.fall)).toMatchObject([{ id: 3 }]);

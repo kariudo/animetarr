@@ -12,6 +12,7 @@ import { openDatabase } from "./services/db";
 import { IdMap } from "./services/idMap";
 import { Matcher } from "./services/matcher";
 import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositories";
+import { SeasonLists } from "./services/seasonLists";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
 import { TVDB } from "./services/tvdb";
@@ -114,13 +115,15 @@ async function start(
     { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick
   );
-  const blocks = testBlocks({ db, kv, anilist: aniList, idMap, overrides });
+  const lists = new SeasonLists(aniList, kv);
+  onTestFinished(() => lists.stop());
+  const blocks = testBlocks({ db, kv, anilist: aniList, lists, idMap, overrides });
   const baseUrl = await listen(
     createApp({
       auth: testAuth(PASSWORD, db),
       uiPath,
       kv,
-      anilist: aniList,
+      lists,
       matcher,
       blocks,
       sonarr: sonarrService,
