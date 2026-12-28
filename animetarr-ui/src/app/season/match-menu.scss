@@ -55,3 +55,10 @@ ul {
   flex-wrap: wrap;
   margin: 10px -12px 0;
 }
+
+// The outline that every button has then would be on the numbers beside this one.
+@media (forced-colors: active) {
+  :host > button {
+    outline-offset: -8px;
+  }
+}

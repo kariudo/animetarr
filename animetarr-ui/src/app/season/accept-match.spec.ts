@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { openApp, settle } from "../../testing/app";
 import {
   candidates,
+  chosen,
   doubtful,
   hidden,
   matched,
@@ -53,7 +54,9 @@ describe("accepting a guess", () => {
     expect(document.activeElement).toBe(app.find("About the match of Frieren?, season 2"));
 
     await app.click("Undo");
-    (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(guess(1, "Frieren", 2));
+    const undoing = await app.requestOf({ url: "/matches/1", method: "PUT" });
+    expect(undoing.request.body).toEqual({ state: "undo", kind: "series", tvdbId: 101, season: 2 });
+    undoing.flush(guess(1, "Frieren", 2));
     await app.shows("“Frieren” is back to its automatic match.");
     expect(document.activeElement).toBe(app.find(label("Frieren", "season 2")));
   });
@@ -120,7 +123,7 @@ describe("accepting a guess", () => {
     await app.click(label("Frieren"));
     (await saving(app, 1)).flush(isAccepted(1, "Frieren"));
     await app.click("Undo");
-    (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush({ message: "AniList is down." }, down);
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush({ message: "AniList is down." }, down);
     await app.shows("The match of “Frieren” was not undone. AniList is down.");
     expect(app.find(label("Frieren"))).toBeUndefined();
   });
@@ -135,6 +138,17 @@ describe("accepting a guess", () => {
     await app.click(label("Other"));
     (await saving(app, 2)).flush(show(2, "Other", hidden));
     await app.shows("“Other” was decided in another window meanwhile, which stays: hidden.");
+    expect(titles()).toEqual(["Right"]);
+  });
+
+  it("leaves what was decided in another window before it was undone", async () => {
+    const app = await openSeason([guess(1, "Frieren")]);
+    await app.click(label("Frieren"));
+    (await saving(app, 1)).flush(isAccepted(1, "Frieren"));
+    await app.click("Undo");
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(show(1, "Frieren", chosen(7, "Right")));
+    await app.shows("“Frieren” was decided in another window meanwhile, which stays: matched to “Right”.");
+    expect(app.text()).not.toContain("back to its automatic match");
     expect(titles()).toEqual(["Right"]);
   });
 });
@@ -183,7 +197,7 @@ describe("working through those that need review", () => {
     (await app.requestOf("/seasons/2026/summer")).flush(season([show(9, "Else")]));
     request.flush(isAccepted(1, "A"));
     await app.click("Undo");
-    (await app.requestOf({ url: "/matches/1", method: "DELETE" })).flush(guess(1, "A"));
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(guess(1, "A"));
     await app.shows("“A” is back to its automatic match.");
   });
 });

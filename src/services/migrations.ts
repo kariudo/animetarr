@@ -82,4 +82,22 @@ export const MIGRATIONS: readonly string[] = [
 
   ALTER TABLE session ADD COLUMN passkey_id TEXT REFERENCES passkey (id) ON DELETE CASCADE;
   `,
+  // Franchises that the user never wants to see, by the show that each starts
+  // from. What belongs to them is only a cache, in kv. The exceptions are shows
+  // that are wanted all the same.
+  `
+  CREATE TABLE block_entry (
+    anilist_id INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE block_exception (
+    entry_id   INTEGER NOT NULL REFERENCES block_entry (anilist_id) ON DELETE CASCADE,
+    anilist_id INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (entry_id, anilist_id)
+  ) STRICT;
+  `,
 ];

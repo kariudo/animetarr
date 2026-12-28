@@ -5,8 +5,9 @@ import {
   Format,
   Season,
 } from "../models";
+import { type FamilyShow, familyShowSchema } from "./family";
 import { endedLaterQuery, musicQuery, runningQuery, seasonQuery } from "./graphQLQuery";
-import { mediaByIdQuery } from "./mediaQuery";
+import { mediaByIdQuery, relationsQuery } from "./mediaQuery";
 import { SharedWork } from "./sharedWork";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
@@ -98,6 +99,21 @@ export class AniList {
     });
     const { Page } = this.client.parse(anichartPageSchema, reply).data;
     return this.client.parseItems(anichartMediaSchema, Page.media, "show").at(0);
+  }
+
+  /**
+   * Get what AniList says about the relations of up to 50 shows, with one
+   * request. Shows that it doesn't have, or that are for adults, are left out.
+   */
+  async getRelations(ids: number[], signal?: AbortSignal): Promise<FamilyShow[]> {
+    const reply = await this.client.request("/", {
+      method: "POST",
+      body: { query: relationsQuery, variables: { ids } },
+      repeatable: true, // It only reads.
+      signal,
+    });
+    const { Page } = this.client.parse(anichartPageSchema, reply).data;
+    return this.client.parseItems(familyShowSchema, Page.media, "show");
   }
 
   /** @param query One of a single list, all pages of which are loaded. */

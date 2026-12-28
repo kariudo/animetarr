@@ -26,6 +26,7 @@ import {
   unusedAddress,
 } from "../testing/stubServer";
 import { testAuth } from "../testing/testAuth";
+import { testBlocks } from "../testing/testBlocks";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -207,6 +208,7 @@ async function start(
     { baseUrl: sonarr.baseUrl, apiKey: "k", rootFolderPath: "/anime/", qualityProfileId: "3" },
     quick
   );
+  const blocks = testBlocks({ db, kv, anilist: aniList, idMap, overrides });
   const baseUrl = await listen(
     createApp({
       auth: testAuth(PASSWORD, db),
@@ -214,6 +216,7 @@ async function start(
       kv,
       anilist: aniList,
       matcher,
+      blocks,
       sonarr: sonarrClient,
       radarr,
       status: new StatusService({
@@ -227,6 +230,7 @@ async function start(
         tvdb: tvdbClient,
         matcher,
         overrides,
+        blocks,
         sonarr: sonarrClient,
         radarr,
         kv,
@@ -613,6 +617,37 @@ describe("PUT /matches/:anilistId", () => {
     await put(1, { state: "hidden" });
     expect(await carefully(series9(1))).toMatchObject({ status: 200, body: { match: { status: "hidden" } } });
     expect(await request("/matches/1?unless-decided=1", { method: "PUT", body: "{}" })).toMatchObject({ status: 400 });
+  });
+
+  it.each([
+    ["monitored", { monitorNewItems: "all" }, [false, true, true]],
+    ["monitored", {}, [false, true, true]],
+    [null, { monitorNewItems: "none" }, [false, true, true]],
+    [null, { monitored: false }, [false, true, true]],
+    [null, {}, [true, true, false]],
+    [null, {}, [true]],
+  ])("says of an unknown season that it is %s with %o and seasons %j", async (librarySeason, series, seasons) => {
+    const known = seasons.map((monitored, seasonNumber) => ({ seasonNumber, monitored }));
+    const { put } = await start({
+      sonarr: () => ({ json: [{ tvdbId: 9, monitored: true, seasons: known, ...series }] }),
+    });
+    expect(await put(1, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
+  });
+
+  it("takes back only the match that is meant", async () => {
+    const { put, request } = await start();
+    const undo = { ...series9(2), state: "undo" };
+    await put(1, series9(2));
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    await put(1, series9(1));
+    expect(await put(1, undo)).toMatchObject({ body: { match: { method: "override", target: { season: 1 } } } });
+    expect(await put(1, { state: "undo", kind: "movie", tmdbId: 9 })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    await put(1, { state: "hidden" });
+    expect(await put(1, { ...undo, season: 1 })).toMatchObject({ body: { match: { status: "hidden" } } });
+    // Which still knows what it was before.
+    expect(await put(1, { state: "unhide" })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    expect((await request("/matches/1", { method: "PUT", body: '{"state":"undo"}' })).status).toBe(400);
   });
 
   it("accepts an unknown season, and the specials", async () => {

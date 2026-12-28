@@ -314,7 +314,7 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known or two cards would look the same. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show. For a later season, "About this season" is there too, if AniList says more than which season it is.
+A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known, if two cards would look the same, or if AniList counts differently: another season, a part, or a show that is among the specials on TheTVDB. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show. For a later season, "About this season" is there too, if AniList says more than which season it is.
 
 A match below 85 is uncertain. Such a card keeps the title from AniList, and says what the show may be and how sure that is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
@@ -360,6 +360,7 @@ The API does the same, for signed-in users and [scripts](#scripts):
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. If Radarr is set up, it is asked whether TMDB has the movie; if it can't say so, nothing is saved. Without Radarr, the id is stored as it is.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
   - `{"state": "unhide"}` shows a hidden show again.
+  - `{"state": "undo", "kind": "series", "tvdbId": 424536, "season": 2}` takes exactly that match back, and the show is matched automatically again. If something else was decided since, that stays. For a movie, send its `kind` and `tmdbId`.
 - `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
 
 Hiding a show keeps what you had decided for it (a match, or that it is not listed), as `restores` in the answer, and `unhide` brings it back. Choosing another match forgets it.
@@ -373,6 +374,34 @@ curl -H "$AUTH" -X PUT -H 'Content-Type: application/json' \
 curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 ```
 
+### Blocking a franchise
+
+To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, recaps, spin-offs and remakes. The UI does not have this yet; the API does, for signed-in users and [scripts](#scripts). Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+
+An entry starts from one show, and covers what AniList relates to it, over any number of steps:
+
+- prequels, sequels, alternative versions, side stories, spin-offs and summaries, and the main show if you start from one of its parts;
+- a show related as "other" or "character", but only if it names a show of the franchise as its parent, or has the words in its title that most titles of the franchise share. So a crossover movie of Precure is covered, but Toriko is not covered by One Piece because of an episode with both;
+- another season of the same series on TheTVDB, for new seasons that AniList does not relate yet.
+
+A crossover such as "Lupin vs Conan" is covered by either of the two, but does not join them. If you start from a crossover, only that is covered, so look at the preview first.
+
+AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 26 franchises, and at most 12 a minute. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB.
+
+- `GET /blocks` lists the `entries`. Each has an `id` (the AniList id of the show that it starts from), a `name`, `showCount`, its `exceptions`, and `lookup`, whose `status` is `looking-up`, `complete`, or `error` with a `message`. Until it is `complete`, only a part may be covered. A lookup that failed is tried again after 5 minutes.
+- `GET /blocks/preview?anilistId=21` returns the `shows` that an entry would cover, each with the `reason`. With `&year=2026&season=fall`, `inSeason` has those of that season. It waits up to 8 seconds for AniList; if `lookup` still says `looking-up`, ask again.
+- `POST /blocks` with `{"anilistId": 21}` adds an entry, and answers at once. `"name"` is optional. If an entry covers the show already, that one is returned instead, with status 200 instead of 201.
+- `DELETE /blocks/<id>` removes an entry.
+- `PUT /blocks/<id>/exceptions/<anilist id>` lists one show of the franchise all the same, and `DELETE` takes that back. Both return the entry.
+
+`GET /seasons` still has the blocked shows, with `blockedBy`: the `id` and `name` of the entry, and the `reason`. It is null for all others.
+
+```sh
+curl -H "$AUTH" 'http://localhost:3000/blocks/preview?anilistId=21&year=2026&season=fall'
+curl -H "$AUTH" -X POST -H 'Content-Type: application/json' -d '{"anilistId":21}' http://localhost:3000/blocks
+curl -H "$AUTH" -X PUT http://localhost:3000/blocks/21/exceptions/141902
+```
+
 ### The API for seasons
 
 `GET /seasons/2026/fall` returns everything of a season in one list. The UI does its searching, filtering and sorting itself.
@@ -380,7 +409,8 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
-- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored), `not-listed`, or `awaited` if it isn't listed yet but Sonarr will monitor it once it is, since it follows the series. `libraryMovie` tells whether Radarr has `downloaded` a movie, or else whether it is `monitored` or `not-monitored`. They are null if that is not known.
+- `blockedBy` tells which entry of the [block list](#blocking-a-franchise) covers the show, or is null.
+- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored), `not-listed`, or `awaited` if it isn't listed yet but Sonarr will monitor it once it is, since it follows the series. `libraryMovie` tells whether Radarr has `downloaded` a movie, or else whether it is `monitored` or `not-monitored`. They are null if that is not known. A show whose season is not known is `monitored` if Sonarr monitors every season but the specials, and new ones.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
 What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
@@ -412,6 +442,7 @@ Some cases need more:
 - **Specials** (`"season": 0`) also need `"confirmSpecials": true`, since season 0 holds every special of the series. `allSeasons` leaves them out.
 - **A season that Sonarr doesn't have yet** is refused, and nothing is added. With `"waitForSeason": true`, Sonarr monitors it once TheTVDB lists it. Sonarr can't wait for just one season, so this monitors every new one. For a series that is there already, also send `"laterSeasons": true`.
 - **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
+- **A series that may have been deleted in Sonarr** is added again, unless you send `"onlyExisting": true`. Then the answer is 409 with the code `series-not-in-library`.
 - **Searching again:** a season that is monitored already is not searched, unless you send `"searchAgain": true`.
 
 Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.

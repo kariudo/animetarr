@@ -608,6 +608,20 @@ describe("later seasons", () => {
   });
 });
 
+describe("a series that was deleted in Sonarr", () => {
+  it("is only added again if that is wanted", async () => {
+    const { add, library } = await start({ onTvdb: [1, 2] });
+    const again = { tvdbId: 5, season: 2, waitForSeason: true };
+    expect(await add({ ...again, onlyExisting: true })).toMatchObject({
+      status: 409,
+      body: { message: "The series is no longer in Sonarr.", code: "series-not-in-library" },
+    });
+    expect(library).toEqual([]);
+    expect(await add(again)).toMatchObject({ status: 200 });
+    expect(await add({ ...again, onlyExisting: true })).toMatchObject({ status: 200, body: { outcome: "unchanged" } });
+  });
+});
+
 describe("Sonarr's updates from TheTVDB", () => {
   const running = (id: number, body: unknown, status = "started") => ({
     id,

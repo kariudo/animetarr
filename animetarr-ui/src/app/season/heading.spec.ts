@@ -15,7 +15,7 @@ const heading = (one: Named) => {
 describe("what a show is called", () => {
   it("is the title of its match once that is certain", () => {
     expect(heading(show(1, "Sousou no Frieren 2", matched(9, "Frieren", 2)))).toEqual(["Frieren", "Season 2", ""]);
-    expect(heading(show(1, "Extra", matched(9, "Frieren", 0)))).toEqual(["Frieren", "Specials", ""]);
+    expect(heading(show(1, "Extra", matched(9, "Frieren", 0)))).toEqual(["Frieren", "Specials", "Extra"]);
     expect(heading(movie(1, "Eiga", matchedMovie("matched")))).toEqual(["On TMDB", "", ""]);
     expect(heading(show(1, "AniList", doubtful(9, "Guess")))).toEqual(["AniList", "", ""]);
     expect(heading({ ...show(1, "AniList", matched(9, "Wrong")), isReported: true })).toEqual(["AniList", "", ""]);
@@ -106,6 +106,50 @@ describe("what a show is about", () => {
   it("has both texts to judge a guess by", () => {
     expect(seasonTextOf(about(doubtful(9, "Elf", 1), story, "new"))).toEqual({ label: "About “Elf 2”", text: story, isSpoiler: false });
     expect(seasonTextOf(about(doubtful(9, "Elf", 2), story))?.isSpoiler).toBe(true);
+  });
+});
+
+describe("a season that AniList counts differently", () => {
+  const detail = (title: string, season: number, onTheTVDB: string, romaji?: string) => {
+    const { detail } = headingOf({
+      media: media(1, title, romaji ? { title: { english: title, romaji, native: null } } : {}),
+      match: matched(9, onTheTVDB, season),
+    });
+    return detail;
+  };
+
+  it.each([
+    ["Elf Season 2", 1, "Elf"],
+    ["Elf 2nd Season", 1, "Elf"],
+    ["Elf Second Season", 4, "Elf"],
+    ["Elf 2", 1, "Elf"],
+    ["Elf III", 2, "Elf"],
+    ["Elf Cour 2", 1, "Elf"],
+    ["Elf Season 2 Part 2", 2, "Elf"],
+    ["ELF RUN 1st STAGE", 6, "Elf"],
+    ["Elf Mini Anime", 0, "Elf"],
+  ])("is shown with its title there: %s as season %i", (title, season, onTheTVDB) => {
+    expect(detail(title, season, onTheTVDB)).toBe(title);
+  });
+
+  it.each([
+    ["Elf", 1, "Elf"],
+    ["Elf Season 2", 2, "Elf"],
+    ["Elf 2nd Season", 2, "Elf"],
+    ["Elf II", 2, "Elf"],
+    ["Elf: The War Arc", 4, "Elf"],
+    ["Elf No. 8", 1, "Elf No. 8"],
+    ["Elf 100", 1, "Elf"],
+    ["Elf X", 1, "The Elf"],
+    ["Elf II: The Cup", 5, "Elf II"],
+    ["Elf Season 2", 1, "Elf Season 2"],
+  ])("isn't there if nothing is odd: %s as season %i of %s", (title, season, onTheTVDB) => {
+    expect(detail(title, season, onTheTVDB)).toBe("");
+  });
+
+  it("can be only in the Japanese title", () => {
+    expect(detail("Elf", 1, "The Elf", "Erufu 2nd Season")).toBe("Erufu 2nd Season");
+    expect(detail("Elf", 2, "The Elf", "Erufu 2nd Season")).toBe("");
   });
 });
 
