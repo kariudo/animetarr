@@ -377,7 +377,7 @@ An entry starts from one show, and covers what AniList relates to it, over any n
 
 A crossover such as "Lupin vs Conan" is covered by either of the two, but does not join them. If you start from a crossover, only that is covered, so look at the preview first.
 
-AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 28 franchises, and at most 12 a minute. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB.
+AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 26 franchises, and at most 12 a minute. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB.
 
 - `GET /blocks` lists the `entries`. Each has an `id` (the AniList id of the show that it starts from), a `name`, `showCount`, its `exceptions`, and `lookup`, whose `status` is `looking-up`, `complete`, or `error` with a `message`. Until it is `complete`, only a part may be covered. A lookup that failed is tried again after 5 minutes.
 - `GET /blocks/preview?anilistId=21` returns the `shows` that an entry would cover, each with the `reason`. With `&year=2026&season=fall`, `inSeason` has those of that season. It waits up to 8 seconds for AniList; if `lookup` still says `looking-up`, ask again.
