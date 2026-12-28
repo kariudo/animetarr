@@ -56,7 +56,15 @@
         }
         <span class="fact category">{{ category() }}</span>
         @for (fact of facts(); track fact) {
-          <span class="fact">{{ fact }}</span>
+          <span class="fact">
+            @if (shortFact(fact); as short) {
+              @if (short === fact) {
+                {{ fact }}
+              } @else {
+                <span class="full">{{ fact }}</span><span class="short" aria-hidden="true">{{ short }}</span>
+              }
+            }
+          </span>
         }
       </p>
     </header>

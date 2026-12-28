@@ -180,8 +180,13 @@ h2:focus-visible .title {
     text-align: center;
   }
 
+  // Only on a narrow card.
+  .short {
+    display: none;
+  }
+
   .season {
-    margin-right: -6px;
+    margin-right: calc(8px - var(--gap));
     padding: 0 8px;
     // Only seen in forced colors.
     border: 1px solid transparent;
@@ -336,6 +341,44 @@ footer {
 
   .details {
     padding: 14px 12px 6px 14px;
+  }
+
+  // On most phones, each of these two lines then fits.
+  .top {
+    column-gap: 6px;
+
+    &:has(app-match-menu) {
+      padding-right: 18px;
+    }
+  }
+
+  .start,
+  .number {
+    gap: 2px;
+    font-size: 0.75rem;
+  }
+
+  .facts {
+    --gap: 10px;
+
+    .season {
+      margin-right: calc(6px - var(--gap));
+      padding: 0 6px;
+    }
+
+    .short {
+      display: inline;
+    }
+
+    // Still read by screen readers.
+    .full {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   .genres {

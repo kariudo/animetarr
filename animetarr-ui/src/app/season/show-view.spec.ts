@@ -5,6 +5,7 @@ import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched }
 import {
   descriptionOf,
   factsOf,
+  shortFact,
   type ListedShow,
   missingFrom,
   noteOn,
@@ -32,6 +33,7 @@ describe("the words on a card", () => {
     expect(factsOf(media(1, "A"))).toEqual(["12 episodes", "24 min"]);
     expect(factsOf(media(1, "A", { episodes: 1, duration: null }))).toEqual(["1 episode"]);
     expect(factsOf(media(1, "A", { episodes: null, duration: null }))).toEqual([]);
+    expect(["12 episodes", "1 episode", "24 min"].map(shortFact)).toEqual(["12 eps", "1 ep", "24 min"]);
   });
 
   it("give the length of a movie in hours", () => {

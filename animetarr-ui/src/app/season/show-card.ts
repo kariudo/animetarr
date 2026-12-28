@@ -36,6 +36,7 @@ import {
   missingFrom,
   needsReview,
   scoreOf,
+  shortFact,
   seasonName,
   seriesOf,
   shortNumber,
@@ -79,6 +80,7 @@ export class ShowCard {
   /** The rest of a double click must not hit what has moved to where "Accept" was. */
   protected readonly isSettling = computed(() => this.acceptMatch.isSettling(this.show()));
   protected readonly category = computed(() => categoryLabel(this.media()));
+  protected readonly shortFact = shortFact;
   protected readonly facts = computed(() => factsOf(this.media()));
   protected readonly start = computed(() => startOf(this.media()));
   protected readonly description = computed(() => textOf(this.show()));
