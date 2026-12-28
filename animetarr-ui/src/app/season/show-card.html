@@ -51,7 +51,7 @@
     }
 
     @if (missing() && addState() !== "in-library") {
-      <p class="missing">{{ missing() }}</p>
+      <p class="missing" tabindex="-1" #missingText>{{ missing() }}</p>
     }
 
     @if (followsLater() !== undefined) {
@@ -92,20 +92,23 @@
         @default {
           @let isAdding = addState() === "adding";
           @let problem = addShow.problemWith(show());
-          @let hasPlans = !hasToAsk() && plans().length > 0;
+          @let hasPlans = !hasToAsk() && !isAwaited() && plans().length > 0;
           <span class="add-parts" #addParts>
             <button
               class="add"
               [class.split]="hasPlans"
               type="button"
               disabledInteractive
-              [matButton]="hasToAsk() ? 'outlined' : 'tonal'"
+              [matButton]="hasToAsk() || isAwaited() ? 'outlined' : 'tonal'"
               [disabled]="isAdding || problem !== ''"
               [matTooltip]="problem || (hasPlans ? usual()?.label : '')"
-              [attr.aria-label]="(isAdding ? 'Adding ' : addLabel() + ' ') + (missingName() && !hasToAsk() ? heading().title : name())"
+              [attr.aria-label]="isAwaited() ? (isAdding ? 'Looking' : 'Look again') + ' for ' + name() : isAdding ? 'Adding ' + name() : addLabel() + ' ' + (missingName() && !hasToAsk() ? heading().title : name())"
               (click)="add()"
             >
-              <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : hasToAsk() ? "Add…" : missingName() ? "Add " + missingName() : "Add" }}
+              @if (!isAwaited()) {
+                <mat-icon svgIcon="add" />
+              }
+              {{ isAwaited() ? (isAdding ? "Looking…" : "Look again") : isAdding ? "Adding…" : hasToAsk() ? "Add…" : missingName() ? "Add " + missingName() : "Add" }}
             </button>
             @if (hasPlans) {
               <button

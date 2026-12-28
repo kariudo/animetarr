@@ -1,4 +1,4 @@
-import { HttpClient, type HttpResourceRequest } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse, type HttpResourceRequest } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import type {
   AddMovieRequest,
@@ -23,7 +23,7 @@ import type {
   SupportPromptAnswer,
   SupportVisitRequest,
 } from "@api";
-import type { Observable } from "rxjs";
+import { mergeMap, type Observable, of, type OperatorFunction, throwError } from "rxjs";
 
 import type { Season } from "./season";
 
@@ -34,9 +34,19 @@ export const TIMEOUT_MS = 180_000;
 /** Sonarr may have to finish something and update the series from TheTVDB first. */
 const ADD_TIMEOUT_MS = 300_000;
 
+/** Something between here and the server, such as a proxy, can answer instead. */
+function having<T extends object>(...names: (keyof T & string)[]): OperatorFunction<T | null, T> {
+  return mergeMap((answer) =>
+    answer !== null && names.every((name) => answer[name] !== undefined)
+      ? of(answer)
+      : throwError(() => new HttpErrorResponse({ status: 200, error: answer }))
+  );
+}
+
 /**
  * The requests to the server. Their types are the server's own, and both are
- * always the same version, so the answers are not checked again.
+ * always the same version, so the answers are not checked again. Except where
+ * the user would be told that something was added.
  */
 @Injectable({ providedIn: "root" })
 export class Api {
@@ -102,11 +112,15 @@ export class Api {
   }
 
   addSeries(request: AddSeriesRequest): Observable<SeasonsAdded> {
-    return this.http.post<SeasonsAdded>("/series", request, { timeout: ADD_TIMEOUT_MS });
+    return this.http
+      .post<SeasonsAdded>("/series", request, { timeout: ADD_TIMEOUT_MS })
+      .pipe(having<SeasonsAdded>("message", "seasons", "knownSeasons"));
   }
 
   addMovie(request: AddMovieRequest): Observable<MovieAdded> {
-    return this.http.post<MovieAdded>("/movies", request, { timeout: ADD_TIMEOUT_MS });
+    return this.http
+      .post<MovieAdded>("/movies", request, { timeout: ADD_TIMEOUT_MS })
+      .pipe(having<MovieAdded>("message", "outcome"));
   }
 
   /** @param unlessDecided Leave what the user has decided before, and return that. */

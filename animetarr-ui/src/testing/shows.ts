@@ -96,7 +96,7 @@ export function show(
   inLibrary: boolean | null = false,
   librarySeason: LibrarySeason | null = null
 ): ShowResult {
-  return { media: media(id, title), match, inLibrary, librarySeason, isContinuing: false };
+  return { media: media(id, title), match, inLibrary, librarySeason, libraryMovie: null, isContinuing: false };
 }
 
 /** What is not looked for: music, and movies that the mapping doesn't have. */
@@ -160,7 +160,9 @@ export function pickerMovie(tmdbId: number, title: string): PickerMovie {
 
 /** What the server says after adding season 1. */
 export function seasonsAdded(tvdbId: number, overrides: Partial<SeasonsAdded> = {}): SeasonsAdded {
+  const { seasons = [1] } = overrides;
   return {
+    knownSeasons: seasons.map((one) => ({ season: one, monitored: true })),
     outcome: "added",
     tvdbId,
     title: "On TheTVDB",

@@ -82,6 +82,7 @@ describe("adding a new series", () => {
         tvdbId: 5,
         title: "New Show",
         seasons: [2],
+        knownSeasons: [0, 1, 2, 3].map((season) => ({ season, monitored: season === 2 })),
         searching: true,
         monitorNewItems: "none",
         releasedLaterSeasons: null,
@@ -572,7 +573,16 @@ describe("later seasons", () => {
       episodes,
     });
     expect(await add({ tvdbId: 5, season: 1, laterSeasons: true })).toMatchObject({
-      body: { seasons: [1], releasedLaterSeasons: [2, 3] },
+      body: {
+        seasons: [1],
+        // As Sonarr has them after the change.
+        knownSeasons: [
+          { season: 1, monitored: true },
+          { season: 2, monitored: false },
+          { season: 3, monitored: false },
+        ],
+        releasedLaterSeasons: [2, 3],
+      },
     });
     expect(monitored(library[0])).toEqual([1]);
   });
@@ -788,6 +798,7 @@ describe("GET /library", () => {
           tvdbId: 5,
           monitored: true,
           monitorNewItems: "none",
+          status: null,
           seasons: [
             { season: 0, monitored: false, ...none },
             { season: 1, monitored: false, episodeCount: 25, fileCount: 3 },
@@ -795,7 +806,7 @@ describe("GET /library", () => {
             { season: 3, monitored: false, ...none },
           ],
         },
-        { tvdbId: 6, monitored: false, monitorNewItems: "all", seasons: null },
+        { tvdbId: 6, monitored: false, monitorNewItems: "all", status: null, seasons: null },
       ],
     });
   });

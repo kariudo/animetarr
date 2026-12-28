@@ -71,8 +71,8 @@ const seasonChoice = () => {
 };
 /** The server's answer, which doesn't know whether the show is continuing. */
 function corrected(from: ShowResult): CorrectedShow {
-  const { media, match, inLibrary, librarySeason } = from;
-  return { media, match, inLibrary, librarySeason };
+  const { media, match, inLibrary, librarySeason, libraryMovie } = from;
+  return { media, match, inLibrary, librarySeason, libraryMovie };
 }
 
 describe("fixing a match", () => {

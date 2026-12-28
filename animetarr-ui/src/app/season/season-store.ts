@@ -5,6 +5,7 @@ import type { CorrectedShow, SeasonResult } from "@api";
 import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
+import { AddShow } from "./add-show";
 import { distinguish } from "./heading";
 import { isDecided, Mismatches } from "./mismatches";
 import type { ListedShow } from "./show-view";
@@ -16,6 +17,7 @@ function messageOf(part: SeasonResult["library" | "movieLibrary"] | undefined): 
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()
 export class SeasonStore {
+  private readonly addShow = inject(AddShow);
   private readonly mismatches = inject(Mismatches);
   readonly season = signal<Season | undefined>(undefined);
   /** Whether to list what still airs from earlier seasons, which AniList has to be asked for. */
@@ -89,6 +91,13 @@ export class SeasonStore {
   });
 
   constructor() {
+    let start = 0;
+    effect(() => {
+      // Changing a match is neither of them.
+      const status = this.resource.status();
+      if (status === "loading" || status === "reloading") start = this.addShow.now();
+      else if (status === "resolved") untracked(() => this.addShow.forgetUntil(start));
+    });
     // Those may have been decided in another browser.
     effect(() => {
       const decided = (this.result()?.shows ?? []).filter(({ match }) => isDecided(match));

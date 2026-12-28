@@ -56,10 +56,9 @@ export class Radarr {
     });
   }
 
-  /** Get the TMDB ids of the movies in Radarr. */
-  async getAllMovieIds(): Promise<number[]> {
-    const reply = await this.request("/movie");
-    return this.readLibrary(reply).map(({ tmdbId }) => tmdbId);
+  /** Get the movies in Radarr. */
+  async getLibrary(): Promise<RadarrLibraryMovie[]> {
+    return this.readLibrary(await this.request("/movie"));
   }
 
   /** @returns Undefined if there is no movie with this TMDB id. */

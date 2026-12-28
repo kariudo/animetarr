@@ -5,6 +5,7 @@ import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
 import {
   aspNetFailureSchema,
+  type KnownSeason,
   type LibrarySeries,
   librarySeriesSchema,
   type MonitorNewItems,
@@ -69,6 +70,8 @@ interface Changes {
   released: number[] | null;
   /** Later seasons that have not aired and stay unmonitored, since nobody asked. */
   skipped: number[];
+  /** Every season that Sonarr has now. */
+  known: KnownSeason[];
   /** Whether TheTVDB no longer has the series. */
   isGone: boolean;
   monitorNewItems: SonarrEditableSeries["monitorNewItems"];
@@ -195,6 +198,8 @@ export class Sonarr {
       tvdbId,
       title,
       seasons: added,
+      knownSeasons:
+        settled?.known ?? seasons.map(({ seasonNumber, monitored }) => ({ season: seasonNumber, monitored })),
       searching: [...chosen, ...(settled?.chosen ?? [])].length > 0 && !settled?.isSearchMissing,
       monitorNewItems,
       releasedLaterSeasons: released,
@@ -265,6 +270,7 @@ export class Sonarr {
       tvdbId,
       title,
       seasons: sortNumbers([...changes.chosen, ...changes.later, ...changes.found]),
+      knownSeasons: changes.known,
       searching,
       monitorNewItems,
       releasedLaterSeasons: changes.released,
@@ -375,6 +381,10 @@ export class Sonarr {
         monitoredChosen: chosenSeasons,
         released: released?.filter(isUnmonitored) ?? null,
         skipped: choice.laterSeasons ? [] : upcoming.filter(isUnmonitored),
+        known: series.seasons.map((season) => ({
+          season: season.seasonNumber,
+          monitored: season.monitored || unmonitored.includes(season.seasonNumber),
+        })),
         isGone,
         monitorNewItems: series.monitorNewItems,
       };

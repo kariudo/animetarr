@@ -1346,8 +1346,15 @@ describe("movies with Radarr", () => {
     expect(await list(both.baseUrl)).toMatchObject({
       library: { status: "ok" },
       movieLibrary: { status: "ok" },
-      shows: [{ inLibrary: true }, { inLibrary: true }],
+      shows: [{ inLibrary: true, libraryMovie: null }, { inLibrary: true, libraryMovie: "monitored" }],
     });
+    for (const [movie, libraryMovie] of [
+      [{ monitored: false }, "not-monitored"],
+      [{ monitored: false, hasFile: true }, "downloaded"],
+    ] as const) {
+      const one = await fakeRadarr({ onTmdb, library: [{ tmdbId: 55, title: "A", ...movie }] });
+      expect(await list(one.baseUrl)).toMatchObject({ shows: [{}, { inLibrary: true, libraryMovie }] });
+    }
     expect(await list((await fakeRadarr({ onTmdb })).baseUrl, await unusedAddress())).toMatchObject({
       library: { status: "error" },
       movieLibrary: { status: "ok" },

@@ -1,5 +1,5 @@
 // Turns a show from the API into the words that a card shows.
-import type { Category, CorrectedShow, LibrarySeason, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
+import type { Category, CorrectedShow, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
 
 /** A show as the page lists it. */
 export interface ListedShow extends ShowResult {
@@ -178,11 +178,24 @@ export function noteOn({ media, match, isReported }: Pick<ListedShow, "media" | 
   }
 }
 
-/** What to say of a series that is in Sonarr without this season of it. Otherwise empty. */
-export function missingSeason(match: ShowMatch, librarySeason: LibrarySeason | null): string {
+/** What the libraries have of a show. */
+export type InLibrary = Pick<CorrectedShow, "match" | "inLibrary" | "librarySeason" | "libraryMovie">;
+
+/** What to say if a library has something of a show, but doesn't get it now. Otherwise empty. */
+export function missingFrom({ match, inLibrary, librarySeason, libraryMovie }: InLibrary): string {
+  if (!inLibrary) return "";
   const target = seriesOf(match);
-  if (!target || target.season === null || librarySeason === null || librarySeason === "monitored") return "";
-  const { season } = target;
-  const name = seasonName(season).toLowerCase();
-  return librarySeason === "not-listed" ? `In Sonarr without ${name}` : `In Sonarr, but ${name} not monitored`;
+  if (!target) return libraryMovie === "not-monitored" ? "In Radarr, but not monitored there" : "";
+  if (target.season === null) return "Sonarr has the series, but maybe not this season";
+  const name = seasonName(target.season).toLowerCase();
+  switch (librarySeason) {
+    case "awaited":
+      return `Sonarr is waiting for ${name}`;
+    case "not-listed":
+      return `In Sonarr without ${name}`;
+    case "not-monitored":
+      return `In Sonarr, but ${name} not monitored`;
+    default:
+      return "";
+  }
 }

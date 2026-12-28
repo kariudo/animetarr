@@ -265,3 +265,14 @@ footer {
     display: none;
   }
 }
+
+// Room for a finger.
+@media (pointer: coarse) {
+  .later {
+    min-height: 40px;
+  }
+
+  .more {
+    min-width: 40px;
+  }
+}

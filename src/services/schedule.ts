@@ -6,6 +6,7 @@ import {
   anichartMediaSchema,
   type Availability,
   type CorrectedShow,
+  type LibraryMovie,
   type LibrarySeason,
   type LibrarySeries,
   type Season,
@@ -74,7 +75,7 @@ export async function getSeason(
   const [{ shows, music, continuing }, series, movies] = await Promise.all([
     load(),
     readLibrary(() => readSeries(sonarr)),
-    radarr && readLibrary(async () => new Set(await radarr.getAllMovieIds())),
+    radarr && readLibrary(() => readMovies(radarr)),
   ]);
   const library = { series: series.content, movies: movies?.content };
   return {
@@ -95,7 +96,7 @@ export async function getSeason(
 /** What Sonarr and Radarr have. Undefined if that is not known. */
 export interface LibraryIds {
   series?: SeriesLibrary;
-  movies?: Set<number>;
+  movies?: MovieLibrary;
 }
 
 /**
@@ -110,6 +111,7 @@ export function toShowResult(
     match,
     inLibrary: isInLibrary(match.target, library),
     librarySeason: library.series ? findLibrarySeason(match.target, library.series) : null,
+    libraryMovie: match.target?.kind === "movie" ? (library.movies?.get(match.target.tmdbId) ?? null) : null,
   };
 }
 
@@ -124,7 +126,15 @@ function findLibrarySeason(target: MatchTarget | null, library: SeriesLibrary): 
   const series = library.get(target.tvdbId);
   if (!series?.seasons) return null;
   const season = series.seasons.find((one) => one.season === target.season);
-  if (!season) return "not-listed";
+  if (!season) {
+    // Sonarr never monitors the specials by itself when they appear.
+    const isAwaited =
+      target.season > 0 &&
+      series.monitored !== false &&
+      series.monitorNewItems === "all" &&
+      series.status !== "deleted";
+    return isAwaited ? "awaited" : "not-listed";
+  }
   // Nothing is downloaded for a series that isn't monitored itself.
   return season.monitored && series.monitored !== false ? "monitored" : "not-monitored";
 }
@@ -175,6 +185,19 @@ export type SeriesLibrary = ReadonlyMap<number, LibrarySeries>;
 
 export async function readSeries(sonarr: Sonarr): Promise<SeriesLibrary> {
   return new Map((await sonarr.getLibrary()).map((one) => [one.tvdbId, one]));
+}
+
+/** The movies in Radarr, by TMDB id. */
+export type MovieLibrary = ReadonlyMap<number, LibraryMovie>;
+
+export async function readMovies(radarr: Radarr): Promise<MovieLibrary> {
+  const movies = await radarr.getLibrary();
+  return new Map(
+    movies.map(({ tmdbId, hasFile, monitored }) => [
+      tmdbId,
+      hasFile ? "downloaded" : monitored ? "monitored" : "not-monitored",
+    ])
+  );
 }
 
 async function readLibrary<T>(read: () => Promise<T>): Promise<{ status: Availability; content?: T }> {

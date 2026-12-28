@@ -45,6 +45,12 @@ import {
       background: none;
       cursor: pointer;
     }
+    @media (pointer: coarse) {
+      button {
+        min-width: 40px;
+        min-height: 40px;
+      }
+    }
     button:hover {
       text-decoration: underline;
     }

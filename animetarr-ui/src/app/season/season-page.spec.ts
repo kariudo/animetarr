@@ -127,9 +127,11 @@ describe("a card", () => {
     expect(states[0]).not.toContain("but");
     expect(states[1]).toContain("In Sonarr, but season 2 not monitored");
     expect(states[2]).toContain("In Sonarr without season 3");
-    expect([app.find("Add Whole"), app.find("Add Unknown")]).toEqual([undefined, undefined]);
+    expect(app.find("Add Whole")).toBeUndefined();
     expect([app.find("Add season 2 of Listed"), app.find("Add season 3 of New")]).not.toContain(undefined);
-    expect(states[3]).not.toContain("but");
+    // It may be one that Sonarr lacks.
+    expect(states[3]).toContain("Sonarr has the series, but maybe not this season");
+    expect(app.find("Add Unknown")).toBeDefined();
     expect(app.text()).not.toContain("Adding");
   });
 

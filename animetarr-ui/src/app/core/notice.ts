@@ -13,6 +13,8 @@ export interface NoticeData {
   message: string;
   /** What the button says that does something about it. */
   action: string;
+  /** Dismiss it without doing that. */
+  decline: () => void;
 }
 
 /** A notice with something to do, and a way to dismiss it. */
@@ -25,7 +27,7 @@ export interface NoticeData {
       <button mat-button matSnackBarAction type="button" (click)="notice.dismissWithAction()">
         {{ data.action }}
       </button>
-      <button mat-icon-button class="dismiss" type="button" aria-label="Dismiss" (click)="notice.dismiss()">
+      <button mat-icon-button class="dismiss" type="button" aria-label="Dismiss" (click)="data.decline()">
         <mat-icon svgIcon="close" />
       </button>
     </span>

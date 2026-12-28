@@ -29,7 +29,7 @@ import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { MoviePicker, Patience } from "./moviePicker";
 import { type Radarr, radarrNotConfigured } from "./radarr";
 import { Recent } from "./recent";
-import { type LibraryIds, readSeries, toShowResult } from "./schedule";
+import { type LibraryIds, readMovies, readSeries, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
 import { ShowLookup } from "./showLookup";
 import {
@@ -326,7 +326,7 @@ export class Corrections {
     const { sonarr, radarr } = this.services;
     const [series, movies] = await Promise.all([
       this.soonEnough(readSeries(sonarr)),
-      radarr && this.soonEnough(radarr.getAllMovieIds().then((all) => new Set(all))),
+      radarr && this.soonEnough(readMovies(radarr)),
     ]);
     return { series, movies };
   }

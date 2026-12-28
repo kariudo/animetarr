@@ -376,14 +376,14 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 - `media.category` is `series`, `web-series`, `ova`, `movie`, `short`, `special`, `music`, or `unknown` for shows that were announced without a format. A short is anything but a movie with episodes of less than 15 minutes.
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
-- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
+- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored), `not-listed`, or `awaited` if it isn't listed yet but Sonarr will monitor it once it is, since it follows the series. `libraryMovie` tells whether Radarr has `downloaded` a movie, or else whether it is `monitored` or `not-monitored`. They are null if that is not known.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
 What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
 
 ### Adding to Sonarr
 
-The "Add" button of the UI adds the season that the show is, has Sonarr search for it, and gets later seasons too. If it isn't known which season that is, or if it is one of the specials, you are asked what to add. The UI also offers later seasons that have already aired, and to wait for a season that TheTVDB doesn't have yet.
+The "Add" button of the UI adds the season that the show is, has Sonarr search for it, and gets later seasons too. If it isn't known which season that is, or if it is one of the specials, you are asked what to add. The UI also offers later seasons that have already aired, and to wait for a season that TheTVDB doesn't have yet. Sonarr can only do that by getting every later season too, so the button says so if you chose otherwise. While it waits, the card says so, and "Look again" asks TheTVDB for the season.
 
 For scripts, `POST /series` takes a `tvdbId` and one of these:
 
@@ -393,7 +393,7 @@ For scripts, `POST /series` takes a `tvdbId` and one of these:
 | `"allSeasons": true` | Added with every season monitored and searched, and later ones monitored as they appear. | Every season that isn't monitored yet is monitored and searched. |
 | neither | As `allSeasons`. | Refused. |
 
-**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
+**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. `knownSeasons` has every season that Sonarr has now, and whether it monitors them. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
 
 - `"laterSeasons": false` adds only the season itself. That is also the default for the specials.
 - A series that is there already keeps its own setting, Monitor New Seasons, unless you send `"laterSeasons": true`. If it follows later seasons already, but one that has not aired is unmonitored, that stays so, since it may be on purpose. The reply says so, and has `"offerLaterSeasons": true`.

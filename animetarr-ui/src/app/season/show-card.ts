@@ -32,7 +32,7 @@ import {
   categoryLabel,
   factsOf,
   type ListedShow,
-  missingSeason,
+  missingFrom,
   needsReview,
   seasonName,
   seriesOf,
@@ -76,8 +76,11 @@ export class ShowCard {
   protected readonly trailerLink = computed(() => trailerLinkOf(this.media()));
   protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
-  protected readonly missing = computed(() =>
-    missingSeason(this.show().match, this.addShow.librarySeasonOf(this.show()))
+  private readonly inLibraryNow = computed(() => this.addShow.libraryOf(this.show()));
+  protected readonly missing = computed(() => missingFrom(this.inLibraryNow()));
+  /** Whether it is in Sonarr's hands, unless someone wants to know at once. */
+  protected readonly isAwaited = computed(
+    () => this.inLibraryNow().librarySeason === "awaited" && !this.hasToAsk()
   );
   protected readonly library = computed(() =>
     this.show().match.target?.kind === "movie" ? "Radarr" : "Sonarr"
@@ -104,7 +107,7 @@ export class ShowCard {
     const season = seriesOf(this.show().match)?.season ?? 0;
     const state = this.addState();
     const canAdd = state === "possible" || state === "adding";
-    return canAdd && season > 1 && !this.hasToAsk() ? this.wantsLater() : undefined;
+    return canAdd && season > 1 && !this.hasToAsk() && !this.isAwaited() ? this.wantsLater() : undefined;
   });
   /** What the button adds. */
   protected readonly usual = computed(() => {
@@ -122,6 +125,7 @@ export class ShowCard {
   private coverTimer?: ReturnType<typeof setTimeout>;
 
   private readonly addParts = viewChild<string, ElementRef<HTMLElement>>("addParts", { read: ElementRef });
+  private readonly missingText = viewChild<string, ElementRef<HTMLElement>>("missingText", { read: ElementRef });
   private readonly inLibrary = viewChild<string, ElementRef<HTMLElement>>("inLibrary", { read: ElementRef });
 
   constructor() {
@@ -130,10 +134,11 @@ export class ShowCard {
     // The buttons disappear once the show was added, and the focus with it. So
     // someone who uses a keyboard would have to start again from the top.
     effect(() => {
-      if (this.addState() !== "in-library") return;
+      const state = this.addState();
+      if (state !== "in-library" && state !== "impossible") return;
       const buttons = untracked(this.addParts)?.nativeElement;
       if (!buttons?.contains(document.activeElement)) return;
-      afterNextRender(() => this.inLibrary()?.nativeElement.focus(), { injector });
+      afterNextRender(() => (this.inLibrary() ?? this.missingText())?.nativeElement.focus(), { injector });
     });
   }
 
@@ -150,6 +155,7 @@ export class ShowCard {
   protected async add(): Promise<void> {
     if (this.addShow.problemWith(this.show())) return;
     if (this.hasToAsk()) await this.fix(true);
+    else if (this.isAwaited()) await this.addShow.lookAgain(this.show());
     else await this.addShow.add(this.show(), this.usual());
   }
 

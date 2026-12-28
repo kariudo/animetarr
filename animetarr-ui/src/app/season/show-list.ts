@@ -3,7 +3,7 @@
 import type { Category, Country, Media, Preferences, ShowMatch, Sort, Tab } from "@api";
 
 import { headingOf } from "./heading";
-import { type ListedShow, missingSeason, needsReview } from "./show-view";
+import { type ListedShow, missingFrom, needsReview } from "./show-view";
 
 /** The tabs, in order. */
 export const TABS: readonly { key: Tab; name: string; one: string; many: string }[] = [
@@ -131,8 +131,7 @@ function viewOf(show: ListedShow): View | undefined {
 }
 
 /** Whether the library already gets it, as far as that was known when the season was loaded. */
-const isAdded = ({ match, inLibrary, librarySeason }: ListedShow) =>
-  inLibrary === true && !missingSeason(match, librarySeason);
+const isAdded = (show: ListedShow) => show.inLibrary === true && !missingFrom(show);
 
 /** Without what people leave out when they type: accents, capitals and punctuation. */
 const simplify = (text: string) =>

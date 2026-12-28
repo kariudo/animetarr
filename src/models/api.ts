@@ -24,7 +24,7 @@ export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
 export type { Country, Preferences, Sort, Tab } from "./Preferences";
-export type { Availability, CorrectedShow, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
+export type { Availability, CorrectedShow, LibraryMovie, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 

@@ -36,9 +36,13 @@ export type ShowMatch =
 
 /**
  * Whether Sonarr looks for the episodes of a season. `not-listed`: it knows the
- * series, but not (yet) this season of it.
+ * series, but not (yet) this season of it. `awaited`: the same, but it will
+ * monitor the season once TheTVDB lists it, since it follows the series.
  */
-export type LibrarySeason = "monitored" | "not-monitored" | "not-listed";
+export type LibrarySeason = "monitored" | "not-monitored" | "not-listed" | "awaited";
+
+/** What Radarr does about a movie that it has. It never downloads one that is `not-monitored`. */
+export type LibraryMovie = "downloaded" | "monitored" | "not-monitored";
 
 export interface ShowResult {
   /** The show as AniList describes it, which is what identifies it. */
@@ -51,6 +55,8 @@ export interface ShowResult {
    * not in the library, or if the season or its state is not known.
    */
   librarySeason: LibrarySeason | null;
+  /** The same for a movie. Null if it is not in the library, or for a series. */
+  libraryMovie: LibraryMovie | null;
   /**
    * It started in an earlier season, `media.season` of `media.seasonYear`, and
    * still goes on. Only listed if asked for with `?continuing=true`.

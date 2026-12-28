@@ -106,7 +106,8 @@ describe("the seasons that are added", () => {
     wanted.dispatchEvent(new Event("change"));
     await settle();
     await app.click("Add");
-    await app.answer(seasonsAdded(9, { seasons: [1, 2] }));
+    const known = [0, 1, 2].map((one) => ({ season: one, monitored: one > 0 }));
+    await app.answer(seasonsAdded(9, { seasons: [1, 2], knownSeasons: known }));
     expect(app.query("article")?.textContent).toContain("In Sonarr, but specials not monitored");
     expect(app.find("Add Frieren, specials")).toBeDefined();
   });
@@ -136,7 +137,8 @@ describe("the seasons that are added", () => {
   it("can be completed with later ones that have aired, one by one", async () => {
     const app = await openSeason([sequel(), show(2, "The next", matched(9, "Frieren", 3))]);
     await app.click("Add Frieren, season 2");
-    await app.answer(seasonsAdded(9, { seasons: [2], releasedLaterSeasons: [3, 4], message: "Added it." }));
+    const known = [2, 3, 4].map((one) => ({ season: one, monitored: one === 2 }));
+    await app.answer(seasonsAdded(9, { seasons: [2], knownSeasons: known, releasedLaterSeasons: [3, 4], message: "Added it." }));
     await app.click("Add seasons 3 and 4");
     expect(app.find("Adding Frieren, season 3")).toBeDefined();
     expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toEqual({ tvdbId: 9, season: 3, laterSeasons: true });
@@ -167,6 +169,45 @@ describe("a season that can't be added yet", () => {
     const body = await app.answer(seasonsAdded(9, { outcome: "waiting", seasons: [], message: "It is not there yet." }));
     expect(body).toEqual({ tvdbId: 9, season: 2, laterSeasons: true, waitForSeason: true });
     expect(app.text()).toContain("It is not there yet.");
+    // Which is no failure.
+    expect(app.query("article")?.textContent).toContain("Sonarr is waiting for season 2");
+    expect(app.find("Add season 2 of Frieren")).toBeUndefined();
+    expect(app.find("Choose the seasons of Frieren, season 2")).toBeUndefined();
+    expect(app.query("input[type=checkbox]")).toBeNull();
+  });
+
+  it.each(["Only season 2", undefined])("says first that waiting gets later seasons too, if they were not wanted", async (plan) => {
+    const app = await openSeason([sequel()]);
+    if (plan) {
+      await app.click("Choose the seasons of Frieren, season 2");
+      await app.click(plan);
+    } else {
+      document.querySelector<HTMLInputElement>("input[type=checkbox]")?.click();
+      await settle();
+      await app.click("Add Frieren, season 2");
+    }
+    const refused = { message: "Sonarr doesn't have season 2.", code, seasons: [1], canWait: true };
+    expect(await app.answer(refused, 409)).toMatchObject({ laterSeasons: false });
+    expect(app.text()).toContain("To wait for it, Sonarr has to get every season that TheTVDB lists from now on.");
+    expect(app.find("Wait for it")).toBeUndefined();
+    app.http.expectNone("/series");
+    await app.click("Wait, and get later seasons");
+    expect(await app.answer(seasonsAdded(9, { outcome: "waiting", seasons: [] }))).toMatchObject({
+      laterSeasons: true,
+      waitForSeason: true,
+    });
+  });
+
+  it("is still waited for when the season is loaded again, and can be looked for at once", async () => {
+    const app = await openSeason([show(1, "Frieren", matched(9, "Frieren", 2), true, "awaited")]);
+    expect(app.query("article")?.textContent).toContain("Sonarr is waiting for season 2");
+    app.find("Look again for Frieren, season 2")?.focus();
+    await app.click("Look again for Frieren, season 2");
+    const found = seasonsAdded(9, { outcome: "seasons-added", seasons: [2] });
+    expect(await app.answer(found)).toEqual({ tvdbId: 9, season: 2, waitForSeason: true });
+    expect(app.query("article")?.textContent).toContain("In Sonarr");
+    expect(app.text()).not.toContain("waiting");
+    expect(document.activeElement?.textContent).toContain("In Sonarr");
   });
 
   it("is only explained if waiting is of no use", async () => {
@@ -221,7 +262,16 @@ describe("adding a movie", () => {
     const error = { message: "It is not monitored.", code: "movie-unmonitored" };
     (await app.requestOf("/movies")).flush(error, { status: 409, statusText: "" });
     await app.shows("“A Movie” was not added. It is not monitored.");
-    expect(app.find("Add A Movie")).toBeDefined();
+    expect(app.query("article")?.textContent).toContain("In Radarr, but not monitored there");
+    expect(app.find("Add A Movie")).toBeUndefined();
+  });
+
+  it("says that Radarr does not download one that isn't monitored", async () => {
+    const one = movie(1, "A Movie", matchedMovie("matched", "A Movie"));
+    const app = await openSeason([{ ...one, inLibrary: true, libraryMovie: "not-monitored" }], undefined, "?tab=movies");
+    expect(app.query("article")?.textContent).toContain("In Radarr, but not monitored there");
+    expect(app.query(".in-library")).toBeNull();
+    expect(app.find("Add A Movie")).toBeUndefined();
   });
 
   it("does not depend on Sonarr", async () => {
@@ -272,4 +322,87 @@ describe("when the list leaves out what was added", () => {
     await app.click("Add season 3");
     expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toMatchObject({ season: 3 });
   });
+});
+
+describe("what is known of a library", () => {
+  const other = () => show(2, "The next", matched(9, "Frieren", 3));
+  const cards = () => [...document.querySelectorAll("article")].map((card) => card.textContent.replace(/\s+/g, " "));
+
+  it("goes for every card of a series after one was added", async () => {
+    const app = await openSeason([sequel(), other(), show(3, "Extra", matched(9, "Frieren", 4))]);
+    await app.click("Add Frieren, season 2");
+    const known = [1, 2, 3].map((one) => ({ season: one, monitored: one === 2 }));
+    await app.answer(seasonsAdded(9, { seasons: [2], knownSeasons: known }));
+    expect(cards()[0]).toMatch(/In Sonarr\s*$/);
+    expect(cards()[1]).toContain("In Sonarr, but season 3 not monitored");
+    expect(cards()[2]).toContain("Sonarr is waiting for season 4");
+  });
+
+  it("does not take a series for a season that isn't known", async () => {
+    const app = await openSeason([show(1, "Frieren", matched(9, "Frieren", null), true)], undefined, "?added=hide");
+    expect(cards()[0]).toContain("Sonarr has the series, but maybe not this season");
+    await app.click("Add Frieren");
+    await app.requestOf("/matches/1/candidates");
+  });
+
+  it("is replaced when the season is loaded again", async () => {
+    const app = await openSeason([sequel()]);
+    await app.click("Add Frieren, season 2");
+    await app.answer(seasonsAdded(9, { seasons: [2] }));
+    expect(cards()[0]).toMatch(/In Sonarr\s*$/);
+    // The series is deleted in Sonarr meanwhile.
+    await app.click("Next season: Winter 2027");
+    (await app.requestOf("/seasons/2027/winter")).flush(season([]));
+    await settle();
+    await app.click("Previous season: Fall 2026");
+    (await app.requestOf("/seasons/2026/fall")).flush(season([sequel()]));
+    await settle();
+    expect(app.find("Add Frieren, season 2")).toBeDefined();
+  });
+
+  it("stays if a season that is still loading was asked for before", async () => {
+    const app = await openSeason([sequel()]);
+    await app.click("Add Frieren, season 2");
+    await app.click("Next season: Winter 2027");
+    await app.answer(seasonsAdded(9, { seasons: [2] }));
+    (await app.requestOf("/seasons/2027/winter")).flush(season([sequel()]));
+    await settle();
+    expect(cards()[0]).toMatch(/In Sonarr\s*$/);
+  });
+
+  it("is not made up from an answer that isn't the server's", async () => {
+    const app = await openSeason([sequel()]);
+    await app.click("Add Frieren, season 2");
+    await app.answer({ message: "Welcome" });
+    expect(app.text()).toContain("It is not known whether “Frieren, season 2” was added.");
+    expect(app.find("Add Frieren, season 2")).toBeDefined();
+  });
+});
+
+it("comes back to an offer once something else was said", async () => {
+  const app = await openSeason([sequel(), show(2, "Other", matched(8, "Other"))]);
+  await app.click("Add Frieren, season 2");
+  await app.answer(seasonsAdded(9, { seasons: [2], releasedLaterSeasons: [3], message: "Added Frieren." }));
+  await app.click("Add Other");
+  await app.answer({ message: "Sonarr refused it." }, 422);
+  await app.shows("Sonarr refused it.");
+  expect(app.find("Add season 3")).toBeUndefined();
+  await app.click("Dismiss");
+  await app.click("Add season 3");
+  expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toMatchObject({ tvdbId: 9, season: 3 });
+});
+
+it("forgets an offer that was declined, or that is of no use any more", async () => {
+  const app = await openSeason([sequel(), show(2, "Frieren", matched(9, "Frieren", 3))]);
+  const known = [2, 3].map((one) => ({ season: one, monitored: one === 2 }));
+  await app.click("Add Frieren, season 2");
+  await app.answer(seasonsAdded(9, { seasons: [2], knownSeasons: known, releasedLaterSeasons: [3], message: "Added it." }));
+  await app.click("Add season 3 of Frieren");
+  await app.answer({ message: "Sonarr is busy.", code: "series-busy" }, 503);
+  await app.click("Try again");
+  await app.answer(seasonsAdded(9, { seasons: [3], knownSeasons: known.map((one) => ({ ...one, monitored: true })), offerLaterSeasons: true }));
+  await app.click("Dismiss");
+  await settle();
+  expect(app.find("Add season 3")).toBeUndefined();
+  expect(app.find("Dismiss")).toBeUndefined();
 });

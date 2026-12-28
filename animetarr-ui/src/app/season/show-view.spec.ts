@@ -1,4 +1,4 @@
-import type { ShowMatch } from "@api";
+import type { LibraryMovie, LibrarySeason, ShowMatch } from "@api";
 import { describe, expect, it } from "vitest";
 
 import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
@@ -6,7 +6,7 @@ import {
   descriptionOf,
   factsOf,
   type ListedShow,
-  missingSeason,
+  missingFrom,
   noteOn,
   REPORTED,
   startOf,
@@ -113,9 +113,16 @@ describe("the note on a match", () => {
 
   it("tells a series without this season from one with it", () => {
     const target = matched(1, "A", 2);
-    expect(missingSeason(target, "not-listed")).toBe("In Sonarr without season 2");
-    expect(missingSeason(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
-    expect(missingSeason(matched(1, "A", 0), "not-monitored")).toBe("In Sonarr, but specials not monitored");
-    expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
+    const say = (match: ShowMatch, librarySeason: LibrarySeason | null, libraryMovie: LibraryMovie | null = null) =>
+      missingFrom({ match, inLibrary: true, librarySeason, libraryMovie });
+    expect(say(target, "not-listed")).toBe("In Sonarr without season 2");
+    expect(say(target, "awaited")).toBe("Sonarr is waiting for season 2");
+    expect(say(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
+    expect(say(matched(1, "A", 0), "not-monitored")).toBe("In Sonarr, but specials not monitored");
+    expect([say(target, "monitored"), say(target, null)]).toEqual(["", ""]);
+    expect(say(matched(1, "A", null), null)).toBe("Sonarr has the series, but maybe not this season");
+    expect(say(matchedMovie("matched"), null, "not-monitored")).toBe("In Radarr, but not monitored there");
+    expect([say(matchedMovie("matched"), null, "downloaded"), say(matchedMovie("matched"), null)]).toEqual(["", ""]);
+    expect(missingFrom({ match: target, inLibrary: false, librarySeason: null, libraryMovie: null })).toBe("");
   });
 });

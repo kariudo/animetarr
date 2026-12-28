@@ -126,8 +126,9 @@ export class SeasonPage {
       this.hasMovies() ? movies : "",
     ].filter((text) => text !== "");
   });
-  private readonly libraryError = computed(
-    () => this.store.libraryError() || this.store.movieLibraryError()
+  /** Whether one of them could not say what it has when the season was loaded. */
+  private readonly isLibraryUnknown = computed(
+    () => this.store.libraryError() !== "" || this.store.movieLibraryError() !== ""
   );
   private readonly hasProblem = computed(
     () => this.connections.sonarrProblem() !== "" || this.connections.radarrProblem() !== ""
@@ -183,7 +184,7 @@ export class SeasonPage {
     effect(() => {
       const hasProblem = this.hasProblem();
       // They work again, so they can say what they have.
-      if (hadProblem && !hasProblem && untracked(this.libraryError)) this.store.reload();
+      if (hadProblem && !hasProblem && untracked(this.isLibraryUnknown)) this.store.reload();
       hadProblem = hasProblem;
     });
     effect((onCleanup) => {
@@ -200,7 +201,7 @@ export class SeasonPage {
     const hadProblem = this.hasProblem();
     await this.connections.load(true);
     // Otherwise, it is loaded again once the problem is over.
-    if (this.libraryError() && !hadProblem) this.store.reload();
+    if (this.isLibraryUnknown() && !hadProblem) this.store.reload();
   }
 
   protected correct(show: CorrectedShow): void {

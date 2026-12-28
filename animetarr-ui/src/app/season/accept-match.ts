@@ -78,7 +78,7 @@ export class AcceptMatch {
     }
     const link = matchLinkOf(accepted.match);
     const match = `“${link?.title ?? ""}”${link?.season ? `, ${link.season}` : ""}`;
-    if (await this.notices.offer(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, title);
+    if (await this.notices.offerBriefly(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, title);
   }
 
   /** Leave a show out of the list. It keeps its match. */
@@ -89,7 +89,7 @@ export class AcceptMatch {
     const hidden = await this.save(show, this.api.changeMatch(id, { state: "hidden" }), `${title} was not hidden.`);
     if (!hidden) return;
     this.changes.next({ show: hidden, isUndone: false, isFromKeyboard: false });
-    if (!(await this.notices.offer(`${title} is hidden now.`, "Undo", UNDO_MS))) return;
+    if (!(await this.notices.offerBriefly(`${title} is hidden now.`, "Undo", UNDO_MS))) return;
     const shown = await this.save(show, this.api.changeMatch(id, { state: "unhide" }), `${title} is still hidden.`);
     if (shown) this.changes.next({ show: shown, isUndone: true, isFromKeyboard: false });
   }
