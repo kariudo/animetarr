@@ -123,7 +123,13 @@ const server = createServer(
     radarr,
     corrections: new Corrections({ anilist, tvdb, matcher, overrides, blocks, sonarr, radarr, kv }),
     kv,
-    status: new StatusService({ sonarr, radarr, tvdb: tvdbCalls, anilist: anilistCalls }),
+    status: new StatusService({
+      sonarr,
+      radarr,
+      tvdb: tvdbCalls,
+      anilist: anilistCalls,
+      dataLifetime: storage.lifetime,
+    }),
   })
 );
 server.on("error", (error) => {

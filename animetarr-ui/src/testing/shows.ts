@@ -206,5 +206,6 @@ const fine = { state: "connected", reason: null, lastChecked: "2026-12-27T12:00:
 
 export function connections(overrides: Partial<Status> = {}): Status {
   const radarr = { state: "not-configured", reason: "Radarr is not set up.", lastChecked: null } as const;
-  return { sonarr: { ...fine, version: "4.0.1" }, radarr, tvdb: fine, anilist: fine, ...overrides };
+  const services = { sonarr: { ...fine, version: "4.0.1" }, radarr, tvdb: fine, anilist: fine };
+  return { dataLifetime: "lasting", ...services, ...overrides };
 }

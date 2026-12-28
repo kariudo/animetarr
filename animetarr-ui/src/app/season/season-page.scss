@@ -51,47 +51,6 @@ h1 {
   color: var(--mat-sys-on-surface-variant);
 }
 
-.banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  color: var(--mat-sys-on-surface-variant);
-  background: var(--app-quiet-surface);
-
-  mat-icon {
-    flex: none;
-  }
-
-  p {
-    flex: 1;
-  }
-
-  @media (max-width: 599px) {
-    flex-wrap: wrap;
-
-    p {
-      // Leaves room for the icon, but not for the button.
-      flex-basis: calc(100% - 36px);
-    }
-
-    button {
-      margin: -8px 0 -4px 24px;
-    }
-  }
-
-  &.warn {
-    color: var(--mat-sys-on-surface);
-    background: var(--app-warn-surface);
-
-    mat-icon {
-      color: var(--app-warn);
-    }
-  }
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));

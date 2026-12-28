@@ -189,6 +189,17 @@ describe("the status of recent calls", () => {
   });
 });
 
+it("tells how long saved data lasts, which the UI warns about", async () => {
+  const services = {
+    sonarr: { check: () => Promise.resolve({ state: "connected" as const, reason: null }) },
+    tvdb: new RecentCalls("TheTVDB"),
+    anilist: new RecentCalls("AniList"),
+  };
+  expect(await new StatusService({ ...services, dataLifetime: "container" }).get()).toMatchObject({
+    dataLifetime: "container",
+  });
+});
+
 describe("Radarr's status", () => {
   const status = (radarr?: { check: () => Promise<Pick<ServiceStatus, "state" | "reason">> }) =>
     new StatusService({
