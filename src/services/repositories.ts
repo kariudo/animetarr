@@ -146,6 +146,22 @@ export class MatchOverrides {
     );
   }
 
+  /** All of them, by AniList id. For many shows this is much faster than one by one. */
+  getAll(): Map<number, MatchOverride> {
+    // Node reads none of them if one has a number that is too large for it.
+    const rows = access(() =>
+      this.db
+        .prepare(
+          `SELECT * FROM match_override
+           WHERE max(anilist_id, ifnull(tvdb_id, 0), ifnull(tvdb_season, 0), ifnull(tmdb_id, 0),
+                     updated_at) <= ?`
+        )
+        .all(Number.MAX_SAFE_INTEGER)
+    );
+    const decisions = rows.flatMap((row) => read(overrideRow, "match_override", () => row) ?? []);
+    return new Map(decisions.map((decision) => [decision.anilistId, decision]));
+  }
+
   /** Save a decision, replacing the earlier one for this AniList entry. */
   set(anilistId: number, decision: MatchDecision): void {
     const previous = decision.state === "hidden" ? decision.previous : undefined;

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { RECORDED } from "../testing/families";
-import { familyOf, type FamilyShow, familyWords, growFamily, startFrom } from "./family";
+import {
+  familyName,
+  familyOf,
+  type FamilyShow,
+  familyWords,
+  growFamily,
+  isCrossover,
+  startFrom,
+} from "./family";
 
 const ONE_PIECE = 21;
 const CONAN = 235;
@@ -204,5 +212,38 @@ describe("familyWords", () => {
     expect(words("The Movie", "The Movie 2")).toEqual([]);
     expect(words("K", "K: Return of Kings", "K: Missing Kings", "K 2")).toEqual([]);
     expect(words("Nisemonogatari", "Owarimonogatari")).toEqual([]);
+  });
+});
+
+describe("what a family is a part of", () => {
+  it("is found through similar titles only", () => {
+    const shows = [
+      show(1, "Pocket Pets Horizons", ["OTHER", 2, "Pocket Pets"], ["OTHER", 3, "Iolite"]),
+      show(2, "Pocket Pets"),
+      show(3, "Iolite"),
+    ];
+    expect(familyOf(1, new Map(shows.map((one) => [one.id, one]))).near).toEqual([2]);
+  });
+
+  it.each([
+    [["Pokémon: To Be a Pokémon Master"], ["pokemon"], "Pokémon"],
+    [["Yu-Gi-Oh!: The Dark Side of Dimensions"], ["yu", "gi", "oh"], "Yu-Gi-Oh!"],
+    [["GANSO! BanG Dream Chan"], ["bang", "dream"], "BanG Dream"],
+    [["Fate/Zero", "Fate/Grand Order"], ["fate"], "Fate"],
+    [["KIRA☆PRECURE", "Precure Miracle Leap", "Yes! Precure 5"], ["precure"], "Precure"],
+    [["Zeta", "Code Geass: Akito the Exiled"], ["geass", "code"], "Code Geass"],
+    [["Zeta"], ["code"], undefined],
+    [["Zeta"], [], undefined],
+  ])("is called what the titles have in common: %s", (titles, english, name) => {
+    expect(familyName(titles, { romaji: [], english })).toBe(name);
+  });
+
+  it.each([
+    ["Conan vs. Kid vs. Yaiba", ["yaiba"], true],
+    ["NARUTO×NINKU", ["naruto"], true],
+    ["Hunter x Hunter: Phantom Rouge", ["hunter", "x"], false],
+    ["Yu-Gi-Oh! ARC-V", ["yu", "gi", "oh"], false],
+  ])("knows a crossover by its title: %s", (title, english, expected) => {
+    expect(isCrossover({ romaji: title, english: null, native: null }, { romaji: [], english })).toBe(expected);
   });
 });

@@ -16,7 +16,13 @@ export interface BlockedBy {
  * `looking-up`, or if that failed, only a part of it may be blocked.
  */
 export type FranchiseLookup =
-  | { status: "complete"; /** An ISO date. */ checkedAt: string }
+  | {
+      status: "complete";
+      /** An ISO date. */
+      checkedAt: string;
+      /** Why it could not be looked up again since then. New shows may be missing. */
+      refreshError?: string;
+    }
   | { status: "looking-up" }
   | { status: "error"; message: string };
 
@@ -57,6 +63,20 @@ export interface CoveredShow {
   isException: boolean;
 }
 
+/**
+ * The franchise that the chosen show is only a part of, for a button such as
+ * "Block all of Pokémon (134)". An entry that starts from the chosen show does
+ * not cover it, so POST the `anilistId` and `name` that are given here.
+ */
+export type WiderFranchise =
+  | {
+      status: "complete";
+      /** Null if there is none, or if the show belongs to several, like a crossover. */
+      franchise: { anilistId: number; name: string; showCount: number } | null;
+    }
+  | { status: "looking-up" }
+  | { status: "error"; message: string };
+
 /** GET /blocks/preview: what an entry that starts from a show covers. */
 export interface BlockPreview {
   anilistId: number;
@@ -70,4 +90,6 @@ export interface BlockPreview {
   shows: CoveredShow[];
   /** What it covers of one season, if that was asked for. */
   inSeason: { year: number; season: Season; shows: CoveredShow[] } | null;
+  /** Ask again while it is `looking-up`. That starts after `lookup` is complete. */
+  wider: WiderFranchise;
 }
