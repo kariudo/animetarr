@@ -12,7 +12,7 @@ import {
   type PreviousDecision,
   matchTargetSchema,
 } from "../models";
-import { type Database, explain, StorageError } from "./db";
+import { type Database, explain, StorageError, withoutWaiting } from "./db";
 
 const id = z.int().positive();
 const time = z.int();
@@ -50,6 +50,14 @@ const overrideRow = z
     return z.NEVER;
   });
 
+/** Text alone is from before there was a time, and often not in English. */
+const storedTitle = z.union([
+  z.object({ title: z.string(), checkedAt: time }),
+  z.string().transform((title) => ({ title, checkedAt: 0 })),
+]);
+
+export type StoredTitle = z.infer<typeof storedTitle>;
+
 /** The user's own decisions, which take precedence over any found match. */
 export class MatchOverrides {
   private readonly titles: KeyValueStore;
@@ -58,14 +66,24 @@ export class MatchOverrides {
     this.titles = new KeyValueStore(db);
   }
 
-  /** What a series or movie that was chosen is called, if that is known. */
-  titleOf(target: MatchTarget): string | null {
-    return this.titles.get(titleKey(target), z.string()) ?? null;
+  /** What a series or movie that was chosen is called, if that is known, and since when. */
+  titleOf(target: MatchTarget): StoredTitle | undefined {
+    return this.titles.get(titleKey(target), storedTitle);
   }
 
   /** Remember it, so that a season can be shown without looking up each choice. */
   setTitle(target: MatchTarget, title: string): void {
-    this.titles.set(titleKey(target), title);
+    this.titles.set(titleKey(target), { title, checkedAt: Date.now() });
+  }
+
+  /**
+   * Replace a title that was looked up again, unless another one was stored
+   * meanwhile. Nobody waits for it, so it fails at once if the database is in use.
+   */
+  renewTitle(target: MatchTarget, title: string, old: StoredTitle): void {
+    const now = this.titleOf(target);
+    if (now?.title !== old.title || now.checkedAt !== old.checkedAt) return;
+    withoutWaiting(this.db, () => this.setTitle(target, title));
   }
 
   get(anilistId: number): MatchOverride | undefined {
@@ -115,7 +133,7 @@ export class MatchOverrides {
   }
 }
 
-function titleKey(target: MatchTarget): string {
+export function titleKey(target: MatchTarget): string {
   return `match-title:${target.kind}:${target.kind === "series" ? target.tvdbId : target.tmdbId}`;
 }
 

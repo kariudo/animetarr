@@ -10,6 +10,7 @@ import {
   Format,
   type MatchCandidate,
   type MatchOverride,
+  type MatchTarget,
   type ShowMatch,
   type TVDBSeriesDetails,
 } from "../models";
@@ -34,7 +35,8 @@ import {
   UNCONFIRMED_EXTRA,
   UNKNOWN_SEASON,
 } from "./scoring";
-import { matchMovie } from "./movies";
+import { ChosenTitles } from "./chosenTitles";
+import { matchMovie, type MovieSources, titleOf } from "./movies";
 import { SharedWork } from "./sharedWork";
 import { normalizeTitle, plainTitle } from "./titles";
 import type { Radarr } from "./radarr";
@@ -44,7 +46,7 @@ import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
  * Identifies the rules below and in scoring.ts, movies.ts, titles.ts and airDates.ts.
  * Change it with them, so that matches made by the old rules are not used.
  */
-export const MATCHER_VERSION = "3";
+export const MATCHER_VERSION = "4";
 
 const CONFIDENCE = {
   override: 100,
@@ -99,12 +101,23 @@ export interface MatcherServices {
 
 export class Matcher {
   private readonly matching = new SharedWork<ShowMatch>();
+  private readonly titles: ChosenTitles;
 
   /** @param threshold Matches with a lower confidence need to be reviewed. */
   constructor(
     private readonly services: MatcherServices,
     readonly threshold: number
-  ) {}
+  ) {
+    this.titles = new ChosenTitles(services.overrides, () => {
+      const outages = newOutages();
+      return (show, target, signal) => this.lookUpTitle(show, target, new Asking(outages, signal));
+    });
+  }
+
+  /** End what runs in the background. Call this before the database is closed. */
+  stop(): void {
+    this.titles.stop();
+  }
 
   /**
    * Match every show of a season. A show that can't be looked up gets an error
@@ -117,6 +130,9 @@ export class Matcher {
     const { overrides } = this.services;
     const decisions = shows.map(({ id }) => overrides.get(id));
     const others = shows.filter((_, index) => !decisions[index]);
+    for (const [index, decision] of decisions.entries()) {
+      if (decision?.state === "matched") this.titles.refresh(shows[index], decision.target);
+    }
     const found = await this.matchUndecided(others, signal);
     // A decision may have been saved or removed while the others were found.
     const isCurrent = shows.every(
@@ -129,9 +145,32 @@ export class Matcher {
 
   private fromOverride(override: MatchOverride): ShowMatch {
     const match = fromOverride(override);
-    return match.status === "matched"
-      ? { ...match, title: this.services.overrides.titleOf(match.target) }
-      : match;
+    return match.status === "matched" ? { ...match, title: this.titles.get(match.target) } : match;
+  }
+
+  private async lookUpTitle(show: AnichartMedia, target: MatchTarget, asking: Asking) {
+    if (target.kind === "series") {
+      const series = await new LookUp(this.services.tvdb, asking).series(target.tvdbId);
+      // Without the translations, the title may not be the English one.
+      return { isKnown: !series || !!series.translations, title: series && fromDetails(series).title };
+    }
+    const { radarr, find, nameInEnglish } = this.movieSources(asking);
+    const title = radarr
+      ? (await radarr.get(target.tmdbId))?.title
+      : await titleOf(show, await find(target.tmdbId), nameInEnglish);
+    return { isKnown: true, title };
+  }
+
+  private movieSources(asking: Asking): MovieSources {
+    const { tvdb, radarr } = this.services;
+    return {
+      find: (tmdbId) => asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal)),
+      nameInEnglish: (id) => asking.guard((signal) => tvdb.getEnglishMovieName(id, signal)),
+      radarr: radarr && {
+        get: (tmdbId) => asking.guard((signal) => radarr.getMovie(tmdbId, signal), "radarr"),
+        search: (title) => asking.guard((signal) => radarr.searchMovies(title, signal), "radarr"),
+      },
+    };
   }
 
   /** What the scores are based on, for scoring other series in the same way. */
@@ -153,7 +192,7 @@ export class Matcher {
   private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
     // Each show is shared with every load that lists it, whatever else that
     // lists: another route, or the season that it continues from.
-    const outages = { tvdb: new Outage(), radarr: new Outage() };
+    const outages = newOutages();
     return Promise.all(
       others.map((show) =>
         this.matching.run(
@@ -234,16 +273,10 @@ export class Matcher {
     show: AnichartMedia,
     asking: Asking
   ): Promise<{ match: CachedMatch; isChecked: boolean }> {
-    const { tvdb, radarr, idMap } = this.services;
+    const { tvdb, idMap } = this.services;
     const ids = idMap.get(show.id);
     if (show.format === Format.MOVIE) {
-      return matchMovie(show, ids?.tmdbMovieIds ?? [], {
-        find: (tmdbId) => asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal)),
-        radarr: radarr && {
-          get: (tmdbId) => asking.guard((signal) => radarr.getMovie(tmdbId, signal), "radarr"),
-          search: (title) => asking.guard((signal) => radarr.searchMovies(title, signal), "radarr"),
-        },
-      });
+      return matchMovie(show, ids?.tmdbMovieIds ?? [], this.movieSources(asking));
     }
     const lookUp = new LookUp(tvdb, asking);
     const facts = this.describe(show);
@@ -357,6 +390,8 @@ class Outage {
 }
 
 type Outages = Record<"tvdb" | "radarr", Outage>;
+
+const newOutages = (): Outages => ({ tvdb: new Outage(), radarr: new Outage() });
 
 /**
  * Asks about one show, as long as somebody waits for it and the service has no

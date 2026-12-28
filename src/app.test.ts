@@ -107,6 +107,7 @@ async function start(
     { tvdb: tvdbClient, idMap: new IdMap(kv), overrides, cache: new MatchCache(db, "test") },
     85
   );
+  onTestFinished(() => matcher.stop());
   const sonarrService = new Sonarr(
     { baseUrl: sonarr.baseUrl, apiKey: "sonarr-key", rootFolderPath: "/anime/", ...sonarrSettings },
     quick

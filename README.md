@@ -428,7 +428,7 @@ If it can't be added, the answer has a `code`: `radarr-not-configured` (501), `m
 
 ### Wrong and missing matches
 
-If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.
+The names of series and movies are in English if TheTVDB has an English translation or alias, and otherwise in the original language. If a show has the wrong series or none, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, and matches tend to be right within a day. So help the community, and help yourself and add missing data.
 
 ## TVDB API key
 

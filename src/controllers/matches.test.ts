@@ -202,6 +202,7 @@ async function start(
     },
     85
   );
+  onTestFinished(() => matcher.stop());
   const sonarrClient = new Sonarr(
     { baseUrl: sonarr.baseUrl, apiKey: "k", rootFolderPath: "/anime/", qualityProfileId: "3" },
     quick
