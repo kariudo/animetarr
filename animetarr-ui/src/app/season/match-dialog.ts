@@ -73,7 +73,13 @@ export class MatchDialog {
     return search.message ?? (count === 1 ? "1 result" : `${count} results`);
   });
 
-  protected readonly chosenId = linkedSignal(() => this.suggestions().find(({ isCurrent }) => isCurrent)?.id);
+  /** What the user chose. Nothing that loads later may replace it. */
+  private readonly pickedId = signal<string | undefined>(undefined);
+  /** Whether that was since the last search, whose result is then not chosen by itself. */
+  private hasPickedSinceSearch = false;
+  protected readonly chosenId = computed(
+    () => this.pickedId() ?? this.suggestions().find(({ isCurrent }) => isCurrent)?.id
+  );
   protected readonly chosen = computed(() =>
     [...this.suggestions(), ...this.results()].find(({ id }) => id === this.chosenId())
   );
@@ -123,17 +129,32 @@ export class MatchDialog {
   protected readonly saveError = signal("");
 
   constructor() {
-    // Someone who enters an id or an address has already chosen.
+    // Someone who enters an address, or an id such as "tvdb:424536", has already
+    // chosen. A plain number doesn't count, since it can also be a title.
     effect(() => {
       const search = this.search()?.search;
       const [first] = this.results();
-      if (first && (search?.type === "id" || search?.type === "url")) this.chosenId.set(first.id);
+      if (!first || this.hasPickedSinceSearch) return;
+      if (search?.type === "id" || search?.type === "url") this.pickedId.set(first.id);
     });
+  }
+
+  protected choose(id: string): void {
+    this.pickedId.set(id);
+    this.hasPickedSinceSearch = true;
+  }
+
+  protected chooseSeason(season: number | null): void {
+    const id = this.chosenId();
+    if (id !== undefined) this.choose(id);
+    this.season.set(season);
   }
 
   protected searchFor(query: string): void {
     const trimmed = query.trim();
-    if (trimmed) this.asked.set({ query: trimmed });
+    if (!trimmed) return;
+    this.hasPickedSinceSearch = false;
+    this.asked.set({ query: trimmed });
   }
 
   protected save(): void {

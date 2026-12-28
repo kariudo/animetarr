@@ -98,7 +98,7 @@ export class ShowCard {
     const fixed = await this.fixMatch.open(this.show(), isAdding);
     if (!fixed) return;
     this.corrected.emit(fixed.show);
-    if (fixed.add) await this.addShow.add(fixed.show);
+    if (fixed.add) await this.addShow.add(fixed.show, true);
   }
 
   /** Browsers don't try again, and a lost connection is often back soon. */

@@ -45,13 +45,26 @@ export class AddShow {
     return this.adding().has(series.tvdbId) ? "adding" : "possible";
   }
 
-  /** Add a show whose match is certain, or was confirmed by the user. */
-  async add(show: CorrectedShow): Promise<void> {
+  /**
+   * Add a show whose match is certain, or was confirmed by the user.
+   *
+   * @param isMatchSaved Its match was saved just now, which stays so if the
+   * show can't be added.
+   */
+  async add(show: CorrectedShow, isMatchSaved = false): Promise<void> {
     const series = seriesOf(show.match);
     if (!series || show.match.status !== "matched") return;
-    if (this.problem() || this.stateOf(show) !== "possible") return;
-
     const { main: title } = titleOf(show.media);
+    // Sonarr can have become unavailable while the user was asked.
+    if (this.problem()) {
+      const saved = isMatchSaved ? "The match was saved, but " : "";
+      this.notices.error(`${saved}“${title}” was not added. ${this.problem()}`);
+      return;
+    }
+    const state = this.stateOf(show);
+    if (state === "in-library" || state === "other-seasons") this.notices.info(`“${title}” is in Sonarr already.`);
+    if (state !== "possible") return;
+
     this.adding.update((ids) => new Set(ids).add(series.tvdbId));
     try {
       await firstValueFrom(this.api.addSeries({ tvdbId: series.tvdbId }));
