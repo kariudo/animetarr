@@ -77,9 +77,11 @@ export type StoredText = z.infer<typeof storedText>;
 export class TextStore {
   private readonly kv: KeyValueStore;
   private readonly unwritten: LaterWrites<string>;
+  private readonly writes: CacheWrites;
 
   constructor(db: Database) {
     this.kv = new KeyValueStore(db);
+    this.writes = cacheWritesOf(db);
     this.unwritten = new LaterWrites(
       db,
       `INSERT OR REPLACE INTO kv (key, value, updated_at, expires_at)
@@ -87,12 +89,21 @@ export class TextStore {
     );
   }
 
+  /**
+   * A text that can't be read is one that is not known. A decision of the user
+   * is stored elsewhere, so it still holds without the title.
+   */
   get(target: MatchTarget): StoredText | undefined {
     const key = targetKey(target);
     const unwritten = this.unwritten.get(key);
-    return unwritten
-      ? json.pipe(storedText).parse(unwritten.value)
-      : this.kv.get(key, storedText);
+    if (unwritten) return json.pipe(storedText).parse(unwritten.value);
+    try {
+      return this.kv.get(key, storedText);
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      this.writes.reportUnreadable(error);
+      return undefined;
+    }
   }
 
   /** Save the text of what the user chose. @throws StorageError if that fails. */
@@ -247,7 +258,7 @@ export class MatchCache {
       );
     } catch (error) {
       if (!(error instanceof StorageError)) throw error;
-      this.writes.report(error);
+      this.writes.reportUnreadable(error);
       return undefined;
     }
   }

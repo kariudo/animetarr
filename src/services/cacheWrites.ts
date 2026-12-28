@@ -24,9 +24,11 @@ export type WriteResult = "stored" | "postponed" | "refused";
 export class CacheWrites {
   /** By a clock that nobody can set. */
   private pausedUntil = 0;
-  /** The problem that the log already has. */
+  /** The problem with writing that the log already has. */
   private problem?: string;
   private refusal?: string;
+  /** The same for reading. It stays, because one table can be damaged while others work. */
+  private unreadable?: string;
 
   constructor(private readonly db: Database) {}
 
@@ -47,7 +49,7 @@ export class CacheWrites {
         return "refused";
       }
       this.pausedUntil = performance.now() + PAUSE_MS;
-      this.report(error);
+      this.reportUnwritable(error);
       return "postponed";
     }
     if (this.problem !== undefined) console.log("The database can be written again.");
@@ -55,10 +57,21 @@ export class CacheWrites {
     return "stored";
   }
 
-  /** Log a problem, but only once: it can affect every show of a season. */
-  report(error: StorageError): void {
-    if (this.problem === error.message) return;
+  /** Log that a cache can't be read, but only once: it can affect every show of a season. */
+  reportUnreadable(error: StorageError): void {
+    if (this.unreadable === error.message) return;
+    const isLogged = this.problem === error.message;
+    this.unreadable = error.message;
+    if (!isLogged) this.log(error);
+  }
+
+  private reportUnwritable(error: StorageError): void {
+    if (this.problem === error.message || this.unreadable === error.message) return;
     this.problem = error.message;
+    this.log(error);
+  }
+
+  private log(error: StorageError): void {
     console.warn(`Continuing without the caches in the database. ${error.message}`);
   }
 
