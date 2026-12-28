@@ -104,6 +104,13 @@
       {{ list.views.failed }} not looked up
     </button>
   }
+  @for (view of awayViews; track view.key) {
+    @if (list.views[view.key] && options.view !== view.key) {
+      <button type="button" class="link elsewhere" (click)="browse.filter({ view: view.key }); focusFilters()">
+        {{ list.views[view.key] }} {{ view.name }}
+      </button>
+    }
+  }
   @for (filter of browse.active(); track filter.name) {
     <button
       type="button"

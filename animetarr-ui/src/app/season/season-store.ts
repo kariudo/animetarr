@@ -2,6 +2,7 @@ import { httpResource } from "@angular/common/http";
 import { computed, effect, inject, Injectable, signal, untracked } from "@angular/core";
 import type { CorrectedShow, SeasonResult } from "@api";
 
+import type { BlockChange } from "../blocks/blocking";
 import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
@@ -64,13 +65,16 @@ export class SeasonStore {
     [
       ...(this.result()?.shows ?? []),
       ...(this.earlierResult()?.shows.filter(({ isContinuing }) => isContinuing) ?? []),
-    ].map(
-      (show): ListedShow => ({
-        ...show,
-        isReported: !isDecided(show.match) && this.mismatches.has(show.media),
-      })
-    )
+    ].flatMap((show): ListedShow[] => {
+      const server = show.blockedBy ?? null;
+      const blockedBy = this.blockChanges().reduce((before, { change }) => change(show, before), server);
+      // Its match is only looked up now, so there is nothing to say about it yet.
+      if (server && !blockedBy) return [];
+      return [{ ...show, blockedBy, isReported: !isDecided(show.match) && this.mismatches.has(show.media) }];
+    })
   );
+  /** What the user has blocked, or no longer, since the season was loaded. */
+  private readonly blockChanges = signal<readonly { at: number; change: BlockChange }[]>([]);
   /** Why it is not known what is in Sonarr, or empty. */
   readonly libraryError = computed(() => messageOf(this.result()?.library));
   /** The same for Radarr. */
@@ -98,6 +102,13 @@ export class SeasonStore {
       if (status === "loading" || status === "reloading") start = this.addShow.now();
       else if (status === "resolved") untracked(() => this.addShow.forgetUntil(start));
     });
+    effect(() => {
+      if (this.resource.status() !== "resolved" || this.earlierResource.isLoading()) return;
+      const later = untracked(this.blockChanges).filter(({ at }) => at > start);
+      untracked(() => this.blockChanges.set(later));
+      // They came while it was loading, which can be too late for the server.
+      if (later.length > 0) untracked(() => this.reload());
+    });
     // Those may have been decided in another browser.
     effect(() => {
       const decided = (this.result()?.shows ?? []).filter(({ match }) => isDecided(match));
@@ -117,6 +128,12 @@ export class SeasonStore {
       };
     this.resource.update(correct);
     if (this.earlierResult()) this.earlierResource.update(correct);
+  }
+
+  /** Something was blocked, or no longer. It shows at once, and the server says the rest. */
+  changeBlocks(change: BlockChange): void {
+    this.blockChanges.update((changes) => [...changes, { at: this.addShow.now(), change }]);
+    this.reload();
   }
 
   /** Load the season again, e.g. after an error. */

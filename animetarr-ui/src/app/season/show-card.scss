@@ -107,6 +107,17 @@ h2 {
   letter-spacing: -0.01em;
 }
 
+// Only gets the focus when another card has left.
+h2:focus {
+  outline: none;
+}
+
+h2:focus-visible .title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
 .title {
   display: -webkit-box;
   -webkit-box-orient: vertical;

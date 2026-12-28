@@ -30,11 +30,17 @@
             }}<span class="cdk-visually-hidden"> users</span>
           </p>
         }
-        @if (isCertain()) {
-          <app-match-menu [show]="show()" (fix)="fix()" (hide)="acceptMatch.hide(show())" (about)="dialogs.openDetails(show(), true)" />
+        @if (!show().blockedBy) {
+          <app-match-menu
+            [show]="show()"
+            (fix)="fix()"
+            (hide)="acceptMatch.hide(show())"
+            (block)="block.emit()"
+            (about)="dialogs.openDetails(show(), true)"
+          />
         }
       </div>
-      <h2 [id]="'show-' + media().id">
+      <h2 #title tabindex="-1" [id]="'show-' + media().id">
         <span class="title">{{ heading().title }}</span>
         @if (heading().season; as season) {
           &ngsp;<span class="season" [class.unknown]="heading().isSeasonUnknown">{{ season }}</span>
@@ -51,7 +57,9 @@
       </p>
     </header>
 
-    @if (!isCertain()) {
+    @if (show().blockedBy) {
+      <app-block-note [show]="show()" />
+    } @else if (!isCertain()) {
       <app-match-note [show]="show()" (fix)="fix()" />
     }
 

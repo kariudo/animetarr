@@ -4,6 +4,7 @@ import { DomSanitizer } from "@angular/platform-browser";
 
 import add from "../../icons/add.svg" with { loader: "text" };
 import arrowBack from "../../icons/arrow_back.svg" with { loader: "text" };
+import block from "../../icons/block.svg" with { loader: "text" };
 import brightnessAuto from "../../icons/brightness_auto.svg" with { loader: "text" };
 import checkCircle from "../../icons/check_circle.svg" with { loader: "text" };
 import chevronLeft from "../../icons/chevron_left.svg" with { loader: "text" };
@@ -42,6 +43,7 @@ import warning from "../../icons/warning.svg" with { loader: "text" };
 const ICONS = {
   add,
   "arrow-back": arrowBack,
+  block,
   "check-circle": checkCircle,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
