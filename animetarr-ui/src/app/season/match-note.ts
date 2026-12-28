@@ -1,17 +1,18 @@
 import { Component, computed, input, output, signal } from "@angular/core";
 import { MatIconModule } from "@angular/material/icon";
+import { MatTooltipModule } from "@angular/material/tooltip";
 
-import { type ListedShow, noteOn, titleOf } from "./show-view";
+import { type ListedShow, needsReview, noteOn, titleOf } from "./show-view";
 
 let nextId = 0;
 
 /** Says what a show is matched to, how sure that is and why. */
 @Component({
   selector: "app-match-note",
-  imports: [MatIconModule],
+  imports: [MatIconModule, MatTooltipModule],
   template: `
     @let content = note();
-    <p [class]="content.tone">
+    <p [class]="content.tone" [class.certain]="isCertain()">
       @if (content.icon; as icon) {
         <mat-icon [svgIcon]="icon" aria-hidden="true" />
       }
@@ -40,9 +41,21 @@ let nextId = 0;
           }}<span class="cdk-visually-hidden"> {{ title() }}</span>
         </button>
       }
-      <button type="button" (click)="fix.emit()">
-        Fix match<span class="cdk-visually-hidden"> of {{ title() }}</span>
-      </button>
+      @if (isCertain()) {
+        <button
+          class="edit"
+          type="button"
+          matTooltip="Fix match"
+          [attr.aria-label]="'Fix match of ' + title()"
+          (click)="fix.emit()"
+        >
+          <mat-icon svgIcon="edit" />
+        </button>
+      } @else {
+        <button type="button" (click)="fix.emit()">
+          Fix match<span class="cdk-visually-hidden"> of {{ title() }}</span>
+        </button>
+      }
     </div>
     <ul [id]="id" [hidden]="!isOpen()">
       @for (reason of content.reasons; track $index) {
@@ -59,5 +72,9 @@ export class MatchNote {
   protected readonly id = `match-reasons-${nextId++}`;
   protected readonly isOpen = signal(false);
   protected readonly note = computed(() => noteOn(this.show()));
+  /** Then there is nothing to do, so it is not in the way. */
+  protected readonly isCertain = computed(
+    () => this.show().match.status === "matched" && !needsReview(this.show())
+  );
   protected readonly title = computed(() => titleOf(this.show().media).main);
 }

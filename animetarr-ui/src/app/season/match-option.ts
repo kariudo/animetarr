@@ -4,6 +4,9 @@ import { MatIconModule } from "@angular/material/icon";
 import { type MatchOption, seasonsOf } from "./match-options";
 import { seasonName } from "./show-view";
 
+/** Below this, the percentage of a search result only says that it is another show. */
+const MIN_FIT = 40;
+
 /** One series or movie to choose, with its details once it is chosen. */
 @Component({
   selector: "app-match-option",
@@ -91,7 +94,7 @@ export class MatchOptionView {
   protected readonly facts = computed(() => {
     const { year, confidence, ...candidate } = this.option().candidate;
     const status = "status" in candidate ? candidate.status : null;
-    const sure = confidence === null ? null : `fits ${Math.round(confidence)}%`;
+    const sure = confidence === null || confidence < MIN_FIT ? null : `fits ${Math.round(confidence)}%`;
     return [year, status, sure].filter((fact) => fact !== null).join(" · ");
   });
 
