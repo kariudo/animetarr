@@ -28,7 +28,7 @@ export function describeError(error: unknown): ApiError {
   if (status === 0) {
     return { isFromServer: false, status, message: "Animetarr can't be reached. Is it running, and are you online?" };
   }
-  if (typeof body === "object" && body !== null && "message" in body) {
+  if (status >= 400 && typeof body === "object" && body !== null && "message" in body) {
     const { message, code, ...details }: { message: unknown; code?: unknown } = body;
     if (typeof message === "string") {
       return {

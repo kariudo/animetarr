@@ -1,4 +1,4 @@
-import type { CandidatesResult, LibrarySeason, Media, PickerMovie, PickerSeries, SeasonResult, ShowMatch, ShowResult, Status } from "@api";
+import type { CandidatesResult, LibrarySeason, Media, PickerMovie, PickerSeries, SeasonResult, SeasonsAdded, ShowMatch, ShowResult, Status } from "@api";
 
 export function media(id: number, english: string, overrides: Partial<Media> = {}): Media {
   return {
@@ -39,7 +39,7 @@ export function media(id: number, english: string, overrides: Partial<Media> = {
 
 const details = { confidence: 95, method: "mapping", reasons: ["A reason."], candidates: [] } as const;
 
-export function matched(tvdbId: number, title = "On TheTVDB", season: number | null = 1): ShowMatch {
+export function matched(tvdbId: number, title: string | null = "On TheTVDB", season: number | null = 1): ShowMatch {
   const target = { kind: "series", tvdbId, season } as const;
   return { ...details, reasons: [], candidates: [], status: "matched", target, title, description: null };
 }
@@ -50,8 +50,12 @@ export function chosen(tvdbId: number, title = "On TheTVDB"): ShowMatch {
   return { status: "matched", target, title, description: null, confidence: 100, method: "override", reasons: [], candidates: [] };
 }
 
-export function doubtful(tvdbId: number, title: string | null = "Perhaps This"): ShowMatch {
-  const target = { kind: "series", tvdbId, season: null } as const;
+export function doubtful(
+  tvdbId: number,
+  title: string | null = "Perhaps This",
+  season: number | null = null
+): ShowMatch {
+  const target = { kind: "series", tvdbId, season } as const;
   return {
     status: "needs-review",
     target,
@@ -89,11 +93,11 @@ export const hidden: ShowMatch = {
 export function show(
   id: number,
   title: string,
-  match: ShowMatch = matched(id),
+  match: ShowMatch = matched(id, title),
   inLibrary: boolean | null = false,
   librarySeason: LibrarySeason | null = null
 ): ShowResult {
-  return { media: media(id, title), match, inLibrary, librarySeason, isContinuing: false };
+  return { media: media(id, title), match, inLibrary, librarySeason, libraryMovie: null, isContinuing: false };
 }
 
 /** What is not looked for: music, and movies that the mapping doesn't have. */
@@ -106,9 +110,9 @@ const notSearched: ShowMatch = {
   candidates: [],
 };
 
-export function matchedMovie(status: "matched" | "needs-review"): ShowMatch {
+export function matchedMovie(status: "matched" | "needs-review", title = "On TMDB"): ShowMatch {
   const target = { kind: "movie", tmdbId: 5 } as const;
-  return { ...details, reasons: ["A reason."], candidates: [], status, target, title: "On TMDB", description: null };
+  return { ...details, reasons: ["A reason."], candidates: [], status, target, title, description: null };
 }
 
 /** A movie as most of them are now: the mapping doesn't have it yet. */
@@ -153,6 +157,24 @@ export function pickerSeries(tvdbId: number, title: string, overrides: Partial<P
 export function pickerMovie(tmdbId: number, title: string): PickerMovie {
   const link = `https://www.themoviedb.org/movie/${tmdbId}`;
   return { kind: "movie", tmdbId, title, year: 2023, image: null, status: "Released", link, inLibrary: false };
+}
+
+/** What the server says after adding season 1. */
+export function seasonsAdded(tvdbId: number, overrides: Partial<SeasonsAdded> = {}): SeasonsAdded {
+  const { seasons = [1] } = overrides;
+  return {
+    knownSeasons: seasons.map((one) => ({ season: one, monitored: true })),
+    outcome: "added",
+    tvdbId,
+    title: "On TheTVDB",
+    seasons: [1],
+    searching: true,
+    monitorNewItems: "all",
+    releasedLaterSeasons: [],
+    offerLaterSeasons: false,
+    message: "Added On TheTVDB to Sonarr with season 1.",
+    ...overrides,
+  };
 }
 
 /** A series that a show may be, with a season that is suggested. */

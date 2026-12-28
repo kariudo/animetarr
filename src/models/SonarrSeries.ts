@@ -65,14 +65,17 @@ export const librarySeriesSchema = z
     tvdbId: z.number(),
     monitored: z.boolean().nullish().catch(null),
     monitorNewItems: z.string().nullish().catch(null),
+    status: z.string().nullish().catch(null),
     seasons: z.array(seasonInLibrarySchema).nullish().catch(null),
   })
-  .transform(({ tvdbId, monitored, monitorNewItems, seasons }) => ({
+  .transform(({ tvdbId, monitored, monitorNewItems, status, seasons }) => ({
     tvdbId,
     /** Null if it is unknown. If false, Sonarr downloads nothing for the series. */
     monitored: monitored ?? null,
     /** Whether Sonarr monitors seasons that it learns of later. */
     monitorNewItems: readMonitorNewItems(monitorNewItems),
+    /** Such as "continuing" or "ended". "deleted" if it is gone from TheTVDB. */
+    status: status ?? null,
     /** The seasons that Sonarr knows, monitored or not. Null if they can't be read. */
     seasons: seasons ?? null,
   }));
@@ -90,6 +93,8 @@ export type SeasonChoice = {
   laterSeasons?: boolean;
   /** Search even if the season is monitored already. */
   searchAgain?: boolean;
+  /** Don't add the series if it is not in Sonarr, or no longer. */
+  onlyExisting?: boolean;
 } & (
   | { all: true }
   | {
@@ -102,6 +107,11 @@ export type SeasonChoice = {
 
 /** Whether Sonarr monitors seasons that it learns of later. */
 export type MonitorNewItems = "all" | "none";
+
+export interface KnownSeason {
+  season: number;
+  monitored: boolean;
+}
 
 /** What adding seasons has changed in Sonarr. */
 export interface SeasonsAdded {
@@ -121,6 +131,8 @@ export interface SeasonsAdded {
    * ones that have not aired yet.
    */
   seasons: number[];
+  /** Every season that Sonarr has now, and whether it monitors them. */
+  knownSeasons: KnownSeason[];
   /** Whether Sonarr was asked to search for the chosen seasons. */
   searching: boolean;
   /** For seasons that appear from now on, all of them. */

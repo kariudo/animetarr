@@ -4,15 +4,15 @@ import { MatButtonModule } from "@angular/material/button";
 import { MAT_DIALOG_DATA, MatDialogModule } from "@angular/material/dialog";
 import { MatIconModule } from "@angular/material/icon";
 import { DomSanitizer } from "@angular/platform-browser";
-import type { Media } from "@api";
 
 import { IS_FRAMED } from "../core/framed";
 import { Notices } from "../core/notices";
-import { titleOf, trailerIdOf, trailerSearch, youtubeLink } from "./show-view";
+import { type Named, nameOf } from "./heading";
+import { trailerIdOf, trailerSearch, youtubeLink } from "./show-view";
 
 /**
- * Plays a trailer, or tells how to look for one. YouTube is only contacted while this is open, and closing it
- * removes the player, which stops the video.
+ * Plays a trailer, or tells how to look for one. YouTube is only contacted while
+ * this is open, and closing it removes the player, which stops the video.
  *
  * YouTube refuses to play for a page that hides where it is. So this frame, and
  * nothing else, tells it the origin of this server, without the path.
@@ -75,10 +75,10 @@ import { titleOf, trailerIdOf, trailerSearch, youtubeLink } from "./show-view";
 export class TrailerDialog {
   private readonly clipboard = inject(Clipboard);
   private readonly notices = inject(Notices);
-  private readonly media = inject<Media>(MAT_DIALOG_DATA);
-  protected readonly title = titleOf(this.media).main;
-  private readonly id = trailerIdOf(this.media);
-  protected readonly link = this.id ? youtubeLink(this.id) : trailerSearch(this.media);
+  private readonly show = inject<Named>(MAT_DIALOG_DATA);
+  protected readonly title = nameOf(this.show);
+  private readonly id = trailerIdOf(this.show.media);
+  protected readonly link = this.id ? youtubeLink(this.id) : trailerSearch(this.show.media);
   /**
    * A dashboard may restrict what its frames open, such as Home Assistant does.
    * YouTube refuses to appear in a tab with such restrictions.

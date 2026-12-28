@@ -138,11 +138,11 @@ describe("the filters", () => {
 
   it("hide what the library gets, but not a season that it lacks", () => {
     const shows = [
-      list(show(1, "Whole", matched(1), true, "monitored")),
-      list(show(2, "Without it", matched(2), true, "not-listed")),
-      list(show(3, "Unknown", matched(3), null)),
-      list(show(4, "Not there", matched(4), false)),
-      list(show(5, "Season unknown", matched(5), true)),
+      list(show(1, "Whole", matched(1, "Whole"), true, "monitored")),
+      list(show(2, "Without it", matched(2, "Without it"), true, "not-listed")),
+      list(show(3, "Unknown", matched(3, "Unknown"), null)),
+      list(show(4, "Not there", matched(4, "Not there"), false)),
+      list(show(5, "Season unknown", matched(5, "Season unknown"), true)),
     ];
     expect(ids(shows, { hideAdded: true })).toEqual([2, 3, 4]);
   });

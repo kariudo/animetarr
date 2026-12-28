@@ -1,11 +1,13 @@
-import { Component, computed, input, output, signal } from "@angular/core";
+import { Component, computed, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import { MatIconModule } from "@angular/material/icon";
 
-import { type ListedShow, noteOn, titleOf } from "./show-view";
+import { AcceptMatch, guessOf } from "./accept-match";
+import { nameOf } from "./heading";
+import { type ListedShow, noteOn } from "./show-view";
 
 let nextId = 0;
 
-/** Says what a show is matched to, how sure that is and why. */
+/** Says what is known of a match that isn't certain, and why. */
 @Component({
   selector: "app-match-note",
   imports: [MatIconModule],
@@ -40,6 +42,19 @@ let nextId = 0;
           }}<span class="cdk-visually-hidden"> {{ title() }}</span>
         </button>
       }
+      @if (guess()) {
+        <button
+          #acceptButton
+          class="accept"
+          type="button"
+          [attr.aria-label]="'Accept ' + content.link?.title + ', ' + (content.link?.season || 'a movie') + ', for ' + title()"
+          [attr.aria-disabled]="isSaving()"
+          (keydown.enter)="skipRepeated($event)"
+          (click)="accept($event)"
+        >
+          Accept
+        </button>
+      }
       <button type="button" (click)="fix.emit()">
         Fix match<span class="cdk-visually-hidden"> of {{ title() }}</span>
       </button>
@@ -56,8 +71,35 @@ export class MatchNote {
   readonly show = input.required<ListedShow>();
   readonly fix = output();
 
+  private readonly acceptMatch = inject(AcceptMatch);
+  private readonly acceptButton = viewChild<ElementRef<HTMLElement>>("acceptButton");
+  readonly guess = computed(() => guessOf(this.show()));
+  protected readonly isSaving = computed(() => this.acceptMatch.isSaving(this.show()));
+
   protected readonly id = `match-reasons-${nextId++}`;
   protected readonly isOpen = signal(false);
   protected readonly note = computed(() => noteOn(this.show()));
-  protected readonly title = computed(() => titleOf(this.show().media).main);
+  protected readonly title = computed(() => nameOf(this.show()));
+
+  /**
+   * To accept it.
+   *
+   * @param isMoving From another card, so make sure that all of it can be seen.
+   */
+  focus(isMoving = false): void {
+    const button = this.acceptButton()?.nativeElement;
+    // Nothing should move under a pointer.
+    button?.focus({ preventScroll: true });
+    if (isMoving) button?.scrollIntoView({ block: "center" });
+  }
+
+  protected accept({ detail }: MouseEvent): void {
+    // The number of clicks, so none if a key was pressed.
+    void this.acceptMatch.accept(this.show(), detail === 0);
+  }
+
+  /** A key that is held down would go on with the next show. */
+  protected skipRepeated(event: Event): void {
+    if (event instanceof KeyboardEvent && event.repeat) event.preventDefault();
+  }
 }

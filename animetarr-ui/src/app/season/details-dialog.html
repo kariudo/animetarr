@@ -15,7 +15,7 @@
     }
     @if (otherTitles.length > 0) {
       <div>
-        <dt>Other titles</dt>
+        <dt>AniList titles</dt>
         @for (other of otherTitles; track other.title) {
           <dd [attr.lang]="other.lang">{{ other.title }}</dd>
         }
@@ -36,7 +36,7 @@
 
 <mat-dialog-actions align="end">
   @if (hasTrailer) {
-    <button mat-button type="button" (click)="dialogs.openTrailer(media)">
+    <button mat-button type="button" (click)="dialogs.openTrailer(show)">
       <mat-icon svgIcon="trailer" />Play the trailer
     </button>
   }

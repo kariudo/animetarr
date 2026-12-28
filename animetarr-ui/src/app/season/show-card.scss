@@ -54,6 +54,10 @@ p {
   display: flex;
   flex-wrap: wrap;
   gap: 0 12px;
+
+  &:has(app-match-menu) {
+    padding-right: 28px;
+  }
 }
 
 .number {
@@ -76,19 +80,59 @@ p {
   color: var(--mat-sys-primary);
 }
 
+.settling {
+  pointer-events: none;
+}
+
+header {
+  position: relative;
+}
+
+// Its icon is in the corner, wherever the numbers wrap to.
+app-match-menu {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+}
+
 h2 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   margin: 2px 0;
   font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
+}
+
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
   text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+.season {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--mat-sys-on-surface-variant);
+  background: var(--app-quiet-surface);
+
+  &.unknown {
+    padding: 0;
+    font-weight: 400;
+    background: none;
+  }
 }
 
 .original {
@@ -171,6 +215,58 @@ footer {
   color: var(--mat-sys-on-surface-variant);
 }
 
+.missing {
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.later {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 24px;
+  font-size: 0.8125rem;
+  color: var(--mat-sys-on-surface-variant);
+  cursor: pointer;
+
+  input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--mat-sys-primary);
+    cursor: inherit;
+  }
+}
+
+.add-parts {
+  display: inline-flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+// One button in two parts: the usual way to add, and a menu with the others.
+.split {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+
+.more {
+  min-width: 32px;
+  padding: 0;
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+
+  mat-icon {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    font-size: 20px;
+    // It points down.
+    transform: rotate(-90deg);
+  }
+}
+
 .in-library {
   display: inline-flex;
   align-items: center;
@@ -202,6 +298,34 @@ footer {
   }
 
   footer {
+    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  .split {
+    padding: 0 10px;
+  }
+}
+
+@container (max-width: 339px) {
+  // Leaves room for "Add season 2".
+  .split mat-icon {
+    display: none;
+  }
+}
+
+// Room for a finger.
+@media (pointer: coarse) {
+  .description button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .later {
+    min-height: 40px;
+  }
+
+  .more {
+    min-width: 40px;
   }
 }

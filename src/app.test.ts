@@ -538,7 +538,13 @@ describe("GET /seasons", () => {
     ["not-monitored", { seasons: [{ seasonNumber: 1, monitored: false }] }],
     // Sonarr then downloads nothing of it.
     ["not-monitored", { monitored: false, seasons: [{ seasonNumber: 1, monitored: true }] }],
-    ["not-listed", { seasons: [{ seasonNumber: 2, monitored: true }] }],
+    // It follows the series, as Sonarr 3 always does.
+    ["awaited", { seasons: [{ seasonNumber: 2, monitored: true }] }],
+    ["awaited", { monitorNewItems: "all", seasons: [] }],
+    ["not-listed", { monitorNewItems: "none", seasons: [{ seasonNumber: 2, monitored: true }] }],
+    ["not-listed", { monitored: false, seasons: [] }],
+    // TheTVDB no longer has the series.
+    ["not-listed", { status: "deleted", seasons: [] }],
     [null, { seasons: "unreadable" }],
   ])("says that the season of a series in the library is %s", async (librarySeason, series) => {
     const { request } = await start({

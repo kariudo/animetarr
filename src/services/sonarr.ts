@@ -5,6 +5,7 @@ import type { Config } from "../config";
 import { HttpError, UpstreamError } from "../errors";
 import {
   aspNetFailureSchema,
+  type KnownSeason,
   type LibrarySeries,
   librarySeriesSchema,
   type MonitorNewItems,
@@ -69,6 +70,8 @@ interface Changes {
   released: number[] | null;
   /** Later seasons that have not aired and stay unmonitored, since nobody asked. */
   skipped: number[];
+  /** Every season that Sonarr has now. */
+  known: KnownSeason[];
   /** Whether TheTVDB no longer has the series. */
   isGone: boolean;
   monitorNewItems: SonarrEditableSeries["monitorNewItems"];
@@ -133,9 +136,11 @@ export class Sonarr {
     // changes at once would undo each other.
     const change = async () => {
       const existing = await this.findSeries(tvdbId);
-      return existing
-        ? this.addToSeries(existing, choice)
-        : this.addSeriesWithSeasons(tvdbId, choice);
+      if (existing) return this.addToSeries(existing, choice);
+      if (choice.onlyExisting) {
+        throw new HttpError(409, "The series is no longer in Sonarr.", { code: "series-not-in-library" });
+      }
+      return this.addSeriesWithSeasons(tvdbId, choice);
     };
     const turn = (this.changes.get(tvdbId) ?? Promise.resolve()).then(change, change);
     this.changes.set(tvdbId, turn);
@@ -195,13 +200,15 @@ export class Sonarr {
       tvdbId,
       title,
       seasons: added,
+      knownSeasons:
+        settled?.known ?? seasons.map(({ seasonNumber, monitored }) => ({ season: seasonNumber, monitored })),
       searching: [...chosen, ...(settled?.chosen ?? [])].length > 0 && !settled?.isSearchMissing,
       monitorNewItems,
       releasedLaterSeasons: released,
       offerLaterSeasons: !settled && laterSeasons && !choice.all,
       message: sentences(
         choice.all || hasIt
-          ? `Added ${title} to Sonarr${choice.all ? "" : ` with ${nameSeasons([choice.season])}`}.`
+          ? `Added ${title} to Sonarr with ${choice.all ? "all of its seasons" : nameSeasons([choice.season])}.`
           : `Added ${title} to Sonarr. It doesn't have ${nameSeasons([choice.season])} yet.`,
         describeUpcoming(settled?.later ?? []),
         describeLater(monitorNewItems, released),
@@ -265,6 +272,7 @@ export class Sonarr {
       tvdbId,
       title,
       seasons: sortNumbers([...changes.chosen, ...changes.later, ...changes.found]),
+      knownSeasons: changes.known,
       searching,
       monitorNewItems,
       releasedLaterSeasons: changes.released,
@@ -375,6 +383,10 @@ export class Sonarr {
         monitoredChosen: chosenSeasons,
         released: released?.filter(isUnmonitored) ?? null,
         skipped: choice.laterSeasons ? [] : upcoming.filter(isUnmonitored),
+        known: series.seasons.map((season) => ({
+          season: season.seasonNumber,
+          monitored: season.monitored || unmonitored.includes(season.seasonNumber),
+        })),
         isGone,
         monitorNewItems: series.monitorNewItems,
       };

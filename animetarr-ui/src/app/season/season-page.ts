@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  DOCUMENT,
   effect,
   type ElementRef,
   inject,
@@ -11,10 +12,12 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Title } from "@angular/platform-browser";
 import { Router } from "@angular/router";
 import type { CorrectedShow } from "@api";
@@ -25,15 +28,35 @@ import { currentSeason, isFarAhead, parseSeason, type Season, seasonLabel, seaso
 import { Toolbar } from "../shell/toolbar";
 import { Support } from "../support/support";
 import { SupportPrompt } from "../support/support-prompt";
-import { AddShow } from "./add-show";
+import { AcceptMatch, type ChangedMatch } from "./accept-match";
 import { Browse } from "./browse";
 import { BrowseBar } from "./browse-bar";
 import { NoMatches } from "./no-matches";
 import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
+import type { ListedShow } from "./show-view";
 
 /** Only longer if AniList or TheTVDB makes it wait. */
 const SLOW_MS = 8000;
+
+/** What can't be done with a service at the moment, and why. Empty if all is well. */
+function describeProblem(service: string, what: string, problem: string, libraryError: string): string {
+  return [
+    problem && `Nothing can be added to ${service} at the moment.`,
+    libraryError && `It is not known which of these ${what} are already in ${service}.`,
+    problem || libraryError,
+  ]
+    .filter((text) => text !== "")
+    .join(" ");
+}
+
+function isForRadarr({ media, match }: ListedShow): boolean {
+  return match.target ? match.target.kind === "movie" : media.category === "movie";
+}
+
+function isForSonarr({ media, match }: ListedShow): boolean {
+  return match.target ? match.target.kind === "series" : media.category !== "movie" && media.category !== "music";
+}
 
 /** More than fit on a large screen. */
 const CARDS_AT_ONCE = 24;
@@ -57,8 +80,8 @@ const CARDS_AT_ONCE = 24;
 export class SeasonPage {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
   protected readonly connections = inject(Connections);
-  protected readonly addShow = inject(AddShow);
   protected readonly store = inject(SeasonStore);
   protected readonly browse = inject(Browse);
 
@@ -66,6 +89,7 @@ export class SeasonPage {
   readonly year = input.required<string>();
   readonly season = input.required<string>();
 
+  private readonly cardList = viewChildren(ShowCard);
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
   protected readonly links = LINKS;
@@ -89,10 +113,26 @@ export class SeasonPage {
     const state = this.store.state();
     return state === "ready" && !this.browse.isReady() ? "loading" : state;
   });
-  protected readonly libraryError = computed(() => {
-    const library = this.store.library();
-    return library?.status === "error" ? library.message : "";
+  /** Whether something in the list is on TMDB, or would be. */
+  protected readonly hasMovies = computed(() => this.shows().some(isForRadarr));
+  /** What doesn't work now, for the services that the list needs. */
+  protected readonly problems = computed(() => {
+    const { sonarrProblem, radarrProblem } = this.connections;
+    const series = describeProblem("Sonarr", "shows", sonarrProblem(), this.store.libraryError());
+    const movies = describeProblem("Radarr", "movies", radarrProblem(), this.store.movieLibraryError());
+    const shows = this.shows();
+    return [
+      shows.length === 0 || shows.some(isForSonarr) ? series : "",
+      this.hasMovies() ? movies : "",
+    ].filter((text) => text !== "");
   });
+  /** Whether one of them could not say what it has when the season was loaded. */
+  private readonly isLibraryUnknown = computed(
+    () => this.store.libraryError() !== "" || this.store.movieLibraryError() !== ""
+  );
+  private readonly hasProblem = computed(
+    () => this.connections.sonarrProblem() !== "" || this.connections.radarrProblem() !== ""
+  );
   /** What a screen reader announces when it changes. */
   protected readonly announcement = computed(() => {
     switch (this.state()) {
@@ -115,9 +155,12 @@ export class SeasonPage {
       this.store.season.set(season);
       title.setTitle(`${seasonLabel(season)} · Animetarr`);
     });
+    inject(AcceptMatch)
+      .changed.pipe(takeUntilDestroyed())
+      .subscribe((change) => this.moveOn(change));
     effect(() => this.store.withEarlier.set(this.browse.options().earlier));
     effect(() => {
-      const isShown = this.store.state() === "ready" && !this.libraryError();
+      const isShown = this.store.state() === "ready" && !this.store.libraryError();
       untracked(() => support.setSeasonShown(isShown));
     });
     effect(() => {
@@ -139,9 +182,9 @@ export class SeasonPage {
     });
     let hadProblem = false;
     effect(() => {
-      const hasProblem = this.addShow.problem() !== "";
-      // Sonarr works again, so it can say what it has.
-      if (hadProblem && !hasProblem && untracked(this.libraryError)) this.store.reload();
+      const hasProblem = this.hasProblem();
+      // They work again, so they can say what they have.
+      if (hadProblem && !hasProblem && untracked(this.isLibraryUnknown)) this.store.reload();
       hadProblem = hasProblem;
     });
     effect((onCleanup) => {
@@ -155,17 +198,51 @@ export class SeasonPage {
   }
 
   protected async checkAgain(): Promise<void> {
-    const hadProblem = this.addShow.problem() !== "";
+    const hadProblem = this.hasProblem();
     await this.connections.load(true);
     // Otherwise, it is loaded again once the problem is over.
-    if (this.libraryError() && !hadProblem) this.store.reload();
+    if (this.isLibraryUnknown() && !hadProblem) this.store.reload();
   }
 
   protected correct(show: CorrectedShow): void {
+    const { id } = show.media;
+    const find = () => this.shows().find(({ media }) => media.id === id);
+    const before = find();
+    if (before && show.match.status === "matched") this.browse.keep(before);
     this.store.apply(show);
-    if (this.shows().some(({ media }) => media.id === show.media.id)) return;
+    if (!before) return;
     // Its card has left the list, and the focus with it.
-    this.focusHeading();
+    if (!find()) this.focusHeading();
+    // The button that was pressed may have been replaced.
+    else this.whenFocusIsLost(() => this.cardOf(id)?.focusMatch());
+  }
+
+  /** After a match was accepted, or that was undone. */
+  private moveOn({ show, isUndone, isFromKeyboard }: ChangedMatch): void {
+    // The next one gets the focus, unless a pointer is still at this one.
+    if (!isUndone && isFromKeyboard && this.browse.options().view === "review") {
+      this.whenFocusIsLost(() => {
+        const cards = this.cardList();
+        const index = cards.findIndex((card) => card.show().media.id === show.media.id);
+        const next = index < 0 ? undefined : cards.slice(index + 1).find((card) => card.hasGuess());
+        next?.focusMatch(true);
+      });
+    }
+    this.correct(show);
+  }
+
+  private cardOf(id: number): ShowCard | undefined {
+    return this.cardList().find((card) => card.show().media.id === id);
+  }
+
+  private whenFocusIsLost(regain: () => void): void {
+    afterNextRender(
+      () => {
+        const { activeElement, body } = this.document;
+        if (!activeElement || activeElement === body) regain();
+      },
+      { injector: this.injector }
+    );
   }
 
   protected focusHeading(): void {

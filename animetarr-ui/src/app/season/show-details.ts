@@ -1,7 +1,7 @@
 // What the details of a show say, from what AniList knows.
 import type { Media } from "@api";
 
-import { categoryLabel, factsOf, scoreOf, startOf, titleOf } from "./show-view";
+import { categoryLabel, factsOf, scoreOf, startOf } from "./show-view";
 
 export interface Detail {
   name: string;
@@ -63,17 +63,21 @@ export interface OtherTitle {
 
 const LANGUAGES: Record<string, string> = { JP: "ja", CN: "zh", TW: "zh", KR: "ko" };
 
-/** Every title but the main one, each once. */
-export function otherTitlesOf(media: Media): OtherTitle[] {
+/**
+ * Every title but the one that is shown, each once.
+ *
+ * @param shown Can be from elsewhere.
+ */
+export function otherTitlesOf(media: Media, shown: string): OtherTitle[] {
   const { title, synonyms, countryOfOrigin } = media;
   const language = LANGUAGES[countryOfOrigin ?? "JP"];
   const all: OtherTitle[] = [
+    ...(title.english ? [{ title: title.english }] : []),
     ...(title.romaji ? [{ title: title.romaji, lang: language && `${language}-Latn` }] : []),
     ...(title.native ? [{ title: title.native, lang: language }] : []),
     ...synonyms.map((synonym) => ({ title: synonym })),
   ];
-  const { main } = titleOf(media);
-  const seen = new Set([main]);
+  const seen = new Set([shown]);
   return all.filter(({ title: name }) => !seen.has(name) && seen.add(name));
 }
 

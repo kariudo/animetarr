@@ -10,7 +10,9 @@ import { firstValueFrom } from "rxjs";
 import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
 import { Connections } from "../core/connections";
+import { type AddPlan, plansOf, usualPlan } from "./add-plans";
 import type { FixedMatch, FixMatchData } from "./fix-match";
+import { nameOf } from "./heading";
 import { MatchOptionView } from "./match-option";
 import { changeTo, describeRestored, resultsOf, suggestedSeason, suggestionsOf } from "./match-options";
 import { categoryLabel, factsOf, needsReview, REPORTED, startOf, titleOf } from "./show-view";
@@ -32,6 +34,7 @@ export class MatchDialog {
   protected readonly data = inject<FixMatchData>(MAT_DIALOG_DATA);
 
   private readonly media = this.data.show.media;
+  protected readonly name = nameOf(this.data.show);
   protected readonly title = titleOf(this.media);
   protected readonly facts = [startOf(this.media), categoryLabel(this.media), ...factsOf(this.media)];
   protected readonly cover = this.media.coverImage?.extraLarge;
@@ -91,6 +94,11 @@ export class MatchDialog {
     },
   });
 
+  protected readonly heading = !this.data.isAdding
+    ? "Fix match"
+    : needsReview(this.data.show)
+      ? "Is this the same show?"
+      : "What do you want to add?";
   /** Reported ones are certain for the server, but not for the user. */
   protected readonly isDoubtful = needsReview(this.data.show);
   protected readonly reported = this.data.show.isReported ? REPORTED : "";
@@ -100,16 +108,36 @@ export class MatchDialog {
     const { target } = chosen.candidate;
     return target.kind === "movie" || target.season === this.season();
   });
-  protected readonly canSave = computed(
-    () => this.chosen() !== undefined && (this.isDoubtful || !this.isUnchanged()) && !this.isSaving()
-  );
-  /** A movie, or a series that is in the library already, is only matched. */
+  /** A series can be in the library without this season. */
   protected readonly willAdd = computed(() => {
     const candidate = this.chosen()?.candidate;
-    return this.data.isAdding && candidate?.kind === "series" && !candidate.inLibrary;
+    return this.data.isAdding && candidate !== undefined && (candidate.kind === "series" || !candidate.inLibrary);
+  });
+  /** Which seasons can be added, if it is a series. */
+  protected readonly plans = computed(() =>
+    this.willAdd() && this.chosen()?.candidate.kind === "series" ? plansOf(this.season()) : []
+  );
+  /** Has to be chosen if it isn't clear what the user wants. */
+  protected readonly plan = linkedSignal<number | null, AddPlan | undefined>({
+    source: this.season,
+    computation: usualPlan,
+  });
+  protected readonly planHint = computed(() => {
+    if (this.plans().length === 0 || this.plan()) return "";
+    return this.season() === 0
+      ? "The specials of a series can include many that have nothing to do with this show."
+      : "It is not known which season this is. Choose it above, or get all of them.";
+  });
+  protected readonly canSave = computed(() => {
+    if (!this.chosen() || this.isSaving()) return false;
+    if (this.willAdd()) return this.plans().length === 0 || this.plan() !== undefined;
+    return this.isDoubtful || !this.isUnchanged();
   });
   protected readonly saveLabel = computed(() => {
-    if (this.isUnchanged() && this.isDoubtful) return this.willAdd() ? "Yes, add it" : "Yes, that's right";
+    if (this.isUnchanged()) {
+      if (!this.isDoubtful) return this.willAdd() ? "Add" : "Use this";
+      return this.willAdd() ? "Yes, add it" : "Yes, that's right";
+    }
     return this.willAdd() ? "Use this and add" : "Use this";
   });
 
@@ -159,7 +187,20 @@ export class MatchDialog {
 
   protected save(): void {
     const candidate = this.chosen()?.candidate;
-    if (candidate && this.canSave()) void this.change(changeTo(candidate, this.season()), this.willAdd());
+    if (!candidate || !this.canSave()) return;
+    const add = this.willAdd();
+    // It was only asked which seasons to add.
+    if (add && this.isUnchanged() && !this.isDoubtful) {
+      this.dialog.close({ show: this.data.show, add, plan: this.plan() });
+    } else {
+      void this.change(changeTo(candidate, this.season()), add);
+    }
+  }
+
+  protected choosePlan(key: string): void {
+    const id = this.chosenId();
+    if (id !== undefined) this.choose(id);
+    this.plan.set(this.plans().find((plan) => plan.key === key));
   }
 
   protected async change(change: MatchChange | "automatic", add = false): Promise<void> {
@@ -171,7 +212,7 @@ export class MatchDialog {
     try {
       const { id } = this.media;
       const request = change === "automatic" ? this.api.resetMatch(id) : this.api.changeMatch(id, change);
-      this.dialog.close({ show: await firstValueFrom(request), add });
+      this.dialog.close({ show: await firstValueFrom(request), add, plan: add ? this.plan() : undefined });
     } catch (error) {
       this.saveError.set(describeError(error).message);
     } finally {

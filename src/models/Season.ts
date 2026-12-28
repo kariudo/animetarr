@@ -43,9 +43,13 @@ export type ShowMatch =
 
 /**
  * Whether Sonarr looks for the episodes of a season. `not-listed`: it knows the
- * series, but not (yet) this season of it.
+ * series, but not (yet) this season of it. `awaited`: the same, but it will
+ * monitor the season once TheTVDB lists it, since it follows the series.
  */
-export type LibrarySeason = "monitored" | "not-monitored" | "not-listed";
+export type LibrarySeason = "monitored" | "not-monitored" | "not-listed" | "awaited";
+
+/** What Radarr does about a movie that it has. It never downloads one that is `not-monitored`. */
+export type LibraryMovie = "downloaded" | "monitored" | "not-monitored";
 
 export interface ShowResult {
   /** The show as AniList describes it, which is what identifies it. */
@@ -55,9 +59,12 @@ export interface ShowResult {
   inLibrary: boolean | null;
   /**
    * What the library has of the season that the show is. Null if the series is
-   * not in the library, or if the season or its state is not known.
+   * not in the library, or if the season or its state is not known. If Sonarr
+   * monitors every season and new ones, a season that is not known is too.
    */
   librarySeason: LibrarySeason | null;
+  /** The same for a movie. Null if it is not in the library, or for a series. */
+  libraryMovie: LibraryMovie | null;
   /**
    * The entry of the block list that keeps it out of sight, or null. A blocked
    * show is not looked up, so a season lists it as unmatched. The server always

@@ -1,6 +1,6 @@
 import { DOCUMENT } from "@angular/common";
 import { computed, DestroyRef, effect, inject, Injectable, signal } from "@angular/core";
-import type { ServiceState, Status } from "@api";
+import type { ServiceState, ServiceStatus, Status } from "@api";
 import { firstValueFrom } from "rxjs";
 
 import { Api } from "./api";
@@ -20,6 +20,11 @@ const INTERVAL_MS = 60_000;
 /** Whether nothing can be done with a service in this state, although it is set up. */
 export function isBroken(state: ServiceState): boolean {
   return state === "unreachable" || state === "wrong-api-key" || state === "misconfigured";
+}
+
+function describeProblem(name: string, service: ServiceStatus | undefined): string {
+  if (!service || !isBroken(service.state)) return "";
+  return service.reason ?? `${name} can't be used at the moment.`;
 }
 
 /** What the server says about Sonarr and the other services that it needs. */
@@ -43,11 +48,10 @@ export class Connections {
   });
 
   /** Why nothing can be added to Sonarr now, or empty. */
-  readonly sonarrProblem = computed(() => {
-    const sonarr = this.status()?.sonarr;
-    if (!sonarr || !isBroken(sonarr.state)) return "";
-    return sonarr.reason ?? "Sonarr can't be used at the moment.";
-  });
+  readonly sonarrProblem = computed(() => describeProblem("Sonarr", this.status()?.sonarr));
+  /** The same for Radarr. Also empty if it isn't set up. */
+  readonly radarrProblem = computed(() => describeProblem("Radarr", this.status()?.radarr));
+  readonly isRadarrMissing = computed(() => this.status()?.radarr.state === "not-configured");
 
   constructor() {
     const loadIfOld = () => {

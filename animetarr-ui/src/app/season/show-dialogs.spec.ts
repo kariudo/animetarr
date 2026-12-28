@@ -69,7 +69,7 @@ describe("the details", () => {
     expect(app.text()).toContain("Score 91%");
     app.find("More about Frieren")?.focus();
     await app.click("More about Frieren");
-    await app.shows("Other titles");
+    await app.shows("AniList titles");
     const text = app.query("app-details-dialog")?.textContent;
     expect(text).toContain("Long story.\n\nThe end.");
     expect(text).toContain("Elf");

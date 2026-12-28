@@ -104,8 +104,12 @@ form {
 }
 
 .adds {
-  padding: 8px 24px 0;
-  text-align: right;
+  padding: 10px 24px 0;
+
+  .select-box {
+    margin-left: 6px;
+    vertical-align: middle;
+  }
 }
 
 .others {

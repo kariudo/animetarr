@@ -608,6 +608,48 @@ describe("PUT /matches/:anilistId", () => {
     expect(await listed(1)).toEqual(read(withMatch, body).match);
   });
 
+  it("leaves what was decided before if it is asked to", async () => {
+    const { put, request } = await start();
+    const carefully = (change: unknown) =>
+      request("/matches/1?unless-decided=true", { method: "PUT", body: JSON.stringify(change) });
+    expect(await carefully(series9(2))).toMatchObject({ body: { match: { target: { season: 2 } } } });
+    expect(await carefully(series9(1))).toMatchObject({ status: 200, body: { match: { target: { season: 2 } } } });
+    await put(1, { state: "hidden" });
+    expect(await carefully(series9(1))).toMatchObject({ status: 200, body: { match: { status: "hidden" } } });
+    expect(await request("/matches/1?unless-decided=1", { method: "PUT", body: "{}" })).toMatchObject({ status: 400 });
+  });
+
+  it.each([
+    ["monitored", { monitorNewItems: "all" }, [false, true, true]],
+    ["monitored", {}, [false, true, true]],
+    [null, { monitorNewItems: "none" }, [false, true, true]],
+    [null, { monitored: false }, [false, true, true]],
+    [null, {}, [true, true, false]],
+    [null, {}, [true]],
+  ])("says of an unknown season that it is %s with %o and seasons %j", async (librarySeason, series, seasons) => {
+    const known = seasons.map((monitored, seasonNumber) => ({ seasonNumber, monitored }));
+    const { put } = await start({
+      sonarr: () => ({ json: [{ tvdbId: 9, monitored: true, seasons: known, ...series }] }),
+    });
+    expect(await put(1, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
+  });
+
+  it("takes back only the match that is meant", async () => {
+    const { put, request } = await start();
+    const undo = { ...series9(2), state: "undo" };
+    await put(1, series9(2));
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    expect(await put(1, undo)).toMatchObject({ status: 200, body: { match: { method: "search" } } });
+    await put(1, series9(1));
+    expect(await put(1, undo)).toMatchObject({ body: { match: { method: "override", target: { season: 1 } } } });
+    expect(await put(1, { state: "undo", kind: "movie", tmdbId: 9 })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    await put(1, { state: "hidden" });
+    expect(await put(1, { ...undo, season: 1 })).toMatchObject({ body: { match: { status: "hidden" } } });
+    // Which still knows what it was before.
+    expect(await put(1, { state: "unhide" })).toMatchObject({ body: { match: { target: { season: 1 } } } });
+    expect((await request("/matches/1", { method: "PUT", body: '{"state":"undo"}' })).status).toBe(400);
+  });
+
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
     expect(await put(1, series9(null))).toMatchObject({
@@ -1339,8 +1381,15 @@ describe("movies with Radarr", () => {
     expect(await list(both.baseUrl)).toMatchObject({
       library: { status: "ok" },
       movieLibrary: { status: "ok" },
-      shows: [{ inLibrary: true }, { inLibrary: true }],
+      shows: [{ inLibrary: true, libraryMovie: null }, { inLibrary: true, libraryMovie: "monitored" }],
     });
+    for (const [movie, libraryMovie] of [
+      [{ monitored: false }, "not-monitored"],
+      [{ monitored: false, hasFile: true }, "downloaded"],
+    ] as const) {
+      const one = await fakeRadarr({ onTmdb, library: [{ tmdbId: 55, title: "A", ...movie }] });
+      expect(await list(one.baseUrl)).toMatchObject({ shows: [{}, { inLibrary: true, libraryMovie }] });
+    }
     expect(await list((await fakeRadarr({ onTmdb })).baseUrl, await unusedAddress())).toMatchObject({
       library: { status: "error" },
       movieLibrary: { status: "ok" },

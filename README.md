@@ -278,7 +278,7 @@ Replace the example tags with the new version's major, minor and full version. A
 
 ## Now what?
 
-After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add the series to your Sonarr instance. Shows that are already there say "In Sonarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says that instead. The button next to it plays the trailer. With a magnifying glass instead, AniList has no trailer, and it leads to a search on YouTube.
+After launching the client in your browser (most likely from `localhost:3000`), you should be shown the current airing season of programming. Choose another season at the top; it is part of the address, so you can bookmark it. Press **Add** on a card to add this season of the series to Sonarr, together with the ones that come after it. For a second or later season, "Also get later seasons" can be turned off first. The arrow next to the button has all choices: this season and later ones, only this season, or all of them. Movies are added to Radarr, if that is set up. Shows that are already there say "In Sonarr" or "In Radarr". If Sonarr has the series but not this season of it, or doesn't monitor the season, the card says so, and you can add it. The button with the play symbol plays the trailer. With a magnifying glass instead, AniList has no trailer, and it leads to a search on YouTube.
 
 A card also shows the score on AniList and how many of its users have the show on a list. **More** opens the whole description with every title, the genres, the studio, when the next episode airs, and links to other sites.
 
@@ -286,15 +286,15 @@ Trailers come from YouTube, which is contacted when you play one, and not before
 
 The page starts with Japanese shows, the most popular on AniList first. [Finding shows](#finding-shows) tells how to see something else. How many shows need review, and how many could not be looked up, is counted above them.
 
-The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr can't be used, nothing can be added, and the page says why.
+The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr or Radarr can't be used, nothing can be added to it, and the page says why.
 
 The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys), and an About page with the sources of the data and the licenses.
 
 ### Finding shows
 
-The tabs divide a season into shows, web series, movies, shorts, OVAs and specials, and music videos. Web has what AniList calls an ONA: series that are released online first, which includes many made for streaming services. If you miss a show, look there, or search: the page points to the other tabs that have something, also if it is from a country that is hidden. Shorts are series, also on the web, with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
+The tabs divide a season into shows, web series, movies, shorts, OVAs and specials, and music videos. Web has what AniList calls an ONA: series that are released online first, which includes many made for streaming services. If you miss a show, look there, or search: the page points to the other tabs that have something. If the current tab has nothing, that includes shows from countries that are hidden. Shorts are series, also on the web, with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
 
-The search looks at every title that AniList has, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last.
+The search looks at every title that AniList has and at the title on TheTVDB or TMDB, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last. The title is the one that the card shows.
 
 **Filters** has the rest:
 
@@ -314,7 +314,9 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-Every card says what the show is matched to, with a link to check it. A match below 85 is uncertain, and says how sure it is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
+A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known, if two cards would look the same, or if AniList counts differently: another season, a part, or a show that is among the specials on TheTVDB. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show.
+
+A match below 85 is uncertain. Such a card keeps the title from AniList, and says what the show may be and how sure that is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
 `MATCH_THRESHOLD` changes the 85, to a whole number from 1 to 100. In tests with several past seasons, everything that the search found at 85 or more was the right series, and the wrong ones scored 79 or less. So a lower value means fewer questions, but also wrong matches.
 
@@ -330,7 +332,9 @@ Music videos are not looked up.
 
 ### Correcting a match
 
-Press "Fix match" on a card. You can choose:
+If the guess on an uncertain card is right, press "Accept". That saves the match as the card shows it, and adds nothing yet. If the card says that the season is not known, you are asked for it when you add the show. "Undo" in the notice, or "Back to automatic" later, takes it back. Among those that need review, the card stays in its place until you leave the list. With a keyboard, the next one to accept gets the focus.
+
+Otherwise, press "Fix match" on a card, or "Change match" behind its three dots if the match is certain. You can choose:
 
 - another series that Animetarr has found, with the reasons for and against it,
 - a series that you search for by its title, its id or the address of its page on TheTVDB,
@@ -351,11 +355,12 @@ The API does the same, for signed-in users and [scripts](#scripts):
   - `restores`, for a hidden show, what showing it again brings back, with its `series` or `movie`;
   - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, the address of a movie on themoviedb.org, or that of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
   - Every candidate has a `kind`, `series` or `movie`. A movie has a `tmdbId` instead of a `tvdbId`, and no seasons. Its `image` and `status` are null if Radarr is not set up. At most 8 results are returned and `q` can have 200 characters. For a movie, `q` searches TMDB by way of Radarr, and a number can also be a TMDB id. Without Radarr, a title or a themoviedb.org address is answered with status 501 and the code `radarr-not-configured`; an id or an address of TheTVDB still works.
-- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. The body is one of:
+- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. With `?unless-decided=true`, a decision that is there already stays, and the show is returned with that one. The body is one of:
   - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. If Radarr is set up, it is asked whether TMDB has the movie; if it can't say so, nothing is saved. Without Radarr, the id is stored as it is.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.
   - `{"state": "unhide"}` shows a hidden show again.
+  - `{"state": "undo", "kind": "series", "tvdbId": 424536, "season": 2}` takes exactly that match back, and the show is matched automatically again. If something else was decided since, that stays. For a movie, send its `kind` and `tmdbId`.
 - `DELETE /matches/<anilist id>` goes back to matching automatically, and returns the show with its new match.
 
 Hiding a show keeps what you had decided for it (a match, or that it is not listed), as `restores` in the answer, and `unhide` brings it back. Choosing another match forgets it.
@@ -405,14 +410,16 @@ curl -H "$AUTH" -X PUT http://localhost:3000/blocks/21/exceptions/141902
 - `media.continuity` is `new`, `sequel` or `spin-off`. `media.countryOfOrigin` and `media.source` are AniList's.
 - `?continuing=true` adds the shows that started in one of the four seasons before and still go on, with `isContinuing: true`. Shows that have been on for longer are left out.
 - `blockedBy` tells which entry of the [block list](#blocking-a-franchise) covers the show, or is null.
-- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored) or `not-listed`. They are null if that is not known.
+- `inLibrary` tells whether a series is in Sonarr or a movie in Radarr. `librarySeason` tells whether Sonarr has the season that the show is: `monitored`, `not-monitored` (also if the whole series isn't monitored), `not-listed`, or `awaited` if it isn't listed yet but Sonarr will monitor it once it is, since it follows the series. `libraryMovie` tells whether Radarr has `downloaded` a movie, or else whether it is `monitored` or `not-monitored`. They are null if that is not known. A show whose season is not known is `monitored` if Sonarr monitors every season but the specials, and new ones.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
 What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
 
 ### Adding to Sonarr
 
-The "Add" button of the UI adds a series with all of its seasons except the specials, and has Sonarr search for them. The server can also add a single season, which the UI does not use yet. `POST /series` takes a `tvdbId` and one of these:
+The "Add" button of the UI adds the season that the show is, has Sonarr search for it, and gets later seasons too. If it isn't known which season that is, or if it is one of the specials, you are asked what to add. The UI also offers later seasons that have already aired, and to wait for a season that TheTVDB doesn't have yet. Sonarr can only do that by getting every later season too, so the button says so if you chose otherwise. While it waits, the card says so, and "Look again" asks TheTVDB for the season.
+
+For scripts, `POST /series` takes a `tvdbId` and one of these:
 
 | Request | A series that is new in Sonarr | A series that is there already |
 |---|---|---|
@@ -420,7 +427,7 @@ The "Add" button of the UI adds a series with all of its seasons except the spec
 | `"allSeasons": true` | Added with every season monitored and searched, and later ones monitored as they appear. | Every season that isn't monitored yet is monitored and searched. |
 | neither | As `allSeasons`. | Refused. |
 
-**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
+**Later seasons.** Whoever adds a season usually wants the next ones too, so Sonarr also monitors the seasons after it that have not aired yet, and every season that TheTVDB lists from then on. Seasons that have aired are not added, since that could download a lot. They are in the reply as `releasedLaterSeasons`, so that you can add them one by one. `knownSeasons` has every season that Sonarr has now, and whether it monitors them. A season without dates counts as not aired if it comes after all that have, unless it has several episodes in a series that has ended.
 
 - `"laterSeasons": false` adds only the season itself. That is also the default for the specials.
 - A series that is there already keeps its own setting, Monitor New Seasons, unless you send `"laterSeasons": true`. If it follows later seasons already, but one that has not aired is unmonitored, that stays so, since it may be on purpose. The reply says so, and has `"offerLaterSeasons": true`.
@@ -435,6 +442,7 @@ Some cases need more:
 - **Specials** (`"season": 0`) also need `"confirmSpecials": true`, since season 0 holds every special of the series. `allSeasons` leaves them out.
 - **A season that Sonarr doesn't have yet** is refused, and nothing is added. With `"waitForSeason": true`, Sonarr monitors it once TheTVDB lists it. Sonarr can't wait for just one season, so this monitors every new one. For a series that is there already, also send `"laterSeasons": true`.
 - **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
+- **A series that may have been deleted in Sonarr** is added again, unless you send `"onlyExisting": true`. Then the answer is 409 with the code `series-not-in-library`.
 - **Searching again:** a season that is monitored already is not searched, unless you send `"searchAgain": true`.
 
 Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.
@@ -443,7 +451,7 @@ Animetarr waits for Sonarr to finish what it is doing with the series, and often
 
 ### Adding to Radarr
 
-`POST /movies` with `{"tmdbId": 916224}` adds a movie to Radarr, monitored, and has Radarr search for it. The UI does not use it yet. The answer has a `message` and an `outcome`:
+`POST /movies` with `{"tmdbId": 916224}` adds a movie to Radarr, monitored, and has Radarr search for it. The answer has a `message` and an `outcome`:
 
 - `added`: Radarr is searching for it.
 - `waiting`: it was added but is not available yet, as `RADARR_MINIMUM_AVAILABILITY` defines it. Radarr looks for it once it is.

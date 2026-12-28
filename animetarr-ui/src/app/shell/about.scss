@@ -36,3 +36,13 @@ dt {
 dd {
   margin: 2px 0 0;
 }
+
+.tmdb {
+  display: block;
+  width: fit-content;
+  padding: 6px 0;
+
+  img {
+    display: block;
+  }
+}

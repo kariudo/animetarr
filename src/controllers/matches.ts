@@ -8,6 +8,11 @@ import { parseAnilistId, parseInput, untilClosed } from "./input";
 
 const querySchema = z.string().max(MAX_QUERY_LENGTH);
 
+const unlessDecidedSchema = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((value) => value === "true");
+
 /** Looking at and changing what a show is matched to. */
 export function matches(corrections: Corrections): Router {
   const router = express.Router();
@@ -27,16 +32,21 @@ export function matches(corrections: Corrections): Router {
     res.json(await corrections.getCandidates(anilistId, query || undefined, untilClosed(res)));
   });
 
-  // PUT /matches/:anilistId
+  // PUT /matches/:anilistId?unless-decided=
   router.put("/:anilistId", async (req, res) => {
     const anilistId = parseAnilistId(req.params.anilistId);
     const change = parseInput(
       matchChangeSchema,
       req.body,
       'The body must be {"state":"matched","kind":"series","tvdbId":…,"season":… or null}, ' +
-        '{"state":"matched","kind":"movie","tmdbId":…}, {"state":"not-listed"}, {"state":"hidden"} or {"state":"unhide"}.'
+        '{"state":"matched","kind":"movie","tmdbId":…}, {"state":"not-listed"}, {"state":"hidden"} or {"state":"unhide"}. To take a match back, send it with the state "undo".'
     );
-    res.json(await corrections.change(anilistId, change, untilClosed(res)));
+    const unlessDecided = parseInput(
+      unlessDecidedSchema,
+      req.query["unless-decided"],
+      "unless-decided must be true or false."
+    );
+    res.json(await corrections.change(anilistId, change, untilClosed(res), { unlessDecided }));
   });
 
   // DELETE /matches/:anilistId

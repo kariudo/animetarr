@@ -33,7 +33,7 @@ export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
 export type { Country, Preferences, Sort, Tab } from "./Preferences";
-export type { Availability, CorrectedShow, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
+export type { Availability, CorrectedShow, LibraryMovie, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 
@@ -80,6 +80,8 @@ export interface AddSeriesRequest {
   laterSeasons?: boolean;
   /** Search even if the season is monitored already. */
   searchAgain?: boolean;
+  /** Don't add the series if it is not in Sonarr, or no longer. */
+  onlyExisting?: boolean;
 }
 
 /** The codes with which POST /series can fail. */
@@ -91,6 +93,8 @@ export type AddSeriesErrorCode =
    * `canWait`: whether `waitForSeason` with `laterSeasons` would succeed.
    */
   | "season-not-listed"
+  /** Only with `onlyExisting`: Sonarr doesn't have the series. */
+  | "series-not-in-library"
   /** The series is in Sonarr, but not monitored. */
   | "series-unmonitored"
   /** Sonarr is working on the series, or on its whole library. */

@@ -124,6 +124,16 @@ export const matchChangeSchema = z.discriminatedUnion("state", [
     }),
     z.strictObject({ state: z.literal("matched"), kind: z.literal("movie"), tmdbId: id }),
   ]),
+  /** Take back this match, unless something else was decided since. */
+  z.discriminatedUnion("kind", [
+    z.strictObject({
+      state: z.literal("undo"),
+      kind: z.literal("series"),
+      tvdbId: id,
+      season: z.int().min(0).max(999).nullable(),
+    }),
+    z.strictObject({ state: z.literal("undo"), kind: z.literal("movie"), tmdbId: id }),
+  ]),
   z.strictObject({ state: z.literal("not-listed") }),
   z.strictObject({ state: z.literal("hidden") }),
   /** Show a hidden entry again, with the match that it had before. */

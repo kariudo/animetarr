@@ -5,12 +5,19 @@ import type { CorrectedShow, SeasonResult } from "@api";
 import { Api, TIMEOUT_MS } from "../core/api";
 import { describeError } from "../core/api-error";
 import type { Season } from "../core/season";
+import { AddShow } from "./add-show";
+import { distinguish } from "./heading";
 import { isDecided, Mismatches } from "./mismatches";
 import type { ListedShow } from "./show-view";
+
+function messageOf(part: SeasonResult["library" | "movieLibrary"] | undefined): string {
+  return part?.status === "error" ? part.message : "";
+}
 
 /** The season that the page shows. Provided by the page, so it ends with it. */
 @Injectable()
 export class SeasonStore {
+  private readonly addShow = inject(AddShow);
   private readonly mismatches = inject(Mismatches);
   readonly season = signal<Season | undefined>(undefined);
   /** Whether to list what still airs from earlier seasons, which AniList has to be asked for. */
@@ -52,7 +59,8 @@ export class SeasonStore {
     return continuing?.status === "error" ? continuing.message : "";
   });
 
-  readonly shows = computed(() =>
+  readonly shows = computed(() => distinguish(this.listed()));
+  private readonly listed = computed(() =>
     [
       ...(this.result()?.shows ?? []),
       ...(this.earlierResult()?.shows.filter(({ isContinuing }) => isContinuing) ?? []),
@@ -63,12 +71,12 @@ export class SeasonStore {
       })
     )
   );
-  readonly library = computed(() => this.result()?.library);
+  /** Why it is not known what is in Sonarr, or empty. */
+  readonly libraryError = computed(() => messageOf(this.result()?.library));
+  /** The same for Radarr. */
+  readonly movieLibraryError = computed(() => messageOf(this.result()?.movieLibrary));
   /** Why the music videos are missing, or empty. */
-  readonly musicError = computed(() => {
-    const music = this.result()?.music;
-    return music?.status === "error" ? music.message : "";
-  });
+  readonly musicError = computed(() => messageOf(this.result()?.music));
 
   /** Why the season can't be shown, or empty. */
   readonly error = computed(() => {
@@ -83,6 +91,13 @@ export class SeasonStore {
   });
 
   constructor() {
+    let start = 0;
+    effect(() => {
+      // Changing a match is neither of them.
+      const status = this.resource.status();
+      if (status === "loading" || status === "reloading") start = this.addShow.now();
+      else if (status === "resolved") untracked(() => this.addShow.forgetUntil(start));
+    });
     // Those may have been decided in another browser.
     effect(() => {
       const decided = (this.result()?.shows ?? []).filter(({ match }) => isDecided(match));

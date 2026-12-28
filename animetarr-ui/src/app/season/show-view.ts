@@ -1,10 +1,12 @@
 // Turns a show from the API into the words that a card shows.
-import type { Category, CorrectedShow, LibrarySeason, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
+import type { Category, CorrectedShow, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
 
 /** A show as the page lists it. */
 export interface ListedShow extends ShowResult {
   /** The user marked it as wrong in the UI from before 3.0. */
   isReported: boolean;
+  /** What tells it apart from another show with the same title and season. */
+  detail?: string;
 }
 
 export interface ShowTitle {
@@ -91,12 +93,14 @@ export function seriesOf(match: ShowMatch): SeriesTarget | undefined {
 }
 
 /** Why a show can't be added whatever its match is, if so. */
-export function unsupportedReason({ media, match }: CorrectedShow): string | undefined {
+export function unsupportedReason(
+  { media, match }: CorrectedShow,
+  isRadarrMissing: boolean
+): string | undefined {
   if (seriesOf(match)) return undefined;
   if (media.category === "music") return "Music videos can't be added";
-  // Until Radarr is supported.
-  if (media.category === "movie" || match.target?.kind === "movie") return "Movies can't be added yet";
-  return undefined;
+  const isMovie = media.category === "movie" || match.target?.kind === "movie";
+  return isMovie && isRadarrMissing ? "Adding movies needs Radarr" : undefined;
 }
 
 export const tvdbLink = (tvdbId: number) => `https://www.thetvdb.com/dereferrer/series/${tvdbId}`;
@@ -131,7 +135,7 @@ export function matchLinkOf(match: ShowMatch): MatchLink | undefined {
     title: title ?? `TheTVDB ${tvdbId}`,
     url: tvdbLink(tvdbId),
     site: "TheTVDB",
-    season: season === null ? "" : seasonName(season).toLowerCase(),
+    season: season === null ? "season not known" : seasonName(season).toLowerCase(),
   };
 }
 
@@ -184,10 +188,26 @@ export function noteOn({ media, match, isReported }: Pick<ListedShow, "media" | 
   }
 }
 
-/** What to say of a series that is in Sonarr without this season of it. Otherwise empty. */
-export function missingSeason(target: SeriesTarget | undefined, librarySeason: LibrarySeason | null): string {
-  if (!target || target.season === null || librarySeason === null || librarySeason === "monitored") return "";
-  const { season } = target;
-  const name = seasonName(season).toLowerCase();
-  return librarySeason === "not-listed" ? `In Sonarr without ${name}` : `In Sonarr, but ${name} not monitored`;
+/** What the libraries have of a show. */
+export type InLibrary = Pick<CorrectedShow, "match" | "inLibrary" | "librarySeason" | "libraryMovie">;
+
+/** What to say if a library has something of a show, but doesn't get it now. Otherwise empty. */
+export function missingFrom({ match, inLibrary, librarySeason, libraryMovie }: InLibrary): string {
+  if (!inLibrary) return "";
+  const target = seriesOf(match);
+  if (!target) return libraryMovie === "not-monitored" ? "In Radarr, but not monitored there" : "";
+  if (target.season === null) {
+    return librarySeason === "monitored" ? "" : "Sonarr has the series, but maybe not this season";
+  }
+  const name = seasonName(target.season).toLowerCase();
+  switch (librarySeason) {
+    case "awaited":
+      return `Sonarr is waiting for ${name}`;
+    case "not-listed":
+      return `In Sonarr without ${name}`;
+    case "not-monitored":
+      return `In Sonarr, but ${name} not monitored`;
+    default:
+      return "";
+  }
 }

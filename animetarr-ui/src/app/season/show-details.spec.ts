@@ -31,7 +31,7 @@ describe("the details of a show", () => {
 
   it("list every other title once, in its language", () => {
     const title = { english: "Frieren", romaji: "Sousou no Frieren", native: "葬送のフリーレン" };
-    expect(otherTitlesOf(media(1, "", { title, synonyms: ["Frieren", "Sousou no Frieren", "Frieren at the Funeral"] }))).toEqual([
+    expect(otherTitlesOf(media(1, "", { title, synonyms: ["Frieren", "Sousou no Frieren", "Frieren at the Funeral"] }), "Frieren")).toEqual([
       { title: "Sousou no Frieren", lang: "ja-Latn" },
       { title: "葬送のフリーレン", lang: "ja" },
       { title: "Frieren at the Funeral" },

@@ -82,6 +82,7 @@ describe("adding a new series", () => {
         tvdbId: 5,
         title: "New Show",
         seasons: [2],
+        knownSeasons: [0, 1, 2, 3].map((season) => ({ season, monitored: season === 2 })),
         searching: true,
         monitorNewItems: "none",
         releasedLaterSeasons: null,
@@ -119,7 +120,12 @@ describe("adding a new series", () => {
     const { add, sent } = await start({ onTvdb: [0, 1, 2] });
     expect(await add({ tvdbId: 5, allSeasons: true })).toMatchObject({
       status: 200,
-      body: { outcome: "added", seasons: [1, 2] },
+      body: {
+        outcome: "added",
+        seasons: [1, 2],
+        message:
+          "Added New Show to Sonarr with all of its seasons. Sonarr monitors every season that TheTVDB lists from now on.",
+      },
     });
     expect(sent("POST", "/series")).toMatchObject([
       { monitorNewItems: "all", seasons: [{ monitored: false }, { monitored: true }, { monitored: true }] },
@@ -567,7 +573,16 @@ describe("later seasons", () => {
       episodes,
     });
     expect(await add({ tvdbId: 5, season: 1, laterSeasons: true })).toMatchObject({
-      body: { seasons: [1], releasedLaterSeasons: [2, 3] },
+      body: {
+        seasons: [1],
+        // As Sonarr has them after the change.
+        knownSeasons: [
+          { season: 1, monitored: true },
+          { season: 2, monitored: false },
+          { season: 3, monitored: false },
+        ],
+        releasedLaterSeasons: [2, 3],
+      },
     });
     expect(monitored(library[0])).toEqual([1]);
   });
@@ -590,6 +605,20 @@ describe("later seasons", () => {
     ).toMatchObject({ status: 200, body: { outcome: "waiting", seasons: [], monitorNewItems: "all" } });
     expect(library[0]).toMatchObject({ monitorNewItems: "all" });
     expect(monitored(library[0])).toEqual([2]);
+  });
+});
+
+describe("a series that was deleted in Sonarr", () => {
+  it("is only added again if that is wanted", async () => {
+    const { add, library } = await start({ onTvdb: [1, 2] });
+    const again = { tvdbId: 5, season: 2, waitForSeason: true };
+    expect(await add({ ...again, onlyExisting: true })).toMatchObject({
+      status: 409,
+      body: { message: "The series is no longer in Sonarr.", code: "series-not-in-library" },
+    });
+    expect(library).toEqual([]);
+    expect(await add(again)).toMatchObject({ status: 200 });
+    expect(await add({ ...again, onlyExisting: true })).toMatchObject({ status: 200, body: { outcome: "unchanged" } });
   });
 });
 
@@ -783,6 +812,7 @@ describe("GET /library", () => {
           tvdbId: 5,
           monitored: true,
           monitorNewItems: "none",
+          status: null,
           seasons: [
             { season: 0, monitored: false, ...none },
             { season: 1, monitored: false, episodeCount: 25, fileCount: 3 },
@@ -790,7 +820,7 @@ describe("GET /library", () => {
             { season: 3, monitored: false, ...none },
           ],
         },
-        { tvdbId: 6, monitored: false, monitorNewItems: "all", seasons: null },
+        { tvdbId: 6, monitored: false, monitorNewItems: "all", status: null, seasons: null },
       ],
     });
   });

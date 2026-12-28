@@ -3,7 +3,8 @@
 <mat-dialog-content>
   <p class="version">Version {{ version() ?? "…" }}</p>
   <p>
-    Animetarr lists the anime of every season, finds each show on TheTVDB and adds it to Sonarr.
+    Animetarr lists the anime of every season, finds each show on TheTVDB or TMDB, and adds it to
+    Sonarr or Radarr.
   </p>
 
   <ul class="links">
@@ -24,6 +25,14 @@
       Metadata provided by <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a>. Please
       consider adding missing information or
       <a target="_blank" rel="noopener" [href]="links.tvdbSubscribe">subscribing</a>.
+    </dd>
+    <dt>TMDB</dt>
+    <dd>
+      <a class="tmdb" target="_blank" rel="noopener" [href]="links.tmdb"
+        ><img src="/tmdb.svg" alt="The Movie Database (TMDB)" width="111" height="8"
+      /></a>
+      This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by
+      TMDB. The details of movies come from it, by way of Radarr.
     </dd>
     <dt>AniList</dt>
     <dd>

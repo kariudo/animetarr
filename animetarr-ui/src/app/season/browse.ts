@@ -1,9 +1,10 @@
-import { computed, effect, inject, Injectable, signal, untracked } from "@angular/core";
+import { computed, effect, inject, Injectable, linkedSignal, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, type ParamMap, type Params, Router } from "@angular/router";
 import type { Country, PreferencesChange, Tab } from "@api";
 
 import { Preferences } from "../core/preferences";
+import { headingOf } from "./heading";
 import { SeasonStore } from "./season-store";
 import {
   arrange,
@@ -18,6 +19,7 @@ import {
   TABS,
   VIEWS,
 } from "./show-list";
+import type { ListedShow } from "./show-view";
 
 /** How long after the last key a search goes to the address. Browsers limit how often that may change. */
 const TYPING_MS = 300;
@@ -86,7 +88,19 @@ export class Browse {
     () => this.preferences.state() !== "loading" || this.missing().length === 0
   );
 
-  readonly list = computed(() => arrange(this.store.shows(), this.options()));
+  readonly list = computed(() => arrange(this.store.shows(), this.options(), this.kept()));
+
+  /** Shows that were dealt with, and stay until something else is listed. */
+  private readonly kept = linkedSignal<unknown, ReadonlyMap<number, string>>({
+    source: () => [this.options(), this.store.season()],
+    computation: () => new Map(),
+  });
+
+  /** Leave a show in its place until something else is listed. */
+  keep(show: ListedShow): void {
+    const { id } = show.media;
+    this.kept.update((kept) => (kept.has(id) ? kept : new Map([...kept, [id, headingOf(show).title]])));
+  }
 
   /** What is remembered, but not in the address. */
   private readonly missing = computed(() => {

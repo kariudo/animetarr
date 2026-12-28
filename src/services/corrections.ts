@@ -32,7 +32,7 @@ import { MoviePicker, Patience } from "./moviePicker";
 import { type Radarr, radarrNotConfigured } from "./radarr";
 import { descriptionOf, toDescription } from "./descriptions";
 import { Recent } from "./recent";
-import { type LibraryIds, readSeries, toShowResult } from "./schedule";
+import { type LibraryIds, readMovies, readSeries, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
 import { ShowLookup } from "./showLookup";
 import {
@@ -214,9 +214,16 @@ export class Corrections {
    * nothing to show again, 422 if the series has no such season, and an
    * UpstreamError if TheTVDB or Radarr can't say whether the target exists.
    */
-  async change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<CorrectedShow> {
+  async change(
+    anilistId: number,
+    change: MatchChange,
+    signal: AbortSignal,
+    { unlessDecided = false } = {}
+  ): Promise<CorrectedShow> {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
+      // Someone has decided it since the page was loaded, so that stays.
+      if (unlessDecided && this.services.overrides.get(anilistId)) return this.show(media, signal);
       const decision = await this.decide(media, change, signal);
       if (decision === "automatic") this.services.overrides.delete(anilistId);
       else this.services.overrides.set(anilistId, decision);
@@ -266,6 +273,8 @@ export class Corrections {
         } else if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
         return { state: "matched", target };
       }
+      case "undo":
+        return !current || (current.state === "matched" && isMatchedTo(current.target, change)) ? "automatic" : current;
       case "not-listed":
         return { state: "not-listed", kind };
       case "hidden":
@@ -328,7 +337,7 @@ export class Corrections {
     const { sonarr, radarr } = this.services;
     const [series, movies] = await Promise.all([
       this.soonEnough(readSeries(sonarr)),
-      radarr && this.soonEnough(radarr.getAllMovieIds().then((all) => new Set(all))),
+      radarr && this.soonEnough(readMovies(radarr)),
     ]);
     return { series, movies };
   }
@@ -543,6 +552,12 @@ export class Corrections {
     this.known.set(tvdbId, details);
     return details;
   }
+}
+
+function isMatchedTo(target: MatchTarget, change: Extract<MatchChange, { state: "undo" }>): boolean {
+  return change.kind === "movie"
+    ? target.kind === "movie" && target.tmdbId === change.tmdbId
+    : target.kind === "series" && target.tvdbId === change.tvdbId && target.season === change.season;
 }
 
 function isSameTarget(a: MatchTarget, b: MatchTarget): boolean {

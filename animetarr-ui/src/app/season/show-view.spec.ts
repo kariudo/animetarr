@@ -1,4 +1,4 @@
-import type { ShowMatch } from "@api";
+import type { LibraryMovie, LibrarySeason, ShowMatch } from "@api";
 import { describe, expect, it } from "vitest";
 
 import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
@@ -6,7 +6,7 @@ import {
   descriptionOf,
   factsOf,
   type ListedShow,
-  missingSeason,
+  missingFrom,
   noteOn,
   REPORTED,
   shortNumber,
@@ -91,7 +91,7 @@ describe("the note on a match", () => {
       },
       reasons: [],
     });
-    expect(note(doubtful(1))).toMatchObject({ tone: "warn", label: "Maybe", confidence: 62, link: { season: "" } });
+    expect(note(doubtful(1))).toMatchObject({ tone: "warn", label: "Maybe", confidence: 62, link: { season: "season not known" } });
     expect(note(matched(1, "A", 0)).link?.season).toBe("specials");
     expect(note(unmatched)).toMatchObject({ label: "Not found on TheTVDB" });
     expect(note({ status: "error", target: null, message: "Down." })).toMatchObject({
@@ -118,18 +118,26 @@ describe("the note on a match", () => {
   });
 
   it("says what can't be added, unless it is a series after all", () => {
-    expect(unsupportedReason(movie(1, "A"))).toBe("Movies can't be added yet");
-    expect(unsupportedReason(show(1, "A", matchedMovie("matched")))).toBe("Movies can't be added yet");
-    expect(unsupportedReason(music(1, "A"))).toBe("Music videos can't be added");
-    expect(unsupportedReason(movie(1, "A", matched(1)))).toBeUndefined();
-    expect(unsupportedReason(show(1, "A", unmatched))).toBeUndefined();
+    expect(unsupportedReason(movie(1, "A"), true)).toBe("Adding movies needs Radarr");
+    expect(unsupportedReason(show(1, "A", matchedMovie("matched")), true)).toBe("Adding movies needs Radarr");
+    expect(unsupportedReason(movie(1, "A"), false)).toBeUndefined();
+    expect(unsupportedReason(music(1, "A"), true)).toBe("Music videos can't be added");
+    expect(unsupportedReason(movie(1, "A", matched(1)), true)).toBeUndefined();
+    expect(unsupportedReason(show(1, "A", unmatched), true)).toBeUndefined();
   });
 
   it("tells a series without this season from one with it", () => {
-    const target = { kind: "series", tvdbId: 1, season: 2 } as const;
-    expect(missingSeason(target, "not-listed")).toBe("In Sonarr without season 2");
-    expect(missingSeason(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
-    expect(missingSeason({ ...target, season: 0 }, "not-monitored")).toBe("In Sonarr, but specials not monitored");
-    expect([missingSeason(target, "monitored"), missingSeason(target, null)]).toEqual(["", ""]);
+    const target = matched(1, "A", 2);
+    const say = (match: ShowMatch, librarySeason: LibrarySeason | null, libraryMovie: LibraryMovie | null = null) =>
+      missingFrom({ match, inLibrary: true, librarySeason, libraryMovie });
+    expect(say(target, "not-listed")).toBe("In Sonarr without season 2");
+    expect(say(target, "awaited")).toBe("Sonarr is waiting for season 2");
+    expect(say(target, "not-monitored")).toBe("In Sonarr, but season 2 not monitored");
+    expect(say(matched(1, "A", 0), "not-monitored")).toBe("In Sonarr, but specials not monitored");
+    expect([say(target, "monitored"), say(target, null)]).toEqual(["", ""]);
+    expect(say(matched(1, "A", null), null)).toBe("Sonarr has the series, but maybe not this season");
+    expect(say(matchedMovie("matched"), null, "not-monitored")).toBe("In Radarr, but not monitored there");
+    expect([say(matchedMovie("matched"), null, "downloaded"), say(matchedMovie("matched"), null)]).toEqual(["", ""]);
+    expect(missingFrom({ match: target, inLibrary: false, librarySeason: null, libraryMovie: null })).toBe("");
   });
 });
