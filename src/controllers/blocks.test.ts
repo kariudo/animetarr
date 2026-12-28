@@ -60,6 +60,21 @@ const newFilm = anilistShow(900_001, "The Last Island", {
   },
 });
 
+/** A series on TheTVDB with one season, which started on 2026-10-04. */
+const seriesOf = (name: string) => (id: number) => ({
+  id,
+  name,
+  year: "2026",
+  firstAired: "2026-10-04",
+  originalCountry: "jpn",
+  genres: [{ slug: "anime" }],
+  seasons: [{ number: 1, type: { id: 1 } }],
+  episodes: [{ seasonNumber: 1, aired: "2026-10-04" }],
+  defaultSeasonType: 1,
+  image: null,
+  aliases: [],
+});
+
 interface Setup {
   season?: object[];
   /** Instead of what was recorded about the relations. */
@@ -69,6 +84,8 @@ interface Setup {
   series?: Parameters<typeof stubMatcher>[0]["series"];
   path?: string;
   previewWaitMs?: number;
+  /** What Sonarr has. */
+  library?: object[];
 }
 
 const listSchema = z.object({
@@ -91,6 +108,7 @@ const seasonSchema = z.object({
 const previewSchema = z.looseObject({
   shows: z.array(z.looseObject({ reason: z.string(), isException: z.boolean() })),
   inSeason: z.looseObject({ shows: z.array(z.unknown()) }).nullable(),
+  wider: z.looseObject({ status: z.string() }),
 });
 const variablesSchema = z.object({
   variables: z.object({ ids: z.array(z.number()).optional(), id: z.number().optional() }),
@@ -102,6 +120,7 @@ async function start({
   relations = (ids) => ({ json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) }),
   previewWaitMs = 2_000,
   mapping = {},
+  library = [],
   ...replies
 }: Setup = {}) {
   const lookups: number[][] = [];
@@ -114,7 +133,7 @@ async function start({
     }
     return { json: anilistPage(query.includes("season: $season") ? season : []) };
   });
-  const sonarrStub = await stubService(() => ({ json: [] }));
+  const sonarrStub = await stubService(() => ({ json: library }));
   const quick = { timeoutMs: 1_000, retryDelayMs: 1 };
   const { matcher, db, overrides, requests: tvdb, kv } = stubMatcher({ mapping, ...replies });
   const anilist = new AniList({ ...quick, baseUrl: anilistStub.baseUrl, maxPerWindow: 1_000 });
@@ -130,7 +149,7 @@ async function start({
       anilist,
       kv,
       store: new BlockStore(db),
-      families: new Families(anilist, new KeyValueStore(db), { maxConcurrent: 1 }),
+      families: new Families(anilist, new KeyValueStore(db)),
       idMap,
       overrides,
       previewWaitMs,
@@ -187,7 +206,15 @@ async function start({
     const blocked = async () =>
       [...(await shows()).values()].flatMap((show) => (show.blockedBy ? [show.media.id] : []));
     const block = (anilistId: number, name?: string) => request("POST", "/blocks", { anilistId, name });
-    return { request, settled, shows, blocked, block };
+    /** The franchise that a show is only a part of, once that is known. */
+    const wider = (anilistId: number) =>
+      vi.waitFor(async () => {
+        const { body } = await request("GET", `/blocks/preview?anilistId=${anilistId}`);
+        const preview = previewSchema.parse(body);
+        expect(preview.wider.status).not.toBe("looking-up");
+        return preview.wider;
+      });
+    return { request, settled, shows, blocked, block, wider };
   };
   return { ...(await serve()), serve, db, kv, tvdb, lookups, overrides, sonarr: sonarrStub, matcher };
 }
@@ -330,6 +357,128 @@ describe("blocking", () => {
   });
 });
 
+describe("the lookups", () => {
+  const answerTo = (ids: number[]) => ({ json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) });
+
+  it("end when the entry is removed, and start again with it", async () => {
+    let answer = () => undefined as void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const { block, settled, lookups, request, blocked } = await start({
+      relations: async (ids, count) => {
+        if (count === 1) await slow;
+        return answerTo(ids);
+      },
+    });
+    await blocked();
+    await block(ONE_PIECE);
+    await vi.waitFor(() => expect(lookups).toHaveLength(1));
+    await request("DELETE", `/blocks/${ONE_PIECE}`);
+    answer();
+    await blocked();
+    expect(lookups).toHaveLength(1);
+    await block(ONE_PIECE);
+    expect(await settled()).toMatchObject([{ lookup: { status: "complete" }, showCount: 66 }]);
+  });
+
+  it("go on without the entry if a preview has asked for them", async () => {
+    const { block, lookups, request, blocked } = await start({ previewWaitMs: 1 });
+    await blocked();
+    await block(ONE_PIECE);
+    await request("GET", `/blocks/preview?anilistId=${ONE_PIECE}`);
+    await request("DELETE", `/blocks/${ONE_PIECE}`);
+    await vi.waitFor(() => expect(lookups).toHaveLength(11));
+  });
+
+  it("that keep failing after a week are reported, and don't stop the others", async () => {
+    let isDown = false;
+    const { block, settled, lookups, request } = await start({
+      relations: (ids) => (isDown && ids.includes(ONE_PIECE) ? { status: 403, json: {} } : answerTo(ids)),
+    });
+    await block(ONE_PIECE);
+    await settled();
+    await block(19);
+    const [before] = await settled();
+    expect(before.lookup).not.toHaveProperty("refreshError");
+    isDown = true;
+    lookups.length = 0;
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 8 * 24 * 60 * 60_000);
+    await vi.waitFor(async () =>
+      expect((await settled())[0].lookup).toEqual({
+        ...before.lookup,
+        refreshError: "AniList answered with an error (HTTP 403).",
+      })
+    );
+    await vi.waitFor(() => expect(lookups.some((ids) => ids.includes(19))).toBe(true));
+
+    isDown = false;
+    clock.mockReturnValue(now + 8 * 24 * 60 * 60_000 + 6 * 60_000);
+    await vi.waitFor(async () => {
+      const { entries } = listSchema.parse((await request("GET", "/blocks")).body);
+      expect(entries[0].lookup).not.toHaveProperty("refreshError");
+      expect(entries[0].lookup.checkedAt).not.toBe(before.lookup.checkedAt);
+    });
+  });
+});
+
+describe("a blocked show", () => {
+  const library = [{ id: 1, tvdbId: 81797, title: "One Piece", seasons: [{ seasonNumber: 23, monitored: true }] }];
+  const season = [media(ONE_PIECE), media(FILM_RED)];
+
+  it("is in the library if the mapping says so, without asking TheTVDB", async () => {
+    const { block, settled, request, tvdb } = await start({
+      season,
+      library,
+      mapping: { [ONE_PIECE]: { tvdbId: 81797, season: 23 } },
+    });
+    await block(ONE_PIECE);
+    await settled();
+    expect((await request("GET", "/seasons/2026/fall")).body).toMatchObject({
+      shows: [
+        {
+          blockedBy: { id: ONE_PIECE },
+          match: { method: "mapping", target: { tvdbId: 81797, season: 23 } },
+          inLibrary: true,
+          librarySeason: "monitored",
+        },
+        { blockedBy: { id: ONE_PIECE }, match: { method: "none" }, inLibrary: null },
+      ],
+    });
+    expect(tvdb).toEqual([]);
+  });
+
+  it("is what the user chose, over the mapping", async () => {
+    const { block, settled, request, overrides } = await start({
+      season,
+      library,
+      mapping: { [ONE_PIECE]: { tvdbId: 5 } },
+    });
+    overrides.set(ONE_PIECE, { state: "matched", target: { kind: "series", tvdbId: 81797, season: 1 } });
+    await block(ONE_PIECE);
+    await settled();
+    expect((await request("GET", "/seasons/2026/fall")).body).toMatchObject({
+      shows: [{ match: { method: "override" }, inLibrary: true }, {}],
+    });
+  });
+
+  it("keeps the match from before it was blocked", async () => {
+    const { block, settled, shows, tvdb } = await start({
+      season: [anilistShow(FRIEREN, "Frieren", { startDate: { year: 2026, month: 10, day: 4 } })],
+      search: () => [
+        { tvdb_id: 7, name: "Frieren", country: "jpn", first_air_time: "2026-10-04", aliases: [] },
+      ],
+      series: seriesOf("Frieren"),
+    });
+    const before = (await shows()).get(FRIEREN)?.match;
+    expect(before).toMatchObject({ target: { tvdbId: 7 } });
+    await block(FRIEREN);
+    await settled();
+    tvdb.length = 0;
+    expect((await shows()).get(FRIEREN)).toMatchObject({ match: before, blockedBy: { id: FRIEREN } });
+    expect(tvdb).toEqual([]);
+  });
+});
+
 describe("the series on TheTVDB", () => {
   const season = [media(ONE_PIECE), anilistShow(5, "Straw Hats"), anilistShow(6, "Guest Star"), frieren];
   const mapping = { [ONE_PIECE]: { tvdbId: 81797 } };
@@ -369,19 +518,7 @@ describe("the series on TheTVDB", () => {
       season: [media(ONE_PIECE), anilistShow(5, "Straw Hats", start2026)],
       mapping,
       search: (query) => (query === "Straw Hats" ? [series] : []),
-      series: (id) => ({
-        id,
-        name: "Straw Hats",
-        year: "2026",
-        firstAired: "2026-10-04",
-        originalCountry: "jpn",
-        genres: [{ slug: "anime" }],
-        seasons: [{ number: 1, type: { id: 1 } }],
-        episodes: [{ seasonNumber: 1, aired: "2026-10-04" }],
-        defaultSeasonType: 1,
-        image: null,
-        aliases: [],
-      }),
+      series: seriesOf("Straw Hats"),
     });
     await block(ONE_PIECE);
     await settled();
@@ -455,6 +592,31 @@ describe("the list", () => {
     expect(await request("PUT", `/blocks/${ONE_PIECE}/exceptions/${FILM_RED}`)).toMatchObject({ status: 404 });
   });
 
+  it("can be full", async () => {
+    const { block, db, blocked } = await start();
+    const insert = db.prepare("INSERT INTO block_entry (anilist_id, name, created_at) VALUES (?, 'x', 1)");
+    for (let id = 1; id < 200; id++) insert.run(id + 5_000_000);
+    expect(await block(ONE_PIECE)).toMatchObject({ status: 201 });
+    expect(await block(FRIEREN)).toEqual({
+      status: 409,
+      body: { message: "The block list is full: it can have 200 entries. Remove one first." },
+    });
+    // What is covered already needs no other entry.
+    expect(await block(FILM_RED)).toMatchObject({ status: 200, body: { id: ONE_PIECE } });
+    expect(await blocked()).toEqual([FILM_RED, FAN_LETTER]);
+  });
+
+  it("reads what the user chose once per check, and not for each show", async () => {
+    const { block, settled, overrides, request } = await start();
+    await block(ONE_PIECE);
+    await settled();
+    const one = vi.spyOn(overrides, "get");
+    const all = vi.spyOn(overrides, "getAll");
+    await request("GET", `/blocks/preview?anilistId=${ONE_PIECE}`);
+    expect(one).not.toHaveBeenCalled();
+    expect(all).toHaveBeenCalledOnce();
+  });
+
   it("tells about a show whose match was corrected", async () => {
     const { block, settled, request } = await start();
     await block(ONE_PIECE);
@@ -516,6 +678,69 @@ describe("the preview", () => {
     expect(previewSchema.parse(preview).shows.filter(({ isException }) => isException)).toMatchObject([
       { anilistId: FILM_RED },
     ]);
+  });
+});
+
+describe("the franchise that a show is only a part of", () => {
+  it.each([
+    ["Yu-Gi-Oh! ARC-V", 20552, "Yu-Gi-Oh!", 22],
+    ["Yu-Gi-Oh! SEVENS", 114072, "Yu-Gi-Oh!", 22],
+    ["Code Geass: Akito the Exiled", 8888, "Code Geass", 30],
+    ["BanG Dream! YUME∞MITA", 198376, "BanG Dream!", 32],
+    // Its only relative is a video about all of them.
+    ["Transformers: Cybertron", 928, "Transformers", 16],
+  ])("is offered for %s", async (_title, id, name, showCount) => {
+    const { wider, request, block, settled } = await start({ season: [media(id)] });
+    const answer = await wider(id);
+    expect(answer).toMatchObject({ status: "complete", franchise: { name, showCount } });
+    // Nothing is blocked by looking, and what is offered covers the show.
+    expect((await request("GET", "/blocks")).body).toEqual({ entries: [] });
+    const { franchise } = z.object({ franchise: z.object({ anilistId: z.number() }) }).parse(answer);
+    expect(await block(franchise.anilistId, name)).toMatchObject({ status: 201, body: { name } });
+    expect(await settled()).toMatchObject([{ showCount }]);
+    expect((await request("GET", `/blocks/preview?anilistId=${id}`)).body).toMatchObject({
+      blockedBy: { id: franchise.anilistId, name },
+    });
+  });
+
+  it.each([
+    ["One Piece, which is all of it", ONE_PIECE],
+    ["Yu-Gi-Oh!, which is all of it", 481],
+    ["a crossover of Conan and Yaiba", 1369],
+    ["a crossover of One Piece and Dragon Ball", 147996],
+    ["Lupin vs Conan", 6115],
+  ])("is not offered for %s", async (_title, id) => {
+    const { wider } = await start();
+    expect(await wider(id)).toEqual({ status: "complete", franchise: null });
+  });
+
+  it("does not hold up the preview", async () => {
+    const { request, lookups } = await start({
+      relations: (ids) =>
+        ids.length === 1 && ids[0] === 481
+          ? new Promise<StubReply>(() => undefined)
+          : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
+    });
+    const { body } = await request("GET", "/blocks/preview?anilistId=20552");
+    expect(body).toMatchObject({
+      lookup: { status: "complete" },
+      shows: [{ anilistId: 20552 }],
+      wider: { status: "looking-up" },
+    });
+    expect(lookups.length).toBeGreaterThan(0);
+  });
+
+  it("says so if AniList fails", async () => {
+    const { wider } = await start({
+      relations: (ids) =>
+        ids.length === 1 && ids[0] === 481
+          ? { status: 403, json: {} }
+          : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
+    });
+    expect(await wider(20552)).toEqual({
+      status: "error",
+      message: "AniList answered with an error (HTTP 403).",
+    });
   });
 });
 

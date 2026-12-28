@@ -9,7 +9,7 @@ import { type FamilyShow, familyShowSchema } from "./family";
 import { endedLaterQuery, musicQuery, runningQuery, seasonQuery } from "./graphQLQuery";
 import { mediaByIdQuery, relationsQuery } from "./mediaQuery";
 import { SharedWork } from "./sharedWork";
-import { UpstreamClient, type UpstreamOptions } from "./upstream";
+import { UpstreamClient, type UpstreamOptions, type UpstreamRequest } from "./upstream";
 
 /** Far more than any season has; stops a reply that always claims another page. */
 const MAX_PAGES = 20;
@@ -105,12 +105,15 @@ export class AniList {
    * Get what AniList says about the relations of up to 50 shows, with one
    * request. Shows that it doesn't have, or that are for adults, are left out.
    */
-  async getRelations(ids: number[], signal?: AbortSignal): Promise<FamilyShow[]> {
+  async getRelations(
+    ids: number[],
+    options: Pick<UpstreamRequest, "signal" | "lowUntil"> = {}
+  ): Promise<FamilyShow[]> {
     const reply = await this.client.request("/", {
       method: "POST",
       body: { query: relationsQuery, variables: { ids } },
       repeatable: true, // It only reads.
-      signal,
+      ...options,
     });
     const { Page } = this.client.parse(anichartPageSchema, reply).data;
     return this.client.parseItems(familyShowSchema, Page.media, "show");

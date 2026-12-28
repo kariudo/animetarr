@@ -63,7 +63,7 @@ export async function getSeason(
     const own = new Set(listed.shows.map(({ id }) => id));
     const shows = [...listed.shows, ...others.shows.filter(({ id }) => !own.has(id))];
     const blocked = await blocks.check(shows);
-    // Nobody sees what the blocked ones are matched to, so they are not looked up.
+    // The blocked ones are not looked up. What is known tells whether they are in the library.
     const wanted = shows.filter(({ id }) => !blocked.has(id));
     const matches = await matcher.matchAll(wanted, signal);
     const matchOf = new Map(wanted.map(({ id }, index) => [id, matches[index]]));
@@ -73,7 +73,7 @@ export async function getSeason(
       continuing: others.availability,
       shows: shows.map((media, index) => ({
         media,
-        match: matchOf.get(media.id) ?? NOT_FOR_BLOCKED,
+        match: matchOf.get(media.id) ?? matcher.recall(media) ?? NOT_FOR_BLOCKED,
         blockedBy: blocked.get(media.id) ?? null,
         isContinuing: index >= own.size,
       })),

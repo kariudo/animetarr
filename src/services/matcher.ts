@@ -214,6 +214,27 @@ export class Matcher {
     return match;
   }
 
+  /**
+   * What a show is matched to, as far as that is known without asking TheTVDB or
+   * Radarr. Call this once the mapping is ready.
+   */
+  recall(show: AnichartMedia): ShowMatch | undefined {
+    const { overrides, cache, idMap } = this.services;
+    const decision = overrides.get(show.id);
+    if (decision) return this.fromOverride(decision);
+    if (show.format === Format.MUSIC) return undefined;
+    const known = cache.get(show.id, this.inputsOf(show));
+    if (known) return this.toShowMatch(known);
+    const target = mappedTarget(show, idMap.get(show.id));
+    return target && this.toShowMatch({
+      result: target,
+      method: "mapping",
+      confidence: MAX_UNCHECKED,
+      reasons: [MAPPED],
+      candidates: [],
+    });
+  }
+
   private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
     // Each show is shared with every load that lists it, whatever else that
     // lists: another route, or the season that it continues from.
@@ -540,6 +561,16 @@ const NOT_FOR_MUSIC: CachedMatch = {
   reasons: ["Music videos are not on TheTVDB."],
   candidates: [],
 };
+
+/** @returns Undefined if the mapping has nothing, or several movies. */
+function mappedTarget(show: AnichartMedia, ids: MappedIds | undefined): MatchTarget | undefined {
+  if (show.format === Format.MOVIE) {
+    const [tmdbId, ...others] = ids?.tmdbMovieIds ?? [];
+    return tmdbId === undefined || others.length > 0 ? undefined : { kind: "movie", tmdbId };
+  }
+  if (ids?.tvdbId === undefined) return undefined;
+  return { kind: "series", tvdbId: ids.tvdbId, season: ids.season ?? null };
+}
 
 const MAPPED = "The community mapping links this show to the series.";
 

@@ -204,9 +204,65 @@ export function nameOf(title: Titles | null): string | undefined {
   return title?.english ?? title?.romaji ?? title?.native ?? undefined;
 }
 
+/** Whether two titles have words in common that say something. */
+function shareWords(one: Titles | null, other: Titles | null): boolean {
+  return (["romaji", "english"] as const).some((language) => {
+    const words = new Set(wordsOf(one?.[language] ?? ""));
+    const shared = [...new Set(wordsOf(other?.[language] ?? ""))].filter((word) => words.has(word));
+    return shared.filter((word) => !COMMON.has(word)).join("").length >= MIN_LETTERS;
+  });
+}
+
+/** Whether a title names two shows, one of which has these words: "Conan vs. Yaiba". */
+export function isCrossover(title: Titles, words: FamilyWords): boolean {
+  const own = new Set([...words.romaji, ...words.english]);
+  return [title.romaji, title.english].some((text) =>
+    wordsOf(text ?? "")
+      .slice(1, -1)
+      .some((word) => ["x", "vs", "versus"].includes(word) && !own.has(word))
+  );
+}
+
+/**
+ * What to call a family: how its titles write the words that they share, such as
+ * "Yu-Gi-Oh!". Of several ways, the most common one.
+ */
+export function familyName(titles: string[], { romaji, english }: FamilyWords): string | undefined {
+  for (const words of [english, romaji]) {
+    const counts = new Map<string, number>();
+    for (const title of words.length > 0 ? titles : []) {
+      const name = shortestWith(words, title);
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const [best] = [...counts].sort((a, b) => b[1] - a[1]);
+    if (best) return best[0];
+  }
+  return undefined;
+}
+
+/** The shortest part of a title that has all of these words. */
+function shortestWith(words: string[], title: string): string | undefined {
+  const parts = [...title.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  for (let length = 1; length <= parts.length; length++) {
+    for (let first = 0; first + length <= parts.length; first++) {
+      const last = parts[first + length - 1];
+      const end = last.index + last[0].length;
+      const text = title.slice(parts[first].index, end);
+      const has = new Set(wordsOf(text));
+      if (words.every((word) => has.has(word))) return text + (/^[!?]+/.exec(title.slice(end))?.[0] ?? "");
+    }
+  }
+  return undefined;
+}
+
 export interface Family {
   members: Map<number, FamilyMember>;
   words: FamilyWords;
+  /**
+   * Loosely related shows that are left out, although their titles have words of
+   * the family. It can be a part of theirs. The oldest first.
+   */
+  near: number[];
   /** Shows that have to be known as well before the family is complete. */
   missing: number[];
 }
@@ -230,7 +286,7 @@ export function familyOf(id: number, shows: ReadonlyMap<number, FamilyShow>): Fa
   });
   let missing = unknown([...strict.keys(), ...wholes]);
   // The words are only right once the closer relatives are known.
-  if (missing.length > 0) return { members: strict, words, missing };
+  if (missing.length > 0) return { members: strict, words, near: [], missing };
   const members = growFamily([seed], shows.values(), words);
   // Whether an "other" show calls this one its parent is only said by that show.
   const others = [...members.keys()].flatMap((id) =>
@@ -239,5 +295,15 @@ export function familyOf(id: number, shows: ReadonlyMap<number, FamilyShow>): Fa
     )
   );
   missing = unknown([...members.keys(), ...others]);
-  return { members, words, missing };
+  // A family without such words is only held together by a few of its shows.
+  const name =
+    words.romaji.length + words.english.length > 0
+      ? { romaji: words.romaji.join(" "), english: words.english.join(" "), native: null }
+      : undefined;
+  const near = [...members.keys()].flatMap((id) =>
+    (links.get(id) ?? []).flatMap(({ to, move, title }) =>
+      move === "loose" && !members.has(to) && shareWords(name ?? shows.get(id)?.title ?? null, title) ? [to] : []
+    )
+  );
+  return { members, words, near: [...new Set(near)].sort((a, b) => a - b), missing };
 }
