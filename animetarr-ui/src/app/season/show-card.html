@@ -31,7 +31,7 @@
           </p>
         }
         @if (isCertain()) {
-          <app-match-menu [show]="show()" (fix)="fix()" (hide)="acceptMatch.hide(show())" />
+          <app-match-menu [show]="show()" (fix)="fix()" (hide)="acceptMatch.hide(show())" (about)="dialogs.openDetails(show(), true)" />
         }
       </div>
       <h2 [id]="'show-' + media().id">
@@ -56,7 +56,12 @@
     }
 
     <div class="description">
-      <p [style.--lines]="isDoubtful() ? 3 : 4">{{ description() || "There is no description yet." }}</p>
+      <p [style.--lines]="isDoubtful() ? 3 : 4">
+        @if (description().isSuggestion) {
+          <span class="suggested">Suggested {{ library() === "Radarr" ? "movie" : "series" }}:</span>
+        }
+        {{ description().text || "There is no description yet." }}
+      </p>
       <button type="button" aria-haspopup="dialog" (click)="dialogs.openDetails(show())">
         More<span class="cdk-visually-hidden"> about {{ name() }}</span>
       </button>
