@@ -7,6 +7,7 @@ import {
   movies,
   notFound,
   passkeys,
+  preferences,
   recordAdded,
   root,
   seasons,
@@ -18,6 +19,7 @@ import {
 } from "./controllers";
 import { type Auth, refuseOtherSites } from "./services/auth";
 import type { Corrections } from "./services/corrections";
+import { PreferencesStore } from "./services/preferences";
 import type { ScheduleServices } from "./services/schedule";
 import type { StatusService } from "./services/status";
 import { SupportPrompt } from "./services/support";
@@ -47,6 +49,8 @@ export function createApp({
   app.disable("x-powered-by");
   app.use(securityHeaders(frameAncestors));
   app.use(refuseOtherSites);
+  // Far more than the few choices need.
+  app.use("/preferences", express.json({ limit: "2kb" }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -60,6 +64,7 @@ export function createApp({
   app.use("/seasons", authorized, seasons(services));
   app.use("/matches", authorized, matches(corrections));
   app.use("/status", authorized, status(statusService));
+  app.use("/preferences", authorized, preferences(new PreferencesStore(services.kv)));
   app.use("/support", authorized, support(prompt));
 
   app.use(notFound);
