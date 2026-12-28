@@ -5,6 +5,8 @@ const MAX_LENGTH = 1_000;
 /** Far more than any description has, so that nothing larger is worked on. */
 const MAX_INPUT = 20_000;
 
+/** What separates words or lines, other than a space and "\n". */
+const SEPARATORS = /[\t\v\f\r\u0085\u2028\u2029]/g;
 /** Everything that is not shown, or that changes the direction of the text. */
 const INVISIBLE = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
@@ -14,6 +16,7 @@ const INVISIBLE = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
  */
 export function toDescription(text: string | null | undefined): string | null {
   const plain = toPlainText((text ?? "").slice(0, MAX_INPUT).replace(/\r\n?/g, "\n"))
+    .replace(SEPARATORS, " ")
     .replace(INVISIBLE, (character) => (character === "\n" ? "\n" : ""))
     .trim();
   return isLatin(plain) ? shorten(plain) : null;

@@ -11,6 +11,8 @@ const EMPTY_LIFETIME_MS = 7 * 24 * 60 * MINUTE_MS;
 const RETRY_MS = 5 * MINUTE_MS;
 /** The same if the service answers, but does not say enough. */
 const UNKNOWN_RETRY_MS = 60 * MINUTE_MS;
+/** The same if there is no such series or movie any more. */
+const GONE_RETRY_MS = 24 * 60 * MINUTE_MS;
 const MAX_CONCURRENT = 2;
 /** Enough for a season. More than this are left for the next time that they are listed. */
 const MAX_WAITING = 250;
@@ -113,9 +115,12 @@ export class TargetTexts {
     const { isKnown, text } = await lookUp(show, target, this.closed.signal);
     // The database may be closed now.
     if (this.closed.signal.aborted) return;
+    if (!isKnown) {
+      this.retryLater(key, UNKNOWN_RETRY_MS);
+      return;
+    }
     // Also after it worked, in case that it is not stored.
-    this.retryLater(key, isKnown ? RETRY_MS : UNKNOWN_RETRY_MS);
-    if (!isKnown) return;
+    this.retryLater(key, text ? RETRY_MS : GONE_RETRY_MS);
     // What is gone keeps the text that it had.
     const kept = text ?? (old && { title: old.title, description: old.description ?? null });
     if (kept) this.store.renew(target, kept, old);
