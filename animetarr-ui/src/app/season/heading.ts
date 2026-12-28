@@ -47,14 +47,46 @@ export function headingOf(show: Named): Heading {
   // The title of AniList can say it already.
   const known = typeof number === "number" && !saysSeason(title, number) ? seasonName(number) : "";
   // Which season AniList means is only in its title.
-  const more = isSeasonUnknown ? main : detail;
+  const more = isSeasonUnknown ? main : detail || countedOtherwise(show, number);
   return {
     title,
     season: isSeasonUnknown ? "Season not known" : known,
     isSeasonUnknown,
     detail: more === title ? "" : more,
-    isDetailRomaji: false,
+    isDetailRomaji: more !== "" && more === original,
   };
+}
+
+/**
+ * The title of AniList if it counts differently from TheTVDB, so that a wrong
+ * season is noticed. Empty if there is nothing to notice.
+ */
+function countedOtherwise({ media, match }: Named, season: number | undefined): string {
+  if (season === undefined) return "";
+  const { main, original = "" } = titleOf(media);
+  // The specials hold everything that is not a season.
+  if (season === 0) return main;
+  const known = numbersIn(match.status === "matched" ? (match.title ?? "") : "");
+  const isOther = (title: string) =>
+    PART.test(title) || numbersIn(title).some((number) => number !== season && !known.includes(number));
+  return [main, original].find(isOther) ?? "";
+}
+
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+const NTH = `(?:\\d+(?:st|nd|rd|th)|${ORDINALS.join("|")})`;
+/** Such as "Part 2", "Cour 2" and "1st STAGE". */
+const PART = new RegExp(`\\b(?:part|cour|stage) (?:\\d+|[IVX]+)\\b|\\b${NTH} (?:part|cour|stage|half)\\b`, "i");
+/** Such as "Season 2", "2nd Season", and "Frieren 2" or "Frieren II" at the end. */
+const NUMBER = new RegExp(`\\bseason (\\d+)\\b|\\b(${NTH}) season\\b| (\\d{1,2}|I{2,3}|IV|VI{1,3}|IX)$`, "gi");
+
+/** The seasons that a title may name. */
+function numbersIn(title: string): number[] {
+  return [...title.matchAll(NUMBER)].map(([, season, nth, end]) => {
+    const text = season || nth || end;
+    const word = ORDINALS.indexOf(text.toLowerCase()) + 1 || ROMAN.indexOf(text.toUpperCase()) + 1;
+    return word || Number.parseInt(text, 10);
+  });
 }
 
 function saysSeason(title: string, season: number): boolean {
