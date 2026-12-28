@@ -35,6 +35,8 @@ export interface UpstreamRequest {
   repeatable?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** An error with this status is an answer, and not a problem of the service. */
+  expectedStatus?: number;
 }
 
 /**
@@ -82,7 +84,11 @@ export class UpstreamClient {
       this.options.onResult?.();
       return reply;
     } catch (error) {
-      if (error instanceof UpstreamError) this.options.onResult?.(error);
+      if (error instanceof UpstreamError) {
+        const isExpected =
+          request.expectedStatus !== undefined && error.upstreamStatus === request.expectedStatus;
+        this.options.onResult?.(isExpected ? undefined : error);
+      }
       throw error;
     }
   }

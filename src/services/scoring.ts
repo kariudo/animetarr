@@ -212,6 +212,7 @@ export function describeShow(
 /** What is known about a series, from a search or from the series itself. */
 export interface SeriesFacts {
   tvdbId: number;
+  /** What to call it: in English if possible. The scores only use `names`. */
   title: string;
   names: string[];
   firstAired?: number;
@@ -241,18 +242,28 @@ export function fromSearch(series: TVDBSeries): SeriesFacts {
   };
 }
 
+function englishNameOf({ translations }: TVDBSeriesDetails): string | undefined {
+  const english = translations?.nameTranslations.find(
+    ({ language, isAlias, name }) => language === "eng" && !isAlias && name.trim() !== ""
+  );
+  return english?.name;
+}
+
 /** Add what only the series itself says to what a search has found, if any. */
 export function fromDetails(series: TVDBSeriesDetails, found?: SeriesFacts): SeriesFacts {
   const firstAired = parseDay(series.firstAired) ?? found?.firstAired;
+  const englishAliases = series.aliases
+    .filter(({ language }) => language === "eng")
+    .map(({ name }) => name);
   const names = [
     ...(found?.names ?? []),
-    ...series.aliases.filter(({ language }) => language === "eng").map(({ name }) => name),
+    ...englishAliases,
     ...(series.name ? [series.name] : []),
     ...series.aliases.map(({ name }) => name),
   ];
   return {
     tvdbId: series.id,
-    title: found?.title ?? names[0] ?? `TheTVDB ${series.id}`,
+    title: englishNameOf(series) ?? englishAliases.at(0) ?? found?.title ?? names[0] ?? `TheTVDB ${series.id}`,
     names: [...new Set(names)],
     firstAired,
     year: yearOf(firstAired) ?? found?.year,

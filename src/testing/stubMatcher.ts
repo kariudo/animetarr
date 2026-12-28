@@ -13,10 +13,14 @@ export interface StubbedReplies {
   mapping?: Record<string, MappedIds>;
   search?: (query: string, year?: number) => TVDBSeries[];
   /** Undefined stands for a series that does not exist. */
-  series?: (tvdbId: number) => TVDBSeriesDetails | undefined;
+  series?: (tvdbId: number) => TVDBSeriesDetails | undefined | Promise<TVDBSeriesDetails | undefined>;
   movies?: (tmdbId: number) => TVDBMovie[];
+  /** By their ids on TheTVDB. */
+  movieNames?: Record<number, string>;
   /** What Radarr finds for a title or "tmdb:1". Without it, Radarr is not set up. */
   radarr?: (term: string) => RadarrMovie[];
+  /** Of the database. By default it is in memory. */
+  path?: string;
 }
 
 /** A matcher that gets its answers from functions, and counts its questions. */
@@ -25,10 +29,11 @@ export function stubMatcher({
   search = () => [],
   series = () => undefined,
   movies = () => [],
+  movieNames = {},
   radarr,
+  path = ":memory:",
 }: StubbedReplies) {
-  const db = openDatabase(":memory:");
-  onTestFinished(() => db.close());
+  const db = openDatabase(path);
   const requests: string[] = [];
 
   class StubTVDB extends TVDB {
@@ -43,6 +48,10 @@ export function stubMatcher({
     override getMoviesByTmdbId(tmdbId: number) {
       requests.push(`movie ${tmdbId}`);
       return Promise.resolve().then(() => movies(tmdbId));
+    }
+    override getEnglishMovieName(movieId: number) {
+      requests.push(`name of movie ${movieId}`);
+      return Promise.resolve(movieNames[movieId]);
     }
   }
   class StubRadarr extends Radarr {
@@ -70,16 +79,21 @@ export function stubMatcher({
     }
   }
 
+  const kv = new KeyValueStore(db);
   const overrides = new MatchOverrides(db);
   const matcher = new Matcher(
     {
       tvdb: new StubTVDB(),
       radarr: radarr && new StubRadarr(radarr),
-      idMap: new StubIdMap(new KeyValueStore(db)),
+      idMap: new StubIdMap(kv),
       overrides,
       cache: new MatchCache(db, "test"),
     },
     85
   );
-  return { matcher, overrides, mapping, requests };
+  onTestFinished(() => {
+    matcher.stop();
+    db.close();
+  });
+  return { matcher, db, overrides, mapping, requests, kv };
 }

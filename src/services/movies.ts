@@ -35,6 +35,8 @@ const NOT_MAPPED: CachedMatch = {
 export interface MovieSources {
   /** Asks TheTVDB for the movies with a TMDB id. */
   find: (tmdbId: number) => Promise<TVDBMovie[]>;
+  /** Asks TheTVDB for the English name of a movie, by its own id. */
+  nameInEnglish: (movieId: number) => Promise<string | undefined>;
   /** Asks TMDB, by way of Radarr. Undefined if Radarr is not set up. */
   radarr?: {
     get: (tmdbId: number) => Promise<RadarrMovie | undefined>;
@@ -55,9 +57,9 @@ interface Outcome {
 export async function matchMovie(
   show: AnichartMedia,
   tmdbIds: number[],
-  { find, radarr }: MovieSources
+  { radarr, ...tvdb }: MovieSources
 ): Promise<Outcome> {
-  const mapped = tmdbIds.length > 0 ? await matchMapped(show, tmdbIds, find) : undefined;
+  const mapped = tmdbIds.length > 0 ? await matchMapped(show, tmdbIds, tvdb) : undefined;
   if (!radarr) return mapped ?? { match: NOT_MAPPED, isChecked: true };
   if (!mapped) return { match: await searchMovie(show, radarr.search), isChecked: true };
   if (mapped.match.confidence >= CONFIRMED) return mapped;
@@ -143,18 +145,28 @@ function isSameMovie(a: MatchTarget, b: MatchTarget): boolean {
 async function matchMapped(
   show: AnichartMedia,
   tmdbIds: number[],
-  find: MovieSources["find"]
+  { find, nameInEnglish }: Omit<MovieSources, "radarr">
 ): Promise<Outcome> {
   const ids = tmdbIds.slice(0, MAX_CANDIDATES);
   let isChecked = true;
   const candidates = await Promise.all(
     ids.map(async (tmdbId) => {
+      let movies: TVDBMovie[];
       try {
-        return compareMovie(show, tmdbId, await find(tmdbId));
+        movies = await find(tmdbId);
       } catch (error) {
         if (!(error instanceof UpstreamError)) throw error;
         isChecked = false;
         return candidate(show, tmdbId, UNCONFIRMED, `It could not be checked: ${error.message}`);
+      }
+      const compared = compareMovie(show, tmdbId, movies);
+      try {
+        return { ...compared, title: (await titleOf(show, movies, nameInEnglish)) ?? compared.title };
+      } catch (error) {
+        if (!(error instanceof UpstreamError)) throw error;
+        // Only the name is missing, so it is asked for again the next time.
+        isChecked = false;
+        return compared;
       }
     })
   );
@@ -182,12 +194,35 @@ async function matchMapped(
   };
 }
 
-/** See whether TheTVDB has a movie with this title and year for the TMDB id. */
-export function compareMovie(show: AnichartMedia, tmdbId: number, movies: TVDBMovie[]): MatchCandidate {
+const ENGLISH = "eng";
+const NOT_LATIN = /[^\p{Script=Latin}\P{L}]/u;
+
+/**
+ * What TheTVDB calls the movie that fits best: in English if it knows that. The
+ * reply about a TMDB id only says whether there is an English name, so it takes
+ * another request, unless the name is the English title of the show.
+ */
+export async function titleOf(
+  show: AnichartMedia,
+  movies: TVDBMovie[],
+  nameInEnglish: MovieSources["nameInEnglish"]
+): Promise<string | undefined> {
+  const best = compareMovies(show, movies).at(0);
+  if (!best) return undefined;
+  const { movie, name } = best;
+  const { english } = show.title;
+  if (name && english && !NOT_LATIN.test(name) && compareTitles(english, name).score === 1) return name;
+  const translated =
+    movie.id && movie.nameTranslations?.includes(ENGLISH) ? await nameInEnglish(movie.id) : undefined;
+  return translated ?? movie.aliases.find(({ language }) => language === ENGLISH)?.name ?? name;
+}
+
+/** The movies that TheTVDB has for one TMDB id, the one that fits the show best first. */
+function compareMovies(show: AnichartMedia, movies: TVDBMovie[]) {
   const titles = [show.title.english, show.title.romaji, show.title.native, ...show.synonyms];
-  const compared = movies
+  return movies
     .map((movie) => {
-      const aliases = movie.aliases.filter(({ language }) => language === "eng");
+      const aliases = movie.aliases.filter(({ language }) => language === ENGLISH);
       const names = [...aliases, { name: movie.name }, ...movie.aliases].flatMap(
         ({ name }) => name || []
       );
@@ -198,10 +233,14 @@ export function compareMovie(show: AnichartMedia, tmdbId: number, movies: TVDBMo
       const ownYear = show.startDate?.year ?? undefined;
       // Movies come to other countries later, and a festival can be earlier.
       const isNear = year !== undefined && ownYear !== undefined && Math.abs(year - ownYear) <= 1;
-      return { name: same ?? names.at(0), year, isSame: same !== undefined, isNear };
+      return { movie, name: same ?? names.at(0), year, isSame: same !== undefined, isNear };
     })
     .sort((a, b) => Number(b.isSame) - Number(a.isSame) || Number(b.isNear) - Number(a.isNear));
-  const best = compared.at(0);
+}
+
+/** See whether TheTVDB has a movie with this title and year for the TMDB id. */
+function compareMovie(show: AnichartMedia, tmdbId: number, movies: TVDBMovie[]): MatchCandidate {
+  const best = compareMovies(show, movies).at(0);
   if (!best) {
     return candidate(show, tmdbId, UNCONFIRMED, "It is not confirmed: TheTVDB does not know this TMDB id.");
   }
