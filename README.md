@@ -292,7 +292,7 @@ The main menu has the light and dark themes, which follow your system unless you
 
 ### Finding shows
 
-The tabs divide a season into shows, movies, shorts, OVAs and specials, and music videos. Shorts are series with episodes of less than 15 minutes. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
+The tabs divide a season into shows, movies, shorts, OVAs and specials, and music videos. Shorts are series with episodes of less than 15 minutes. AniList often doesn't know the length long before a season starts, so until then a short can be under Shows. A show without a known format yet is under Shows. Each tab tells how many it has with the current search and filters.
 
 The search looks at every title that AniList has, in any language and without regard to accents or punctuation. You can sort by popularity, trending, score, start date or title; shows without a value come last.
 
