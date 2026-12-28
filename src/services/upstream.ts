@@ -3,7 +3,7 @@ import type { z } from "zod";
 
 import { describeIssues, errorCode, UpstreamError } from "../errors";
 import { sendRequest } from "./http";
-import { QueueTimeoutError, RateLimiter, type RateLimits } from "./rateLimiter";
+import { type Priority, QueueTimeoutError, RateLimiter, type RateLimits } from "./rateLimiter";
 
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
@@ -35,8 +35,7 @@ export interface UpstreamRequest {
   repeatable?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Let other requests go first until this is aborted. See RunOptions. */
-  lowUntil?: AbortSignal;
+  priority?: Priority;
   /** An error with this status is an answer, and not a problem of the service. */
   expectedStatus?: number;
 }

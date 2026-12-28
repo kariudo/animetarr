@@ -30,7 +30,7 @@ export type FranchiseLookup =
 export interface BlockEntry {
   /** The AniList id of the show that it starts from. */
   id: number;
-  /** What its titles have in common, once that is known, unless the user chose one. */
+  /** That of the franchise, once it is known, unless the user chose one. */
   name: string;
   hasOwnName: boolean;
   /** An ISO date. */
@@ -56,7 +56,7 @@ export interface BlockList {
 /** POST /blocks. It answers with the entry. */
 export interface AddBlockRequest {
   anilistId: number;
-  /** Only if the user chose one. By default it is what the titles have in common. */
+  /** Only if the user chose one. By default it is that of the franchise. */
   name?: string;
   /** The entry to remove in the same step. Its exceptions are kept in the new one. */
   replaces?: number;

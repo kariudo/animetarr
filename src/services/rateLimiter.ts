@@ -9,19 +9,52 @@ export interface RateLimits {
 
 export class QueueTimeoutError extends Error {}
 
+/**
+ * How much of what the window allows may be used for a task to start, whatever
+ * used it, so that there is room for those that are more urgent.
+ */
+const SHARES = { low: 0.5, middle: 0.7, normal: 1 };
+
+type Level = keyof typeof SHARES;
+
+const LEVELS: Level[] = ["low", "middle", "normal"];
+
+/**
+ * How urgent a task is, which can change while it waits. The more urgent ones go
+ * first. One below normal never gives up, and at least one starts in every window.
+ */
+export class Priority {
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private current: Level = "normal") {}
+
+  get level(): Level {
+    return this.current;
+  }
+
+  /** Make it at least as urgent as this. */
+  raise(level: Level): void {
+    if (LEVELS.indexOf(level) <= LEVELS.indexOf(this.current)) return;
+    this.current = level;
+    for (const listener of this.listeners) listener();
+  }
+
+  /** @returns A function that ends it. */
+  onRaise(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+}
+
 export interface RunOptions {
   signal?: AbortSignal;
-  /**
-   * Let the others go first until this is aborted. Such a task only starts while
-   * less than half of what the window allows is used, so that there is room for
-   * the others. It never gives up, and at least one starts in every window.
-   */
-  lowUntil?: AbortSignal;
+  /** By default normal. */
+  priority?: Priority;
 }
 
 interface Waiter {
   start: () => void;
-  isLow: boolean;
+  priority: Priority;
   since: number;
 }
 
@@ -30,7 +63,7 @@ export class RateLimiter {
   private active = 0;
   private pausedUntil = 0;
   private starts: number[] = [];
-  private lastLowStart = -Infinity;
+  private readonly lastStarts: Record<Level, number> = { low: -Infinity, middle: -Infinity, normal: -Infinity };
   private readonly queue: Waiter[] = [];
   private timer?: NodeJS.Timeout;
 
@@ -51,7 +84,7 @@ export class RateLimiter {
     this.pausedUntil = Math.max(this.pausedUntil, performance.now() + ms);
   }
 
-  private waitForTurn({ signal, lowUntil }: RunOptions): Promise<void> {
+  private waitForTurn({ signal, priority = new Priority() }: RunOptions): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(toError(signal.reason));
@@ -61,7 +94,7 @@ export class RateLimiter {
       const cleanUp = () => {
         clearTimeout(deadline);
         signal?.removeEventListener("abort", onAbort);
-        lowUntil?.removeEventListener("abort", onRaise);
+        stopListening();
       };
       const giveUp = (error: Error) => {
         cleanUp();
@@ -70,19 +103,18 @@ export class RateLimiter {
       };
       const onAbort = () => giveUp(toError(signal?.reason));
       const startDeadline = () => {
-        if (this.limits.maxWaitMs === undefined) return;
+        if (this.limits.maxWaitMs === undefined || priority.level !== "normal") return;
         deadline = setTimeout(
           () => giveUp(new QueueTimeoutError("Waited too long to start.")),
           this.limits.maxWaitMs
         );
       };
-      const onRaise = () => {
-        waiter.isLow = false;
+      const stopListening = priority.onRaise(() => {
         startDeadline();
         this.startNext();
-      };
+      });
       const waiter: Waiter = {
-        isLow: lowUntil !== undefined && !lowUntil.aborted,
+        priority,
         since: performance.now(),
         start: () => {
           cleanUp();
@@ -91,8 +123,7 @@ export class RateLimiter {
       };
       this.queue.push(waiter);
       signal?.addEventListener("abort", onAbort);
-      if (waiter.isLow) lowUntil?.addEventListener("abort", onRaise);
-      else startDeadline();
+      startDeadline();
       this.startNext();
     });
   }
@@ -109,7 +140,7 @@ export class RateLimiter {
       const now = performance.now();
       this.active++;
       this.starts.push(now);
-      if (next.waiter.isLow) this.lastLowStart = now;
+      this.lastStarts[next.waiter.priority.level] = now;
       this.queue.splice(this.queue.indexOf(next.waiter), 1);
       next.waiter.start();
     }
@@ -118,15 +149,18 @@ export class RateLimiter {
   /** Whose turn it is, and in how many ms. */
   private next(): { waiter: Waiter; wait: number } | undefined {
     const { maxPerWindow = Infinity, windowMs = 60_000 } = this.limits;
-    const first = this.queue.find(({ isLow }) => !isLow);
-    const low = this.queue.find(({ isLow }) => isLow);
     const wait = this.timeUntilAllowed(maxPerWindow);
-    if (!low) return first && { waiter: first, wait };
-    const overdueIn = Math.max(this.lastLowStart, low.since) + windowMs - performance.now();
-    if (overdueIn <= 0) return { waiter: low, wait };
-    if (first) return { waiter: first, wait };
-    const share = Math.max(1, Math.floor(maxPerWindow / 2));
-    return { waiter: low, wait: Math.min(this.timeUntilAllowed(share), Math.max(wait, overdueIn)) };
+    let best: { waiter: Waiter; wait: number } | undefined;
+    for (const level of LEVELS) {
+      const waiter = this.queue.find(({ priority }) => priority.level === level);
+      if (!waiter) continue;
+      if (level === "normal") return { waiter, wait };
+      const overdueIn = Math.max(this.lastStarts[level], waiter.since) + windowMs - performance.now();
+      if (overdueIn <= 0) return { waiter, wait };
+      const share = Math.max(1, Math.floor(maxPerWindow * SHARES[level]));
+      best = { waiter, wait: Math.min(this.timeUntilAllowed(share), Math.max(wait, overdueIn)) };
+    }
+    return best;
   }
 
   /** @param most How many may have started within the window. */

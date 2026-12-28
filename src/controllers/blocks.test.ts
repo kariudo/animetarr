@@ -648,7 +648,7 @@ describe("the preview", () => {
       inSeason: { year: 2026, season: "FALL" },
     });
     expect(preview.shows).toHaveLength(67);
-    expect(preview.shows[0].reason).toBe("The rest of the franchise is related to this show.");
+    expect(preview.shows[0].reason).toBe("The franchise starts from this show.");
     expect(preview.inSeason?.shows).toEqual([
       {
         anilistId: FAN_LETTER,
@@ -687,7 +687,8 @@ describe("the franchise that a show is only a part of", () => {
     ["Yu-Gi-Oh! SEVENS", 114072, "Yu-Gi-Oh!", 22],
     ["Code Geass: Akito the Exiled", 8888, "Code Geass", 30],
     ["BanG Dream! YUME∞MITA", 198376, "BanG Dream!", 32],
-    // Its only relative is a video about all of them.
+    // Its only relative is that of the row above, or a video about all of them.
+    ["BanG Dream! Yume∞Mita (Shinsaku Animation)", 220125, "BanG Dream!", 32],
     ["Transformers: Cybertron", 928, "Transformers", 16],
   ])("is offered for %s", async (_title, id, name, showCount) => {
     const { wider, request, block, settled } = await start({ season: [media(id)] });
