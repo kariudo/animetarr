@@ -77,6 +77,13 @@
 
 <div class="summary">
   <p class="total">{{ browse.count() }}</p>
+  @if (list.shows.length > 0) {
+    @for (other of browse.foundElsewhere(); track other.key) {
+      <button type="button" class="link elsewhere" (click)="browse.prefer({ tab: other.key }); focusFilters()">
+        {{ other.count }} {{ $first ? "more " : "" }}in {{ other.name }}
+      </button>
+    }
+  }
   @if (foreign.hidden.count || foreign.extra.count) {
     @let isHidden = foreign.hidden.count > 0;
     @let part = isHidden ? foreign.hidden : foreign.extra;

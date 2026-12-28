@@ -73,6 +73,7 @@
           matTooltip="Look for a trailer on YouTube"
           [attr.aria-label]="'Look for a trailer of ' + title().main + ' on YouTube'"
           [href]="trailerSearch()"
+          (click)="dialogs.lookForTrailer($event, media())"
         >
           <mat-icon svgIcon="search" />
         </a>

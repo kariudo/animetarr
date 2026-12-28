@@ -49,6 +49,18 @@ describe("the trailer", () => {
     expect(copy).toHaveBeenCalledWith("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     await app.shows("The link was copied.");
   });
+
+  it("has the search to copy as well, if there is no trailer", async () => {
+    TestBed.overrideProvider(IS_FRAMED, { useValue: true });
+    const app = await openSeason({});
+    const copy = vi.spyOn(TestBed.inject(Clipboard), "copy").mockReturnValue(true);
+    await app.click("Look for a trailer of Frieren on YouTube");
+    await app.shows("copy the link");
+    expect(app.query("iframe")).toBeNull();
+    expect(app.find("Search on YouTube")?.getAttribute("href")).toContain("search_query=Frieren%20pv");
+    await app.click("Copy link");
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining("search_query=Frieren%20pv"));
+  });
 });
 
 describe("the details", () => {

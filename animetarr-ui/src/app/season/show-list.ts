@@ -168,6 +168,8 @@ export interface Listing {
   shows: readonly ListedShow[];
   /** How many each tab would show. */
   tabs: Record<Tab, number>;
+  /** How many more each tab would show, if it weren't for their country. */
+  foreign: Record<Tab, Record<Country, number>>;
   /** How many each view of this tab would show. */
   views: Record<View, number>;
   /** How many of this tab each country has, whether they are shown or not. */
@@ -180,6 +182,8 @@ export interface Listing {
   genres: readonly string[];
 }
 
+const noCountries = (): Record<Country, number> => ({ jp: 0, cn: 0, kr: 0, other: 0 });
+
 /** Search, filter and sort the shows of a season. */
 export function arrange(shows: readonly ListedShow[], options: ListOptions): Listing {
   const { tab, query, genres, score, popularity, kind, view, hideAdded } = options;
@@ -187,8 +191,16 @@ export function arrange(shows: readonly ListedShow[], options: ListOptions): Lis
   const listing = {
     shows: [] as ListedShow[],
     tabs: { shows: 0, web: 0, movies: 0, shorts: 0, extras: 0, music: 0 },
+    foreign: {
+      shows: noCountries(),
+      web: noCountries(),
+      movies: noCountries(),
+      shorts: noCountries(),
+      extras: noCountries(),
+      music: noCountries(),
+    },
     views: { review: 0, missing: 0, failed: 0, hidden: 0 },
-    countries: { jp: 0, cn: 0, kr: 0, other: 0 },
+    countries: noCountries(),
     hiddenBy: {
       countries: { all: 0, alone: 0 },
       query: { all: 0, alone: 0 },
@@ -231,6 +243,10 @@ export function arrange(shows: readonly ListedShow[], options: ListOptions): Lis
         listing.hiddenBy[condition].all++;
         if (failed.length === 1) listing.hiddenBy[condition].alone++;
       }
+    }
+    const isForeign = failed.includes("countries");
+    if (isForeign && failed.every((condition) => condition === "tab" || condition === "countries")) {
+      listing.foreign[own.tab][own.country]++;
     }
     const [first, ...others] = failed;
     if (others.length > 0) continue;

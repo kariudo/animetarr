@@ -254,6 +254,27 @@ describe("web series", () => {
     expect(titles()).toEqual(["Edgerunners 2"]);
   });
 
+  it("are pointed to when only their country hides them, without remembering it", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=shows&q=renegade`, shows: [...shows, from("CN", web(8, "Renegade"))] });
+    await app.click("See 1 web series from China");
+    expect(titles()).toEqual(["Renegade"]);
+    expect(address().get("tab")).toBe("web");
+    expect(address().get("country")).toBe("jp,cn");
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ tab: "web" });
+  });
+
+  it("are mentioned next to what a search has found here", async () => {
+    const more = [show(1, "Edge"), web(7, "Edgerunners 2"), web(8, "Edgerunners"), movie(5, "Edgy")];
+    const app = await openSeason({ shows: more });
+    expect(app.find("2 more in Web")).toBeUndefined();
+    await type("edg");
+    expect(titles()).toEqual(["Edge"]);
+    expect(app.find("1 in Movies")).toBeDefined();
+    await app.click("2 more in Web");
+    expect(titles()).toEqual(["Edgerunners", "Edgerunners 2"]);
+  });
+
   it("are not pointed to without a search or a filter", async () => {
     const app = await openSeason({ path: `${PAGE}?tab=movies`, shows });
     expect(titles()).toEqual([]);
