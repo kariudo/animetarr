@@ -34,6 +34,24 @@ mat-icon {
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  // Fades out where there are more, since a tab can end right at the edge.
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--before),
+    #000 calc(100% - var(--after)),
+    transparent
+  );
+
+  &.more-before {
+    --before: 48px;
+  }
+
+  &.more-after {
+    --after: 48px;
+  }
 
   @media (max-width: 1099px) {
     // Up to the edge of the window, so that it is clear that there is more.

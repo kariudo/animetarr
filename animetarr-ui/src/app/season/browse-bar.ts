@@ -1,4 +1,4 @@
-import { afterRenderEffect, Component, ElementRef, inject, signal, viewChild } from "@angular/core";
+import { afterRenderEffect, Component, DestroyRef, ElementRef, inject, signal, viewChild } from "@angular/core";
 import { MatIconModule } from "@angular/material/icon";
 import { RouterLink } from "@angular/router";
 
@@ -20,6 +20,11 @@ export class BrowseBar {
   protected readonly countOf = countOf;
   protected readonly isOpen = signal(false);
 
+  /** Whether there are tabs out of sight, on which side. */
+  protected readonly hidden = signal({ before: false, after: false }, {
+    equal: (one, other) => one.before === other.before && one.after === other.after,
+  });
+
   private readonly tabList = viewChild.required<ElementRef<HTMLElement>>("tabList");
   private readonly filterButton = viewChild.required<ElementRef<HTMLElement>>("filterButton");
 
@@ -32,6 +37,18 @@ export class BrowseBar {
       if (!(tab instanceof HTMLElement)) return;
       list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
     });
+    // With the window, and with the numbers in the tabs.
+    const observer = new ResizeObserver(() => this.measure());
+    afterRenderEffect(() => {
+      const list = this.tabList().nativeElement;
+      for (const element of [list, ...list.children]) observer.observe(element);
+    });
+    inject(DestroyRef).onDestroy(() => observer.disconnect());
+  }
+
+  protected measure(): void {
+    const { scrollLeft, scrollWidth, clientWidth } = this.tabList().nativeElement;
+    this.hidden.set({ before: scrollLeft > 1, after: scrollLeft + clientWidth < scrollWidth - 1 });
   }
 
   protected close(): void {

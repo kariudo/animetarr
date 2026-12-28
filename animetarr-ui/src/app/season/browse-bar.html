@@ -3,7 +3,7 @@
 @let foreign = browse.foreign();
 
 <nav aria-label="Categories">
-  <div class="tabs" #tabList>
+  <div class="tabs" #tabList [class.more-before]="hidden().before" [class.more-after]="hidden().after" (scroll)="measure()">
     @for (tab of tabs; track tab.key) {
       <a
         [routerLink]="[]"
