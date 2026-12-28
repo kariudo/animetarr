@@ -28,6 +28,7 @@ import type { Matcher } from "./matcher";
 import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { MoviePicker, Patience } from "./moviePicker";
 import { type Radarr, radarrNotConfigured } from "./radarr";
+import { descriptionOf, toDescription } from "./descriptions";
 import { Recent } from "./recent";
 import { type LibraryIds, readSeries, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
@@ -244,10 +245,12 @@ export class Corrections {
       case "matched": {
         if (change.kind === "movie") {
           const target = { kind: "movie" as const, tmdbId: change.tmdbId };
-          const title =
-            (await this.movies.check(change.tmdbId, this.patience(signal))) ??
-            (await this.movieTitle(media, change.tmdbId, signal));
-          if (title !== undefined) overrides.setTitle(target, title);
+          const movie = await this.movies.check(change.tmdbId, this.patience(signal));
+          const title = movie?.title ?? (await this.movieTitle(media, change.tmdbId, signal));
+          const description = movie
+            ? toDescription(movie.overview)
+            : overrides.texts.get(target)?.description;
+          if (title !== undefined) overrides.texts.save(target, { title, description });
           return { state: "matched", target };
         }
         const details = await this.check(change.tvdbId, change.season, signal);
@@ -255,8 +258,9 @@ export class Corrections {
         const { title } = toSeries(details).facts;
         // Without the translations it may not be the English one, so it doesn't
         // replace the title from before, and is looked up again soon.
-        if (details.translations) overrides.setTitle(target, title);
-        else if (!overrides.titleOf(target)) overrides.setTitle(target, title, 0);
+        if (details.translations) {
+          overrides.texts.save(target, { title, description: descriptionOf(details) });
+        } else if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
         return { state: "matched", target };
       }
       case "not-listed":
