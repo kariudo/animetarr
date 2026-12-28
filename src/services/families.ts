@@ -22,6 +22,7 @@ import {
 } from "./family";
 import { PER_PAGE } from "./graphQLQuery";
 import { Priority } from "./rateLimiter";
+import { Recent } from "./recent";
 import type { KeyValueStore } from "./repositories";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,6 +33,8 @@ const LIFETIME_MS = 90 * DAY_MS;
 const RETRY_MS = 5 * 60 * 1000;
 /** Several times the largest one, Gundam. Stops if AniList relates everything. */
 const MAX_SHOWS = 600;
+const RECENT_MS = 10 * 60 * 1000;
+const MAX_RECENT = 2_000;
 /** Franchises that are looked at to find the one that a show is only a part of. */
 const MAX_WIDER = 6;
 /** How much larger it must be. One more song is no other franchise. */
@@ -75,6 +78,8 @@ export class Families {
   private readonly walks = new Map<number, Walk>();
   /** What an unfinished walk has seen, so that the next one can go on from there. */
   private readonly seen = new Map<number, Map<number, FamilyShow>>();
+  /** The larger franchise has most of the shows that were just looked up for its part. */
+  private readonly recent = new Recent<FamilyShow>(RECENT_MS, MAX_RECENT);
   private readonly failures = new Map<number, { message: string; retryAt: number }>();
   /** Those whose larger franchise is to be looked for in the background, in this order. */
   private waiting: number[] = [];
@@ -209,6 +214,7 @@ export class Families {
   private async searchAll(): Promise<void> {
     try {
       for (let id = this.waiting.shift(); id !== undefined; id = this.waiting.shift()) {
+        if (this.stopped.signal.aborted) return;
         const stop = new AbortController();
         this.searching = { id, stop };
         await this.search(id, stop.signal, false);
@@ -221,9 +227,11 @@ export class Families {
   /** @param isUrgent Somebody waits for it, and asks again if the signal comes first. */
   private async search(id: number, signal: AbortSignal, isUrgent: boolean): Promise<WiderFranchise> {
     for (;;) {
+      // The database may be closed by now.
+      if (this.stopped.signal.aborted) return { status: "looking-up" };
       const answer = this.widerOf(id);
       if (typeof answer !== "number") return answer;
-      if (this.stopped.signal.aborted || (signal.aborted && !isUrgent)) return { status: "looking-up" };
+      if (signal.aborted && !isUrgent) return { status: "looking-up" };
       this.start(answer);
       if (isUrgent) this.raise(answer, "middle");
       if (signal.aborted) return { status: "looking-up" };
@@ -344,10 +352,22 @@ export class Families {
         console.warn(`The franchise of AniList ${id} has more than ${MAX_SHOWS} shows. The rest is left out.`);
         break;
       }
+      const known = missing.flatMap((one) => this.recent.get(one)?.value ?? []);
+      if (known.length > 0) {
+        for (const show of known) shows.set(show.id, show);
+        family = familyOf(id, shows);
+        missing = [...new Set([...missing, ...family.missing])].filter(
+          (one) => !shows.has(one) && !absent.has(one)
+        );
+        continue;
+      }
       const page = missing.slice(0, PER_PAGE);
       const found = await this.anilist.getRelations(page, options);
       options.signal.throwIfAborted();
-      for (const show of found) shows.set(show.id, show);
+      for (const show of found) {
+        shows.set(show.id, show);
+        this.recent.set(show.id, show);
+      }
       for (const one of page) if (!shows.has(one)) absent.add(one);
       family = familyOf(id, shows);
       const next = missing.slice(PER_PAGE);
