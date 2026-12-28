@@ -12,6 +12,7 @@ export const radarrMovieSchema = z.object({
   tmdbId: z.int().positive(),
   title: z.string(),
   originalTitle: text,
+  overview: text,
   alternateTitles: lenientList(z.object({ title: z.string() })),
   originalLanguage: z.object({ name: z.string() }).nullish().catch(null),
   /** 0 if it is not known. */
