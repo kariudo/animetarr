@@ -179,12 +179,59 @@ describe("RateLimiter", () => {
     expect(starts[2]).toBeGreaterThanOrEqual(59);
   });
 
+  it("starts the others first, and leaves them half of the window", async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 4, windowMs: 200, maxWaitMs: 50 });
+    const started = performance.now();
+    const starts: [string, number][] = [];
+    const run = (name: string, lowUntil?: AbortSignal) =>
+      limiter.run(
+        async () => {
+          starts.push([name, performance.now() - started]);
+          await sleep(1);
+        },
+        { lowUntil }
+      );
+    const never = new AbortController().signal;
+    const low = [1, 2, 3].map((number) => run(`low ${number}`, never));
+    await Promise.all([run("a"), run("b")]);
+    expect(starts.map(([name]) => name)).toEqual(["low 1", "a", "b"]);
+    // Although it waits for longer than any other may.
+    await Promise.all(low);
+    expect(starts.map(([name]) => name).slice(3)).toEqual(["low 2", "low 3"]);
+    expect(starts[3][1]).toBeGreaterThanOrEqual(199);
+  });
+
+  it("starts a task of low priority in every window, however many others there are", async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 2, windowMs: 60 });
+    let isDone = false;
+    const others = [1, 2, 3].map(async () => {
+      while (!isDone) await limiter.run(() => sleep(1));
+    });
+    const started = performance.now();
+    await limiter.run(() => Promise.resolve(), { lowUntil: new AbortController().signal });
+    isDone = true;
+    expect(performance.now() - started).toBeLessThan(200);
+    await Promise.all(others);
+  });
+
+  it("raises the priority of a task that waits already", async () => {
+    const limiter = new RateLimiter({ maxConcurrent: 1, maxPerWindow: 4, windowMs: 5_000 });
+    await limiter.run(() => Promise.resolve());
+    await limiter.run(() => Promise.resolve());
+    const low = new AbortController();
+    const started = performance.now();
+    const task = limiter.run(() => Promise.resolve(), { lowUntil: low.signal });
+    low.abort();
+    await task;
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("drops tasks that are aborted or wait too long, and carries on", async () => {
     const limiter = new RateLimiter({ maxConcurrent: 1, maxWaitMs: 30 });
     const busy = limiter.run(() => sleep(60));
     const abort = new AbortController();
     const task = vi.fn(() => Promise.resolve());
-    const aborted = limiter.run(task, abort.signal);
+    const aborted = limiter.run(task, { signal: abort.signal });
     const late = limiter.run(task);
     abort.abort(new Error("stopped"));
     await expect(aborted).rejects.toThrow("stopped");

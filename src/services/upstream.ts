@@ -35,6 +35,8 @@ export interface UpstreamRequest {
   repeatable?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Let other requests go first until this is aborted. See RunOptions. */
+  lowUntil?: AbortSignal;
   /** An error with this status is an answer, and not a problem of the service. */
   expectedStatus?: number;
 }
@@ -102,7 +104,7 @@ export class UpstreamClient {
     for (let attempt = 1; ; attempt++) {
       let reply: Reply;
       try {
-        reply = await this.limiter.run(() => this.sendOrRepeat(path, request), request.signal);
+        reply = await this.limiter.run(() => this.sendOrRepeat(path, request), request);
       } catch (error) {
         if (error instanceof QueueTimeoutError) {
           throw this.error("rate-limited", "is receiving too many requests. Try again in a minute");

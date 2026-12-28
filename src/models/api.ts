@@ -19,6 +19,7 @@ export type {
   BlockPreview,
   CoveredShow,
   FranchiseLookup,
+  WiderFranchise,
 } from "./Blocks";
 export type {
   CandidatesResult,

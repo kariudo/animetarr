@@ -390,15 +390,18 @@ An entry starts from one show, and covers what AniList relates to it, over any n
 
 A crossover such as "Lupin vs Conan" is covered by either of the two, but does not join them. If you start from a crossover, only that is covered, so look at the preview first.
 
-AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 26 franchises, and at most 12 a minute. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB.
+Some shows are only loosely related to the rest of their franchise, often the current season: starting from Pokémon Horizons covers 33 shows, and from the older series 134. The preview then has the whole franchise as `wider`, but nothing more is blocked unless you ask for that.
 
-- `GET /blocks` lists the `entries`. Each has an `id` (the AniList id of the show that it starts from), a `name`, `showCount`, its `exceptions`, and `lookup`, whose `status` is `looking-up`, `complete`, or `error` with a `message`. Until it is `complete`, only a part may be covered. A lookup that failed is tried again after 5 minutes.
-- `GET /blocks/preview?anilistId=21` returns the `shows` that an entry would cover, each with the `reason`. With `&year=2026&season=fall`, `inSeason` has those of that season. It waits up to 8 seconds for AniList; if `lookup` still says `looking-up`, ask again.
+AniList is asked in the background, with up to 50 shows per request: 1 to 17 requests in tests with 26 franchises. Seasons and previews go first: the lookups for the list only start while fewer than 12 of the 25 requests that AniList gets a minute are used, but at least one a minute does. Removing an entry ends its lookup. New shows are recognised by what their season says about them, and each franchise is looked up again after a week. Blocked shows are not looked up on TheTVDB. The list can have 200 entries.
+
+- `GET /blocks` lists the `entries`. Each has an `id` (the AniList id of the show that it starts from), a `name`, `showCount`, its `exceptions`, and `lookup`, whose `status` is `looking-up`, `complete`, or `error` with a `message`. Until it is `complete`, only a part may be covered. A lookup that failed is tried again after 5 minutes. If a complete one can't be renewed after a week, it stays `complete`, with the reason as `refreshError` and the date of the last success as `checkedAt`.
+- `GET /blocks/preview?anilistId=21` returns the `shows` that an entry would cover, each with the `reason`. With `&year=2026&season=fall`, `inSeason` has those of that season. It loads the show and the season first, and then waits up to 8 seconds for the lookup; if `lookup` still says `looking-up`, ask again.
+  - `wider` is the franchise that the show is only a part of: `{"status": "complete", "franchise": {"anilistId": 481, "name": "Yu-Gi-Oh!", "showCount": 22}}`. To block that, `POST` its `anilistId` and `name`. `franchise` is null if there is none, or if the show is a crossover of several. This is looked up after the show's own franchise, and can take a minute if AniList is busy, so ask again while its `status` is `looking-up`. It can also be `error`, with a `message`.
 - `POST /blocks` with `{"anilistId": 21}` adds an entry, and answers at once. `"name"` is optional. If an entry covers the show already, that one is returned instead, with status 200 instead of 201.
 - `DELETE /blocks/<id>` removes an entry.
 - `PUT /blocks/<id>/exceptions/<anilist id>` lists one show of the franchise all the same, and `DELETE` takes that back. Both return the entry.
 
-`GET /seasons` still has the blocked shows, with `blockedBy`: the `id` and `name` of the entry, and the `reason`. It is null for all others.
+`GET /seasons` still has the blocked shows, with `blockedBy`: the `id` and `name` of the entry, and the `reason`. It is null for all others. Their `match` and `inLibrary` are what is known without asking TheTVDB: your own choice, a match from before, or the mapping. Otherwise `inLibrary` is null.
 
 ```sh
 curl -H "$AUTH" 'http://localhost:3000/blocks/preview?anilistId=21&year=2026&season=fall'

@@ -8,6 +8,7 @@ import type {
   BlockList,
   BlockPreview,
   CoveredShow,
+  MatchOverride,
   MatchTarget,
   Season,
   ShowMatch,
@@ -23,6 +24,8 @@ import { ShowLookup } from "./showLookup";
 
 /** How long a preview waits for AniList before it answers with what is known. */
 const PREVIEW_WAIT_MS = 8_000;
+/** Each one is looked up at AniList again every week. */
+const MAX_ENTRIES = 200;
 
 export interface BlockServices {
   anilist: AniList;
@@ -35,7 +38,12 @@ export interface BlockServices {
   previewWaitMs?: number;
 }
 
-type Matches = ReadonlyMap<number, ShowMatch>;
+/** What tells which series shows are, by AniList id. */
+interface Known {
+  /** What the user chose. Read once, because a franchise can have a hundred shows. */
+  decisions: ReadonlyMap<number, MatchOverride>;
+  matches?: ReadonlyMap<number, ShowMatch>;
+}
 
 export class Blocks {
   private readonly shows: ShowLookup;
@@ -60,8 +68,8 @@ export class Blocks {
    * If an entry covers the show already, that one is kept instead, and the show
    * is no longer an exception of it.
    *
-   * @throws HttpError 404 if AniList has no such show, and an UpstreamError if it
-   * is not known and AniList can't be asked.
+   * @throws HttpError 404 if AniList has no such show, 409 if the list is full, and
+   * an UpstreamError if the show is not known and AniList can't be asked.
    */
   async add(
     anilistId: number,
@@ -71,9 +79,17 @@ export class Blocks {
     const { store, families, idMap } = this.services;
     const media = await this.getMedia(anilistId, signal);
     await idMap.ready();
-    const existing = store.getAll().find((entry) => this.cover(entry.id, [media]).has(anilistId));
-    if (existing) store.deleteException(existing.id, anilistId);
-    else store.add(anilistId, name ?? titleOf(media));
+    const known = this.known();
+    const entries = store.getAll();
+    const existing = entries.find((entry) => this.cover(entry.id, [media], known).has(anilistId));
+    if (existing) {
+      store.deleteException(existing.id, anilistId);
+    } else {
+      if (entries.length >= MAX_ENTRIES) {
+        throw new HttpError(409, `The block list is full: it can have ${MAX_ENTRIES} entries. Remove one first.`);
+      }
+      store.add(anilistId, name ?? titleOf(media));
+    }
     const id = existing?.id ?? anilistId;
     families.keepFresh([id]);
     return { entry: this.describe(this.getEntry(id)), isNew: !existing };
@@ -82,6 +98,7 @@ export class Blocks {
   /** @throws HttpError 404 if there is no such entry. */
   remove(id: number): void {
     if (!this.services.store.delete(id)) throw noSuchEntry();
+    this.services.families.forget(id);
   }
 
   /** List a show although it belongs to a blocked franchise. */
@@ -112,9 +129,14 @@ export class Blocks {
   ): Promise<BlockPreview> {
     const { families, store, previewWaitMs = PREVIEW_WAIT_MS } = this.services;
     const media = await this.getMedia(anilistId, signal);
-    families.keepFresh([anilistId]);
+    // Before the season is loaded, so that both are under way.
+    families.hurry(anilistId);
+    const isNew = families.get(anilistId).lookup.status !== "complete";
     const listed = when && (await getListed(this.services, when.year, when.season, signal)).shows;
-    await families.settled(anilistId, previewWaitMs, signal);
+    const enough = AbortSignal.any([signal, AbortSignal.timeout(previewWaitMs)]);
+    await families.settled(anilistId, enough);
+    // What is asked for is not held up by what else there may be.
+    const wider = await families.findWider(anilistId, media.title, isNew ? AbortSignal.abort() : enough);
     signal.throwIfAborted();
     const entry = store.getAll().find(({ id }) => id === anilistId);
     const describe = ({ id, title, format }: FamilyMember, reason: string): CoveredShow => ({
@@ -125,7 +147,7 @@ export class Blocks {
       isException: entry?.exceptions.some((one) => one.anilistId === id) ?? false,
     });
     // First, because the season can tell about new members.
-    const covered = listed && this.cover(anilistId, listed);
+    const covered = listed && this.cover(anilistId, listed, this.known());
     const { members, lookup } = families.get(anilistId);
     return {
       anilistId,
@@ -144,6 +166,7 @@ export class Blocks {
             }),
           }
         : null,
+      wider,
     };
   }
 
@@ -154,15 +177,16 @@ export class Blocks {
    * @param matches What they are matched to, by AniList id, as far as it is known.
    * @throws StorageError if the block list can't be read.
    */
-  async check(shows: AnichartMedia[], matches?: Matches): Promise<Map<number, BlockedBy>> {
+  async check(shows: AnichartMedia[], matches?: Known["matches"]): Promise<Map<number, BlockedBy>> {
     const { store, families, idMap } = this.services;
     const entries = store.getAll();
     const blocked = new Map<number, BlockedBy>();
     if (entries.length === 0) return blocked;
     await idMap.ready();
     families.keepFresh(entries.map(({ id }) => id));
+    const known = this.known(matches);
     for (const { id, name, exceptions } of entries) {
-      for (const [anilistId, reason] of this.cover(id, shows, matches)) {
+      for (const [anilistId, reason] of this.cover(id, shows, known)) {
         const isException = exceptions.some((one) => one.anilistId === anilistId);
         if (!isException && !blocked.has(anilistId)) blocked.set(anilistId, { id, name, reason });
       }
@@ -171,7 +195,7 @@ export class Blocks {
   }
 
   /** The shows that belong to a franchise, each with the reason. */
-  private cover(id: number, shows: AnichartMedia[], matches?: Matches): Map<number, string> {
+  private cover(id: number, shows: AnichartMedia[], from: Known): Map<number, string> {
     const { families } = this.services;
     const { members: known, words } = families.get(id);
     const members = growFamily(known, shows, words);
@@ -179,17 +203,21 @@ export class Blocks {
     const knownIds = new Set(known.map((member) => member.id));
     families.learn(id, all.filter((member) => !knownIds.has(member.id)));
 
-    const series = new Set(all.flatMap((member) => this.seriesOf(member.id) ?? []));
+    const series = new Set(all.flatMap((member) => this.seriesOf(member.id, from.decisions) ?? []));
     return new Map(
       shows.flatMap((show) => {
         const member = members.get(show.id);
         if (member) return [[show.id, reasonOf(member, all)] as const];
-        const own = this.seriesOf(show.id, matches?.get(show.id));
+        const own = this.seriesOf(show.id, from.decisions, from.matches?.get(show.id));
         return own !== undefined && series.has(own)
           ? [[show.id, "It is a season of the same series on TheTVDB."] as const]
           : [];
       })
     );
+  }
+
+  private known(matches?: Known["matches"]): Known {
+    return { decisions: this.services.overrides.getAll(), matches };
   }
 
   /**
@@ -198,8 +226,12 @@ export class Blocks {
    * Being one of its specials doesn't count: "Lupin vs Conan" is a special of
    * Conan's series, and would block all of that with Lupin.
    */
-  private seriesOf(anilistId: number, match?: ShowMatch): number | undefined {
-    const chosen = this.services.overrides.get(anilistId);
+  private seriesOf(
+    anilistId: number,
+    decisions: Known["decisions"],
+    match?: ShowMatch
+  ): number | undefined {
+    const chosen = decisions.get(anilistId);
     if (chosen) return chosen.state === "matched" ? regularSeries(chosen.target) : undefined;
     const mapped = this.services.idMap.get(anilistId);
     if (mapped?.tvdbId !== undefined) return mapped.season === 0 ? undefined : mapped.tvdbId;
