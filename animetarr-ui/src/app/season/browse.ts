@@ -173,6 +173,24 @@ export class Browse {
     this.go(write({ countries: [...this.options().countries, ...this.foreign().hidden.keys] }));
   }
 
+  /**
+   * Show or hide a country from now on. Others that are only shown for now stay
+   * in the list, but are not remembered with it.
+   */
+  toggleCountry(country: Country): void {
+    const current = this.options().countries;
+    const usual = this.preferences.saved().countries;
+    const isWanted = !current.includes(country);
+    const change = (countries: readonly Country[]) =>
+      isWanted ? [...countries, country] : countries.filter((other) => other !== country);
+    // Something has to be left to remember.
+    if (usual.includes(country) !== isWanted && change(usual).length > 0) {
+      const countries = COUNTRIES.map(({ key }) => key).filter((key) => change(usual).includes(key));
+      this.preferences.change({ countries });
+    }
+    this.go(write({ countries: change(current) }));
+  }
+
   hideForeign(): void {
     this.go(write({ countries: this.preferences.saved().countries }));
   }

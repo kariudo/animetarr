@@ -155,6 +155,30 @@ describe("productions of other countries", () => {
     // The last one stays.
     expect(titles()).toEqual(["Solo"]);
   });
+
+  it("that are only shown for now are not remembered with another choice", async () => {
+    const app = await openSeason({ shows: SHOWS.filter(({ media: { countryOfOrigin } }) => countryOfOrigin !== "KR") });
+    await app.click("Show China");
+    await app.click("Filters");
+    await app.click("Korea 0");
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
+    change.flush({});
+    // It stays in the list, though.
+    expect(address().get("country")).toBe("jp,cn,kr");
+    await app.click("China 1");
+    expect(address().get("country")).toBe("jp,kr");
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("don't replace what is remembered by nothing", async () => {
+    const app = await openSeason();
+    await app.click("Show China and Korea");
+    await app.click("Filters");
+    await app.click("Japan 2");
+    expect(titles()).toEqual(["Link Click", "Solo"]);
+    app.http.expectNone({ method: "PATCH" });
+  });
 });
 
 describe("the search", () => {

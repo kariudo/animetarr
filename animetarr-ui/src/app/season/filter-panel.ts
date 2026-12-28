@@ -46,7 +46,7 @@ export class FilterPanel {
 
   protected toggleCountry(country: Country): void {
     if (this.isLast(country)) return;
-    this.browse.prefer({ countries: toggle(this.browse.options().countries, country) });
+    this.browse.toggleCountry(country);
   }
 
   protected toggleGenre(genre: string): void {
