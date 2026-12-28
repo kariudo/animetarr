@@ -1,5 +1,11 @@
 import { inject, Injectable, signal } from "@angular/core";
-import { MatSnackBar, type MatSnackBarConfig } from "@angular/material/snack-bar";
+import { MatSnackBar, type MatSnackBarConfig, type MatSnackBarRef } from "@angular/material/snack-bar";
+import { firstValueFrom } from "rxjs";
+
+import { Notice, type NoticeData } from "./notice";
+
+/** For each letter of a message. */
+const READING_MS = 60;
 
 /** Short messages at the bottom of the page. */
 @Injectable({ providedIn: "root" })
@@ -11,7 +17,20 @@ export class Notices {
   readonly isShowing = this.count.asReadonly();
 
   info(message: string): void {
-    this.show(message, undefined, { duration: 4000, politeness: "polite" });
+    const duration = Math.max(4000, message.length * READING_MS);
+    this.show(message, undefined, { duration, politeness: "polite" });
+  }
+
+  /**
+   * Offer to do something about it. Stays until it is answered, or until
+   * something else is to be said.
+   *
+   * @returns Whether the user wants that.
+   */
+  async offer(message: string, action: string): Promise<boolean> {
+    const data: NoticeData = { message, action };
+    const opened = this.track(this.snackBar.openFromComponent(Notice, { data, politeness: "polite" }));
+    return (await firstValueFrom(opened.afterDismissed())).dismissedByAction;
   }
 
   /** Stays until it is dismissed. */
@@ -20,9 +39,13 @@ export class Notices {
   }
 
   private show(message: string, action: string | undefined, config: MatSnackBarConfig): void {
-    const opened = this.snackBar.open(message, action, config);
+    this.track(this.snackBar.open(message, action, config));
+  }
+
+  private track<T>(opened: MatSnackBarRef<T>): MatSnackBarRef<T> {
     // The next one appears before the last one has gone.
     this.count.update((count) => count + 1);
     opened.afterDismissed().subscribe(() => this.count.update((count) => count - 1));
+    return opened;
   }
 }
