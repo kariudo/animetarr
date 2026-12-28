@@ -17,7 +17,7 @@ export type TVDBMovie = z.infer<typeof tvdbMovieSchema>;
 
 export const tvdbTranslationReplySchema = z.object({
   status: z.literal("success"),
-  data: z.object({ name: z.string().nullish() }),
+  data: z.object({ name: z.string().nullish(), overview: z.string().nullish().catch(null) }),
 });
 
 /**

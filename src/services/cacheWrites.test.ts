@@ -123,12 +123,13 @@ describe("a locked database", () => {
     const kv = new KeyValueStore(db);
     const overrides = new MatchOverrides(db);
     const target = { kind: "series" as const, tvdbId: 9, season: 1 };
-    overrides.setTitle(target, "Old");
-    const old = overrides.titleOf(target);
+    overrides.texts.save(target, { title: "Old" });
+    const old = overrides.texts.get(target);
     lock();
     await quickly(() => {
       expect(kv.setIfPossible("a", 1)).toBe(false);
-      expect(old && overrides.renewTitle(target, "New", old)).toBe(false);
+      overrides.texts.renew(target, { title: "New", description: null }, old);
+      expect(overrides.texts.get(target)).toMatchObject({ title: "New" });
       new SupportPrompt(kv).recordAdded();
       expect(new SupportPrompt(kv).visit("2026-12-27")).toBe(false);
     });

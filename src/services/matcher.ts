@@ -35,9 +35,11 @@ import {
   UNCONFIRMED_EXTRA,
   UNKNOWN_SEASON,
 } from "./scoring";
-import { ChosenTitles } from "./chosenTitles";
+import { descriptionOf, toDescription } from "./descriptions";
 import { matchMovie, type MovieSources, titleOf } from "./movies";
+import { targetKey, type TargetText } from "./repositories";
 import { SharedWork } from "./sharedWork";
+import { TargetTexts } from "./targetTexts";
 import { normalizeTitle, plainTitle } from "./titles";
 import type { Radarr } from "./radarr";
 import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
@@ -101,22 +103,22 @@ export interface MatcherServices {
 
 export class Matcher {
   private readonly matching = new SharedWork<ShowMatch>();
-  private readonly titles: ChosenTitles;
+  private readonly texts: TargetTexts;
 
   /** @param threshold Matches with a lower confidence need to be reviewed. */
   constructor(
     private readonly services: MatcherServices,
     readonly threshold: number
   ) {
-    this.titles = new ChosenTitles(services.overrides, () => {
+    this.texts = new TargetTexts(services.overrides.texts, () => {
       const outages = newOutages();
-      return (show, target, signal) => this.lookUpTitle(show, target, new Asking(outages, signal));
+      return (show, target, signal) => this.lookUpText(show, target, new Asking(outages, signal));
     });
   }
 
   /** End what runs in the background. Call this before the database is closed. */
   stop(): void {
-    this.titles.stop();
+    this.texts.stop();
     this.services.cache.stop();
   }
 
@@ -132,7 +134,7 @@ export class Matcher {
     const decisions = shows.map(({ id }) => overrides.get(id));
     const others = shows.filter((_, index) => !decisions[index]);
     for (const [index, decision] of decisions.entries()) {
-      if (decision?.state === "matched") this.titles.refresh(shows[index], decision.target);
+      if (decision?.state === "matched") this.texts.refresh(shows[index], decision.target);
     }
     const found = await this.matchUndecided(others, signal);
     // A decision may have been saved or removed while the others were found.
@@ -146,30 +148,52 @@ export class Matcher {
 
   private fromOverride(override: MatchOverride): ShowMatch {
     const match = fromOverride(override);
-    return match.status === "matched" ? { ...match, title: this.titles.get(match.target) } : match;
+    return match.status === "matched" ? { ...match, ...this.texts.get(match.target) } : match;
   }
 
-  private async lookUpTitle(show: AnichartMedia, target: MatchTarget, asking: Asking) {
+  private async lookUpText(
+    show: AnichartMedia,
+    target: MatchTarget,
+    asking: Asking
+  ): Promise<{ isKnown: boolean; text?: TargetText }> {
     if (target.kind === "series") {
       const series = await new LookUp(this.services.tvdb, asking).series(target.tvdbId);
-      // Without the translations, the title may not be the English one.
-      return { isKnown: !series || !!series.translations, title: series && fromDetails(series).title };
+      const text = series && textOf(series);
+      return { isKnown: !series || !!text, text };
     }
     const { radarr, find, nameInEnglish } = this.movieSources(asking);
+    const { tmdbId } = target;
     const title = radarr
-      ? (await radarr.get(target.tmdbId))?.title
-      : await titleOf(show, await find(target.tmdbId), nameInEnglish);
-    return { isKnown: true, title };
+      ? (await radarr.get(tmdbId))?.title
+      : await titleOf(show, tmdbId, await find(tmdbId), nameInEnglish);
+    const description = asking.descriptions.get(targetKey(target)) ?? this.texts.get(target).description;
+    return { isKnown: true, text: title === undefined ? undefined : { title, description } };
   }
 
   private movieSources(asking: Asking): MovieSources {
     const { tvdb, radarr } = this.services;
+    const learn = (tmdbId: number, text: string | null | undefined) => {
+      const description = toDescription(text);
+      if (description) asking.descriptions.set(targetKey({ kind: "movie", tmdbId }), description);
+    };
     return {
       find: (tmdbId) => asking.guard((signal) => tvdb.getMoviesByTmdbId(tmdbId, signal)),
-      nameInEnglish: (id) => asking.guard((signal) => tvdb.getEnglishMovieName(id, signal)),
+      nameInEnglish: async (id, tmdbId) => {
+        const movie = await asking.guard((signal) => tvdb.getEnglishMovie(id, signal));
+        learn(tmdbId, movie?.overview);
+        return movie?.name || undefined;
+      },
       radarr: radarr && {
-        get: (tmdbId) => asking.guard((signal) => radarr.getMovie(tmdbId, signal), "radarr"),
-        search: (title) => asking.guard((signal) => radarr.searchMovies(title, signal), "radarr"),
+        get: async (tmdbId) => {
+          const movie = await asking.guard((signal) => radarr.getMovie(tmdbId, signal), "radarr");
+          learn(tmdbId, movie?.overview);
+          return movie;
+        },
+        search: async (title) => {
+          const movies = await asking.guard((signal) => radarr.searchMovies(title, signal), "radarr");
+          for (const { tmdbId, overview } of movies) learn(tmdbId, overview);
+          return movies;
+        },
       },
     };
   }
@@ -207,7 +231,9 @@ export class Matcher {
 
   private async findOne(show: AnichartMedia, asking: Asking): Promise<ShowMatch> {
     try {
-      return this.toShowMatch(await this.findOrRecall(show, asking));
+      const match = await this.findOrRecall(show, asking);
+      if (match.result?.kind === "series") this.texts.refresh(show, match.result);
+      return this.toShowMatch(match);
     } catch (error) {
       if (!(error instanceof UpstreamError)) throw error;
       return { status: "error", target: null, message: error.message };
@@ -223,6 +249,7 @@ export class Matcher {
       status: confidence >= this.threshold ? "matched" : "needs-review",
       target: result,
       title: candidates.at(0)?.title ?? null,
+      description: this.texts.get(result).description,
     };
   }
 
@@ -237,7 +264,23 @@ export class Matcher {
     if (known) return known;
     const { match, isChecked } = await this.find(show, asking);
     if (isChecked) cache.set(show.id, inputs, match, this.lifetimeOf(show, match));
+    this.learnFrom(match, asking);
     return match;
+  }
+
+  /** Keep the description that came with the lookups for a match. */
+  private learnFrom({ result, candidates }: CachedMatch, asking: Asking): void {
+    if (!result) return;
+    const key = targetKey(result);
+    if (result.kind === "series") {
+      const text = asking.series.get(key);
+      if (text) this.texts.learn(result, text);
+      else if (asking.series.has(key)) this.texts.postpone(result);
+      return;
+    }
+    const title = candidates.at(0)?.title;
+    const description = asking.descriptions.get(key);
+    if (title !== undefined && description !== undefined) this.texts.learn(result, { title, description });
   }
 
   /** A short text that changes whenever the match might. */
@@ -399,6 +442,14 @@ const newOutages = (): Outages => ({ tvdb: new Outage(), radarr: new Outage() })
  * outage. That also stops the requests that still wait for their turn.
  */
 class Asking {
+  /**
+   * What the answers said about series, by their key. Undefined for one that came
+   * without the translations.
+   */
+  readonly series = new Map<string, TargetText | undefined>();
+  /** The descriptions of movies that came with the answers, by their key. */
+  readonly descriptions = new Map<string, string>();
+
   constructor(
     private readonly outages: Outages,
     private readonly closed: AbortSignal
@@ -430,8 +481,12 @@ class LookUp {
     private readonly asking: Asking
   ) {}
 
-  series(tvdbId: number): Promise<TVDBSeriesDetails | undefined> {
-    return this.asking.guard((signal) => this.tvdb.getSeries(tvdbId, signal));
+  async series(tvdbId: number): Promise<TVDBSeriesDetails | undefined> {
+    const series = await this.asking.guard((signal) => this.tvdb.getSeries(tvdbId, signal));
+    if (series) {
+      this.asking.series.set(targetKey({ kind: "series", tvdbId, season: null }), textOf(series));
+    }
+    return series;
   }
 
   async search(query: string, year?: number): Promise<SeriesFacts[]> {
@@ -440,6 +495,12 @@ class LookUp {
     );
     return results.map(fromSearch);
   }
+}
+
+/** Undefined without the translations, because then nothing says what is in English. */
+function textOf(series: TVDBSeriesDetails): TargetText | undefined {
+  if (!series.translations) return undefined;
+  return { title: fromDetails(series).title, description: descriptionOf(series) };
 }
 
 function isSameSeries(a: MatchCandidate["target"], b?: MatchCandidate["target"]): boolean {
@@ -455,6 +516,7 @@ function fromOverride(override: MatchOverride): ShowMatch {
         status: "matched",
         target: override.target,
         title: null,
+        description: null,
         reasons: ["You chose this match."],
       };
     case "not-listed":

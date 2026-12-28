@@ -17,6 +17,7 @@ export interface StubbedReplies {
   movies?: (tmdbId: number) => TVDBMovie[];
   /** By their ids on TheTVDB. */
   movieNames?: Record<number, string>;
+  movieOverview?: string;
   /** What Radarr finds for a title or "tmdb:1". Without it, Radarr is not set up. */
   radarr?: (term: string) => RadarrMovie[];
   /** Of the database. By default it is in memory. */
@@ -30,6 +31,7 @@ export function stubMatcher({
   series = () => undefined,
   movies = () => [],
   movieNames = {},
+  movieOverview,
   radarr,
   path = ":memory:",
 }: StubbedReplies) {
@@ -49,9 +51,9 @@ export function stubMatcher({
       requests.push(`movie ${tmdbId}`);
       return Promise.resolve().then(() => movies(tmdbId));
     }
-    override getEnglishMovieName(movieId: number) {
+    override getEnglishMovie(movieId: number) {
       requests.push(`name of movie ${movieId}`);
-      return Promise.resolve(movieNames[movieId]);
+      return Promise.resolve({ name: movieNames[movieId], overview: movieOverview });
     }
   }
   class StubRadarr extends Radarr {

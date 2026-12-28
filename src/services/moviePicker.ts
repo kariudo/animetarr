@@ -117,13 +117,13 @@ export class MoviePicker {
   /**
    * Make sure that TMDB has the movie, if there is a way to know.
    *
-   * @returns Its title, or undefined if there is no way to know.
+   * @returns The movie, or undefined if there is no way to know.
    * @throws HttpError 404 if it doesn't, UpstreamError if Radarr can't say so.
    */
-  async check(tmdbId: number, patience: Patience): Promise<string | undefined> {
+  async check(tmdbId: number, patience: Patience): Promise<RadarrMovie | undefined> {
     if (!this.radarr) return undefined;
     const movie = await this.lookUp(tmdbId, patience);
-    if (movie) return movie.title;
+    if (movie) return movie;
     throw new HttpError(404, `TMDB has no movie with the id ${tmdbId}.`, { code: "movie-not-found" });
   }
 
