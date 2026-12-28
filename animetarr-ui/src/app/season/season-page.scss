@@ -8,6 +8,10 @@ main {
   max-width: 2200px;
   margin: 0 auto;
   padding: 28px var(--app-gutter) 64px;
+
+  @media (max-width: 719px), (max-height: 599px) {
+    padding-top: 8px;
+  }
 }
 
 p {
@@ -19,7 +23,17 @@ p {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 20px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+
+  // The season is in the toolbar as well, and the shows are more important.
+  @media (max-width: 719px), (max-height: 599px) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 h1 {
@@ -30,69 +44,11 @@ h1 {
   letter-spacing: -0.025em;
 }
 
-.counts {
-  font-weight: 600;
-}
-
-.views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-
-  button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--app-line);
-    border-radius: 16px;
-    font: inherit;
-    font-size: 0.875rem;
-    color: var(--mat-sys-on-surface-variant);
-    background: none;
-    cursor: pointer;
-
-    &:hover {
-      border-color: var(--mat-sys-outline);
-    }
-
-    &[aria-pressed="true"] {
-      border-color: var(--mat-sys-primary);
-      font-weight: 600;
-      color: var(--mat-sys-on-surface);
-      background: var(--app-quiet-surface);
-    }
-  }
-
-  mat-icon {
-    width: 16px;
-    height: 16px;
-  }
-
-  .count {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-}
-
-.music {
-  // Only the text of the button counts for where it is.
-  margin: 0 -12px;
-
-  @media (min-width: 900px) {
-    margin-block: -10px;
-  }
-}
-
 .sources {
-  margin-left: auto;
+  margin-top: 24px;
   font-size: 0.8125rem;
+  text-align: center;
   color: var(--mat-sys-on-surface-variant);
-
-  @media (max-width: 899px) {
-    margin-left: 0;
-  }
 }
 
 .banner {

@@ -3,6 +3,7 @@ export * from "./Corrections";
 export * from "./Format.enum";
 export * from "./Match";
 export * from "./Media";
+export * from "./Preferences";
 export * from "./RadarrMovie";
 export * from "./Season";
 export * from "./Season.enum";

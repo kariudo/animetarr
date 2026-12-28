@@ -16,6 +16,7 @@ import deleteIcon from "../../icons/delete.svg" with { loader: "text" };
 import edit from "../../icons/edit.svg" with { loader: "text" };
 import event from "../../icons/event.svg" with { loader: "text" };
 import favorite from "../../icons/favorite.svg" with { loader: "text" };
+import filterList from "../../icons/filter_list.svg" with { loader: "text" };
 import github from "../../icons/github.svg" with { loader: "text" };
 import help from "../../icons/help.svg" with { loader: "text" };
 import info from "../../icons/info.svg" with { loader: "text" };
@@ -26,6 +27,7 @@ import logout from "../../icons/logout.svg" with { loader: "text" };
 import menu from "../../icons/menu.svg" with { loader: "text" };
 import openInNew from "../../icons/open_in_new.svg" with { loader: "text" };
 import refresh from "../../icons/refresh.svg" with { loader: "text" };
+import search from "../../icons/search.svg" with { loader: "text" };
 import searchOff from "../../icons/search_off.svg" with { loader: "text" };
 import settings from "../../icons/settings.svg" with { loader: "text" };
 import trailer from "../../icons/smart_display.svg" with { loader: "text" };
@@ -48,6 +50,7 @@ const ICONS = {
   edit,
   event,
   favorite,
+  filter: filterList,
   github,
   help,
   info,
@@ -56,6 +59,7 @@ const ICONS = {
   menu,
   "open-in-new": openInNew,
   refresh,
+  search,
   "search-off": searchOff,
   settings,
   "theme-dark": darkMode,

@@ -1,0 +1,297 @@
+:host {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+
+  @media (max-width: 1099px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+mat-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.tabs {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  @media (max-width: 1099px) {
+    // Up to the edge of the window, so that it is clear that there is more.
+    margin-inline: calc(-1 * var(--app-gutter));
+    padding-inline: var(--app-gutter);
+  }
+
+  a {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 20px;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--mat-sys-on-surface-variant);
+
+    // Inside, where the scrolling list doesn't cut it off.
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &:hover {
+      background: var(--app-quiet-surface);
+    }
+
+    &[aria-current] {
+      color: var(--mat-sys-on-primary);
+      background: var(--mat-sys-primary);
+
+      // Without its own background, it would look like the others.
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        color: SelectedItemText;
+        background: SelectedItem;
+      }
+    }
+
+    @media (max-width: 599px) {
+      padding: 0 12px;
+    }
+  }
+}
+
+.count {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--mat-sys-on-surface-variant);
+
+  > mat-icon {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    pointer-events: none;
+  }
+
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 40px;
+    padding: 0 36px 0 38px;
+    border: 1px solid var(--app-line);
+    border-radius: 20px;
+    // Safari zooms in on anything smaller.
+    font: inherit;
+    font-size: 1rem;
+    text-overflow: ellipsis;
+    color: var(--mat-sys-on-surface);
+    background: var(--app-card);
+
+    // The button to clear it is only there when there is something.
+    &:placeholder-shown {
+      padding-right: 8px;
+    }
+
+    &::placeholder {
+      color: var(--mat-sys-on-surface-variant);
+      opacity: 1;
+    }
+
+    &:hover {
+      border-color: var(--mat-sys-outline);
+    }
+  }
+
+  button {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    background: none;
+  }
+}
+
+.sort-label {
+  flex: none;
+  margin-left: 8px;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  @media (max-width: 599px) {
+    // For screen readers only.
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.select-box {
+  flex: none;
+
+  @media (max-width: 479px) {
+    width: 124px;
+
+    select {
+      width: 100%;
+      padding: 0 30px 0 14px;
+    }
+
+    // Leaves room for typing. It can still be reached with the keyboard.
+    .search:focus-within ~ & {
+      width: 52px;
+
+      select {
+        color: transparent;
+      }
+    }
+  }
+}
+
+.filters {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+  background: var(--app-card);
+
+  &:hover {
+    border-color: var(--mat-sys-outline);
+  }
+
+  &[aria-expanded="true"] {
+    border-color: var(--mat-sys-primary);
+    background: var(--app-quiet-surface);
+  }
+
+  @media (max-width: 479px) {
+    padding: 0 9px;
+
+    .name {
+      // For screen readers only.
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+
+.badge {
+  min-width: 20px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  line-height: 20px;
+  text-align: center;
+  color: var(--mat-sys-on-primary);
+  background: var(--mat-sys-primary);
+}
+
+#filters,
+.summary {
+  grid-column: 1 / -1;
+}
+
+#filters:empty {
+  display: none;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 32px;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  .total {
+    font-weight: 600;
+    color: var(--mat-sys-on-surface);
+
+    // The tab has the same number, and this has to stay in one line.
+    @media (max-width: 479px) {
+      display: none;
+    }
+  }
+}
+
+.link {
+  min-height: 32px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--mat-sys-primary);
+  background: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.active {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--mat-sys-primary);
+  border-radius: 16px;
+  text-align: left;
+  color: var(--mat-sys-on-surface);
+  background: var(--app-quiet-surface);
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+  }
+}

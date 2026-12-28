@@ -174,6 +174,8 @@ describe("requests", () => {
     "GET /status",
     "GET /passkeys",
     "POST /passkeys/options",
+    "GET /preferences",
+    "PATCH /preferences",
     "POST /support/visits",
     "POST /support/prompt",
   ])("needs a session or the password for %s", async (route) => {
@@ -266,6 +268,32 @@ describe("the support prompt", () => {
     const init = { method: "POST", headers: { authorization: "" }, body: `{"day":"${today}"}` };
     expect((await request("/support/visits", init)).status).toBe(401);
     expect((await post("/support/visits", { day: "today" })).status).toBe(400);
+  });
+});
+
+describe("the preferences", () => {
+  it("are kept, and can be changed one at a time", async () => {
+    const { request } = await start();
+    const defaults = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+    expect(await request("/preferences")).toEqual({ status: 200, body: defaults });
+    const change = (body: unknown) => request("/preferences", { method: "PATCH", body: JSON.stringify(body) });
+    expect((await change({ sort: "title" })).body).toEqual({ ...defaults, sort: "title" });
+    const all = { ...defaults, sort: "title", countries: ["jp", "kr"] };
+    expect((await change({ countries: ["kr", "jp", "kr"] })).body).toEqual(all);
+    expect((await request("/preferences")).body).toEqual(all);
+  });
+
+  it.each([
+    [{ sort: "newest" }, 400],
+    [{ countries: [] }, 400],
+    [{ search: "Frieren" }, 400],
+    [["title"], 400],
+    [{ sort: "x".repeat(3000) }, 413],
+  ])("refuse what they don't know", async (body, status) => {
+    const { request } = await start();
+    const answer = await request("/preferences", { method: "PATCH", body: JSON.stringify(body) });
+    expect(answer.status).toBe(status);
+    expect((await request("/preferences")).body).toMatchObject({ sort: "popularity" });
   });
 });
 

@@ -3,6 +3,7 @@ export * from "./errors";
 export * from "./matches";
 export * from "./movies";
 export { passkeys } from "./passkeys";
+export * from "./preferences";
 export * from "./root";
 export * from "./seasons";
 export * from "./series";

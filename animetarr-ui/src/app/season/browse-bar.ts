@@ -1,0 +1,46 @@
+import { afterRenderEffect, Component, ElementRef, inject, signal, viewChild } from "@angular/core";
+import { MatIconModule } from "@angular/material/icon";
+import { RouterLink } from "@angular/router";
+
+import { Browse } from "./browse";
+import { FilterPanel } from "./filter-panel";
+import { countOf, SORTS, TABS } from "./show-list";
+
+/** The tabs, the search and the order, with the filters behind a button. */
+@Component({
+  selector: "app-browse-bar",
+  imports: [FilterPanel, MatIconModule, RouterLink],
+  templateUrl: "./browse-bar.html",
+  styleUrl: "./browse-bar.scss",
+})
+export class BrowseBar {
+  protected readonly browse = inject(Browse);
+  protected readonly tabs = TABS;
+  protected readonly sorts = SORTS;
+  protected readonly countOf = countOf;
+  protected readonly isOpen = signal(false);
+
+  private readonly tabList = viewChild.required<ElementRef<HTMLElement>>("tabList");
+  private readonly filterButton = viewChild.required<ElementRef<HTMLElement>>("filterButton");
+
+  constructor() {
+    // On a phone the tabs don't fit, and the current one may be out of sight.
+    afterRenderEffect(() => {
+      const index = TABS.findIndex(({ key }) => key === this.browse.options().tab);
+      const list = this.tabList().nativeElement;
+      const tab = list.children.item(index);
+      if (!(tab instanceof HTMLElement)) return;
+      list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+    });
+  }
+
+  protected close(): void {
+    this.isOpen.set(false);
+    this.focusFilters();
+  }
+
+  /** What was pressed is about to disappear, and the focus with it. */
+  protected focusFilters(): void {
+    this.filterButton().nativeElement.focus({ preventScroll: true });
+  }
+}
