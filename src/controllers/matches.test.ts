@@ -1376,3 +1376,30 @@ it("briefly remembers that AniList does not have a show", async () => {
   expect((await candidates(4)).status).toBe(404);
   expect(stub.requests).toHaveLength(asked);
 });
+
+describe("the title of a choice that is saved without translations", () => {
+  const startRefusing = () => {
+    const stub = tvdbStub();
+    return start({
+      tvdb: (request, count) =>
+        request.url.includes("translations") ? { status: 400, json: {} } : stub(request, count),
+    });
+  };
+
+  it("does not replace the one from before", async () => {
+    const { put, listed, db } = await startRefusing();
+    const target = { kind: "series" as const, tvdbId: 9, season: 1 };
+    new MatchOverrides(db).setTitle(target, "The English title");
+    expect(await put(1, series9(2))).toMatchObject({ body: { match: { title: "The English title" } } });
+    expect(await listed(1)).toMatchObject({ title: "The English title" });
+  });
+
+  it("is looked up again soon if there was none", async () => {
+    const { put, db } = await startRefusing();
+    expect(await put(1, series9(2))).toMatchObject({ body: { match: { title: "Frieren" } } });
+    expect(new MatchOverrides(db).titleOf({ kind: "series", tvdbId: 9, season: 2 })).toEqual({
+      title: "Frieren",
+      checkedAt: 0,
+    });
+  });
+});

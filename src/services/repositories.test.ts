@@ -236,8 +236,12 @@ describe("a database that is damaged while the server runs", () => {
     const cache = new MatchCache(openDamaged(), "1");
     expect(cache.get(1, "in")).toBeUndefined();
     cache.set(1, "in", { ...match, result: null }, 1000);
-    const warning = expect.stringMatching(/^Continuing without the match cache\..*damaged/) as unknown;
-    expect(warnings).toEqual([warning, warning]);
+    cache.stop();
+    expect(cache.get(2, "in")).toBeUndefined();
+    // Once, and not for every show.
+    expect(warnings).toEqual([expect.stringMatching(/^Continuing without the caches.*damaged/)]);
+    // It is still there until the server stops.
+    expect(cache.get(1, "in")).toMatchObject({ result: null });
   });
 
   it("reports that the user's decisions can't be read", () => {

@@ -259,7 +259,11 @@ export class Corrections {
         }
         const details = await this.check(change.tvdbId, change.season, signal);
         const target = { kind: "series" as const, tvdbId: change.tvdbId, season: change.season };
-        overrides.setTitle(target, toSeries(details).facts.title);
+        const { title } = toSeries(details).facts;
+        // Without the translations it may not be the English one, so it doesn't
+        // replace the title from before, and is looked up again soon.
+        if (details.translations) overrides.setTitle(target, title);
+        else if (!overrides.titleOf(target)) overrides.setTitle(target, title, 0);
         return { state: "matched", target };
       }
       case "not-listed":

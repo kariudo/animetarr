@@ -166,7 +166,7 @@ async function getShows(
     continuing: () => anilist.getContinuingMedia(year, season, signal),
   };
   const shows = await load[list]();
-  tolerate(() => kv.set(key, shows, SEASON_LIFETIME_MS));
+  kv.setIfPossible(key, shows, SEASON_LIFETIME_MS);
   return shows;
 }
 

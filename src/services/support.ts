@@ -37,7 +37,7 @@ export class SupportPrompt {
       if (state.days < DAYS_OF_USE && day > state.lastDay && isAboutNow(day)) {
         state.days += 1;
         state.lastDay = day;
-        this.kv.set(KEY, state);
+        if (!this.kv.setIfPossible(KEY, state)) return false;
       }
       return isDue(state);
     });
@@ -47,8 +47,7 @@ export class SupportPrompt {
   recordAdded(): void {
     this.tolerate(() => {
       const state = this.read();
-      if (!state.hasAdded) this.kv.set(KEY, { ...state, hasAdded: true });
-      return true;
+      return state.hasAdded || this.kv.setIfPossible(KEY, { ...state, hasAdded: true });
     });
   }
 
@@ -60,8 +59,7 @@ export class SupportPrompt {
     return this.tolerate(() => {
       const state = this.read();
       if (!isDue(state)) return false;
-      this.kv.set(KEY, { ...state, isDone: true });
-      return true;
+      return this.kv.setIfPossible(KEY, { ...state, isDone: true });
     });
   }
 
