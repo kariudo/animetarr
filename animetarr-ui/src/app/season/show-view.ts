@@ -123,7 +123,7 @@ export function matchLinkOf(match: ShowMatch): MatchLink | undefined {
     title: title ?? `TheTVDB ${tvdbId}`,
     url: tvdbLink(tvdbId),
     site: "TheTVDB",
-    season: season === null ? "" : seasonName(season).toLowerCase(),
+    season: season === null ? "season not known" : seasonName(season).toLowerCase(),
   };
 }
 

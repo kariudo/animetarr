@@ -251,7 +251,7 @@ describe("when the list leaves out what was added", () => {
     expect(app.find("Add season 3")).toBeDefined();
   });
 
-  it("goes on when the card has left, as in the list of those to review", async () => {
+  it("keeps the card in the list of those to review too", async () => {
     const app = await openSeason([show(1, "Frieren", doubtful(9))], undefined, "?view=review");
     await app.click("Add Frieren");
     (await app.requestOf("/matches/1/candidates")).flush(
@@ -266,9 +266,9 @@ describe("when the list leaves out what was added", () => {
     await app.click("Use this and add");
     (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(sequel());
     await settle();
-    expect(app.query("article")).toBeNull();
-    expect(document.activeElement).toBe(app.query("h1"));
+    expect(app.query("article")?.textContent).toContain("Adding…");
     await app.answer(added);
+    expect(app.query("article")?.textContent).toContain("In Sonarr");
     await app.click("Add season 3");
     expect(await app.answer(seasonsAdded(9, { seasons: [3] }))).toMatchObject({ season: 3 });
   });

@@ -326,7 +326,9 @@ Music videos are not looked up.
 
 ### Correcting a match
 
-Press "Fix match" on a card, which is a pencil if the match is certain. You can choose:
+If the guess on an uncertain card is right, press "Accept". That saves the match as the card shows it, and adds nothing yet. If the card says that the season is not known, you are asked for it when you add the show. "Undo" in the notice, or "Back to automatic" later, takes it back. Among those that need review, the card stays in its place until you leave the list. With a keyboard, the next one to accept gets the focus.
+
+Otherwise, press "Fix match" on a card, which is a pencil if the match is certain. You can choose:
 
 - another series that Animetarr has found, with the reasons for and against it,
 - a series that you search for by its title, its id or the address of its page on TheTVDB,
@@ -347,7 +349,7 @@ The API does the same, for signed-in users and [scripts](#scripts):
   - `restores`, for a hidden show, what showing it again brings back, with its `series` or `movie`;
   - `search`, only if `q` is given: what TheTVDB finds. `q` is a title, an id of TheTVDB, the address of a movie on themoviedb.org, or that of a page of thetvdb.com, such as `https://thetvdb.com/series/sousou-no-frieren/seasons/official/2` (the season is only used in the order that Sonarr uses). A number such as `86` can be an id or a title, so the series with that id comes first, followed by those with that title. In an address, `/series/<name>` is looked up as the name of a page first, and as an id only if there is no such page.
   - Every candidate has a `kind`, `series` or `movie`. A movie has a `tmdbId` instead of a `tvdbId`, and no seasons. Its `image` and `status` are null if Radarr is not set up. At most 8 results are returned and `q` can have 200 characters. For a movie, `q` searches TMDB by way of Radarr, and a number can also be a TMDB id. Without Radarr, a title or a themoviedb.org address is answered with status 501 and the code `radarr-not-configured`; an id or an address of TheTVDB still works.
-- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. The body is one of:
+- `PUT /matches/<anilist id>` saves a decision, and returns the show as `/seasons` lists it but without `isContinuing`, which stays as it was, so that one card can be updated. With `?unless-decided=true`, a decision that is there already stays, and the show is returned with that one. The body is one of:
   - `{"state": "matched", "kind": "series", "tvdbId": 424536, "season": 2}`, with `"season": null` if the season is not known, or `0` for the specials. TheTVDB is asked whether the series and the season exist; if it can't be reached, nothing is saved.
   - `{"state": "matched", "kind": "movie", "tmdbId": 1234}`. If Radarr is set up, it is asked whether TMDB has the movie; if it can't say so, nothing is saved. Without Radarr, the id is stored as it is.
   - `{"state": "not-listed"}` for a show that TheTVDB doesn't have (yet), and `{"state": "hidden"}` for one that you don't want to see.

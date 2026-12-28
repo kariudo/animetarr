@@ -182,8 +182,17 @@ export interface Listing {
   genres: readonly string[];
 }
 
-/** Search, filter and sort the shows of a season. */
-export function arrange(shows: readonly ListedShow[], options: ListOptions): Listing {
+/**
+ * Search, filter and sort the shows of a season.
+ *
+ * @param kept Ids of shows that stay in the list although they were just dealt
+ * with. Otherwise, the next one would move to where the pointer is.
+ */
+export function arrange(
+  shows: readonly ListedShow[],
+  options: ListOptions,
+  kept: ReadonlySet<number> = new Set()
+): Listing {
   const { tab, query, genres, score, popularity, kind, view, hideAdded } = options;
   const isFound = searchFor(query);
   const listing = {
@@ -222,9 +231,10 @@ export function arrange(shows: readonly ListedShow[], options: ListOptions): Lis
     check("score", score === undefined || (scoreOf(media) ?? 0) >= score);
     check("popularity", popularity === undefined || (media.popularity ?? 0) >= popularity);
     check("kind", kind === undefined || (kind === "new") === (media.continuity === "new"));
-    check("hideAdded", !hideAdded || !isAdded(show));
+    check("hideAdded", !hideAdded || !isAdded(show) || kept.has(media.id));
     // Those that the user has hidden are only in their own view.
-    check("view", view === own.view || (view === undefined && own.view !== "hidden"));
+    const isKept = view !== undefined && own.view === undefined && kept.has(media.id);
+    check("view", isKept || view === own.view || (view === undefined && own.view !== "hidden"));
 
     if (own.tab === tab && own.view !== "hidden") {
       listing.total++;

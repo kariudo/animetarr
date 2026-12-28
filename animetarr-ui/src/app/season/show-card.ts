@@ -21,6 +21,7 @@ import type { CorrectedShow } from "@api";
 
 import { Connections } from "../core/connections";
 import { plansOf, usualPlan } from "./add-plans";
+import { AcceptMatch, guessOf } from "./accept-match";
 import { AddShow } from "./add-show";
 import { ClampedText } from "./clamped-text";
 import { FixMatch } from "./fix-match";
@@ -54,6 +55,8 @@ export class ShowCard {
   private readonly connections = inject(Connections);
 
   private readonly fixMatch = inject(FixMatch);
+  private readonly acceptMatch = inject(AcceptMatch);
+  private readonly note = viewChild.required(MatchNote);
 
   readonly show = input.required<ListedShow>();
   /** The user changed its match. */
@@ -129,6 +132,14 @@ export class ShowCard {
     });
   }
 
+  /** Whether its match only has to be accepted. */
+  readonly hasGuess = computed(() => guessOf(this.show()) !== undefined);
+
+  /** Put the focus on what can be done about its match. */
+  focusMatch(isMoving = false): void {
+    this.note().focus(isMoving);
+  }
+
   /** Add the show, after asking what is not certain. */
   protected async add(): Promise<void> {
     if (this.addShow.problemWith(this.show())) return;
@@ -138,6 +149,9 @@ export class ShowCard {
 
   protected async fix(isAdding = false): Promise<void> {
     const before = this.show();
+    if (this.acceptMatch.isSaving(before)) return;
+    // The button for this is now about where the one to accept was.
+    if (!isAdding && this.acceptMatch.wasJustAccepted(before)) return;
     const fixed = await this.fixMatch.open(before, isAdding);
     if (!fixed) return;
     this.corrected.emit(fixed.show);

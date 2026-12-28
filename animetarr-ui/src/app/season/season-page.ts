@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   computed,
+  DOCUMENT,
   effect,
   type ElementRef,
   inject,
@@ -11,10 +12,12 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Title } from "@angular/platform-browser";
 import { Router } from "@angular/router";
 import type { CorrectedShow } from "@api";
@@ -25,6 +28,7 @@ import { currentSeason, isFarAhead, parseSeason, type Season, seasonLabel, seaso
 import { Toolbar } from "../shell/toolbar";
 import { Support } from "../support/support";
 import { SupportPrompt } from "../support/support-prompt";
+import { AcceptMatch, type ChangedMatch } from "./accept-match";
 import { Browse } from "./browse";
 import { BrowseBar } from "./browse-bar";
 import { NoMatches } from "./no-matches";
@@ -76,6 +80,7 @@ const CARDS_AT_ONCE = 24;
 export class SeasonPage {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
   protected readonly connections = inject(Connections);
   protected readonly store = inject(SeasonStore);
   protected readonly browse = inject(Browse);
@@ -84,6 +89,7 @@ export class SeasonPage {
   readonly year = input.required<string>();
   readonly season = input.required<string>();
 
+  private readonly cardList = viewChildren(ShowCard);
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
   protected readonly links = LINKS;
@@ -148,6 +154,9 @@ export class SeasonPage {
       this.store.season.set(season);
       title.setTitle(`${seasonLabel(season)} · Animetarr`);
     });
+    inject(AcceptMatch)
+      .changed.pipe(takeUntilDestroyed())
+      .subscribe((change) => this.moveOn(change));
     effect(() => this.store.withEarlier.set(this.browse.options().earlier));
     effect(() => {
       const isShown = this.store.state() === "ready" && !this.store.libraryError();
@@ -195,10 +204,44 @@ export class SeasonPage {
   }
 
   protected correct(show: CorrectedShow): void {
+    const { id } = show.media;
+    const isListed = () => this.shows().some(({ media }) => media.id === id);
+    const wasListed = isListed();
+    if (wasListed && show.match.status === "matched") this.browse.keep(id);
     this.store.apply(show);
-    if (this.shows().some(({ media }) => media.id === show.media.id)) return;
+    if (!wasListed) return;
     // Its card has left the list, and the focus with it.
-    this.focusHeading();
+    if (!isListed()) this.focusHeading();
+    // The button that was pressed may have been replaced.
+    else this.whenFocusIsLost(() => this.cardOf(id)?.focusMatch());
+  }
+
+  /** After a match was accepted, or that was undone. */
+  private moveOn({ show, isUndone, isFromKeyboard }: ChangedMatch): void {
+    // The next one gets the focus, unless a pointer is still at this one.
+    if (!isUndone && isFromKeyboard && this.browse.options().view === "review") {
+      this.whenFocusIsLost(() => {
+        const cards = this.cardList();
+        const index = cards.findIndex((card) => card.show().media.id === show.media.id);
+        const next = index < 0 ? undefined : cards.slice(index + 1).find((card) => card.hasGuess());
+        next?.focusMatch(true);
+      });
+    }
+    this.correct(show);
+  }
+
+  private cardOf(id: number): ShowCard | undefined {
+    return this.cardList().find((card) => card.show().media.id === id);
+  }
+
+  private whenFocusIsLost(regain: () => void): void {
+    afterNextRender(
+      () => {
+        const { activeElement, body } = this.document;
+        if (!activeElement || activeElement === body) regain();
+      },
+      { injector: this.injector }
+    );
   }
 
   protected focusHeading(): void {

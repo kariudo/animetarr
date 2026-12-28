@@ -67,7 +67,9 @@ a {
 
 .actions {
   display: inline-flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
 
   &:has(.edit) {
     vertical-align: middle;
@@ -88,6 +90,35 @@ button {
 
   &:hover {
     color: var(--mat-sys-on-surface);
+  }
+}
+
+.accept {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--mat-sys-primary);
+
+  &:hover {
+    color: var(--mat-sys-primary);
+    background: var(--app-quiet-surface);
+  }
+
+  &[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+// Fingers need more room, above all between two choices.
+@media (pointer: coarse) {
+  .accept {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 18px;
   }
 }
 

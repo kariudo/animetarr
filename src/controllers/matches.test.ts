@@ -604,6 +604,17 @@ describe("PUT /matches/:anilistId", () => {
     expect(await listed(1)).toEqual(read(withMatch, body).match);
   });
 
+  it("leaves what was decided before if it is asked to", async () => {
+    const { put, request } = await start();
+    const carefully = (change: unknown) =>
+      request("/matches/1?unless-decided=true", { method: "PUT", body: JSON.stringify(change) });
+    expect(await carefully(series9(2))).toMatchObject({ body: { match: { target: { season: 2 } } } });
+    expect(await carefully(series9(1))).toMatchObject({ status: 200, body: { match: { target: { season: 2 } } } });
+    await put(1, { state: "hidden" });
+    expect(await carefully(series9(1))).toMatchObject({ status: 200, body: { match: { status: "hidden" } } });
+    expect(await request("/matches/1?unless-decided=1", { method: "PUT", body: "{}" })).toMatchObject({ status: 400 });
+  });
+
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
     expect(await put(1, series9(null))).toMatchObject({

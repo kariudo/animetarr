@@ -1,0 +1,116 @@
+import { inject, Injectable, signal } from "@angular/core";
+import type { CorrectedShow, MatchChange, MatchTarget } from "@api";
+import { firstValueFrom, type Observable, Subject } from "rxjs";
+
+import { Api } from "../core/api";
+import { describeError } from "../core/api-error";
+import { Notices } from "../core/notices";
+import { type ListedShow, matchLinkOf, noteOn, titleOf } from "./show-view";
+
+/** Long enough to notice a mistake. Later, the match can be fixed on the card. */
+const UNDO_MS = 10_000;
+/** How long a second click or key press can still belong to the first one. */
+const DOUBLE_MS = 500;
+
+export interface ChangedMatch {
+  show: CorrectedShow;
+  /** It went back to what Animetarr finds by itself. */
+  isUndone: boolean;
+  isFromKeyboard: boolean;
+}
+
+/** What accepting the guess on a card would save. Undefined if there is nothing to accept. */
+export function guessOf({ match, isReported }: ListedShow): MatchChange | undefined {
+  // The user has said of a reported one that it is wrong.
+  if (match.status !== "needs-review" || isReported) return undefined;
+  const { target } = match;
+  return target.kind === "movie"
+    ? { state: "matched", kind: "movie", tmdbId: target.tmdbId }
+    : { state: "matched", kind: "series", tvdbId: target.tvdbId, season: target.season };
+}
+
+/**
+ * Confirms the guess on a card without the dialog. It outlives the page, since
+ * the user may look at something else before the answer is there, or undo it.
+ */
+@Injectable({ providedIn: "root" })
+export class AcceptMatch {
+  private readonly api = inject(Api);
+  private readonly notices = inject(Notices);
+
+  private readonly saving = signal<ReadonlySet<number>>(new Set());
+  private readonly changes = new Subject<ChangedMatch>();
+  /** For the list, which may have another season by then. */
+  readonly changed = this.changes.asObservable();
+  private last = { id: 0, at: -Infinity };
+
+  isSaving({ media }: CorrectedShow): boolean {
+    return this.saving().has(media.id);
+  }
+
+  /** Whether a click may be the second of a double click on "Accept". */
+  wasJustAccepted({ media }: CorrectedShow): boolean {
+    return this.last.id === media.id && this.isTooSoon();
+  }
+
+  /**
+   * @param isFromKeyboard Then the focus has moved to the next one to accept,
+   * and a second press must not accept that too.
+   */
+  async accept(show: ListedShow, isFromKeyboard: boolean): Promise<void> {
+    const guess = guessOf(show);
+    if (!guess || this.isSaving(show) || (isFromKeyboard && this.isTooSoon())) return;
+    const { id } = show.media;
+    const title = `“${titleOf(show.media).main}”`;
+    const accepted = await this.save(show, this.api.changeMatch(id, guess, true), `${title} was not accepted.`);
+    if (!accepted) return;
+    this.last = { id, at: performance.now() };
+    this.changes.next({ show: accepted, isUndone: false, isFromKeyboard });
+    if (!isSame(accepted.match.target, show.match.target)) {
+      const { label, link } = noteOn({ ...accepted, isReported: false });
+      const now = `${label.toLowerCase()}${link ? ` “${link.title}”` : ""}`;
+      this.notices.info(`${title} was decided in another window meanwhile, which stays: ${now}.`);
+      return;
+    }
+    const link = matchLinkOf(accepted.match);
+    const match = `“${link?.title ?? ""}”${link?.season ? `, ${link.season}` : ""}`;
+    if (await this.notices.offer(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, title);
+  }
+
+  /** There was no decision before, so this leaves none. */
+  private async undo(show: ListedShow, title: string): Promise<void> {
+    const undone = await this.save(show, this.api.resetMatch(show.media.id), `The match of ${title} was not undone.`);
+    if (!undone) return;
+    this.changes.next({ show: undone, isUndone: true, isFromKeyboard: false });
+    this.notices.info(`${title} is back to its automatic match.`);
+  }
+
+  private async save(
+    { media }: ListedShow,
+    request: Observable<CorrectedShow>,
+    failure: string
+  ): Promise<CorrectedShow | undefined> {
+    this.saving.update((ids) => new Set([...ids, media.id]));
+    try {
+      return await firstValueFrom(request);
+    } catch (error) {
+      const { status, message } = describeError(error);
+      // With 401, the sign-in page has already opened.
+      if (status !== 401) this.notices.error(`${failure} ${message}`);
+      return undefined;
+    } finally {
+      this.saving.update((ids) => new Set([...ids].filter((id) => id !== media.id)));
+    }
+  }
+
+  private isTooSoon(): boolean {
+    return performance.now() - this.last.at < DOUBLE_MS;
+  }
+}
+
+function isSame(one: MatchTarget | null, other: MatchTarget | null): boolean {
+  if (one?.kind === "movie") return other?.kind === "movie" && one.tmdbId === other.tmdbId;
+  return (
+    one?.kind === "series" && other?.kind === "series" && one.tvdbId === other.tvdbId && one.season === other.season
+  );
+}

@@ -25,11 +25,12 @@ export class Notices {
    * Offer to do something about it. Stays until it is answered, or until
    * something else is to be said.
    *
+   * @param duration Only this long, if there is another way to do it later.
    * @returns Whether the user wants that.
    */
-  async offer(message: string, action: string): Promise<boolean> {
+  async offer(message: string, action: string, duration?: number): Promise<boolean> {
     const data: NoticeData = { message, action };
-    const opened = this.track(this.snackBar.openFromComponent(Notice, { data, politeness: "polite" }));
+    const opened = this.track(this.snackBar.openFromComponent(Notice, { data, duration, politeness: "polite" }));
     return (await firstValueFrom(opened.afterDismissed())).dismissedByAction;
   }
 

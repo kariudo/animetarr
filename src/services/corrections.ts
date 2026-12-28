@@ -210,9 +210,16 @@ export class Corrections {
    * nothing to show again, 422 if the series has no such season, and an
    * UpstreamError if TheTVDB or Radarr can't say whether the target exists.
    */
-  async change(anilistId: number, change: MatchChange, signal: AbortSignal): Promise<CorrectedShow> {
+  async change(
+    anilistId: number,
+    change: MatchChange,
+    signal: AbortSignal,
+    { unlessDecided = false } = {}
+  ): Promise<CorrectedShow> {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
+      // Someone has decided it since the page was loaded, so that stays.
+      if (unlessDecided && this.services.overrides.get(anilistId)) return this.show(media, signal);
       const decision = await this.decide(media, change, signal);
       if (decision === "automatic") this.services.overrides.delete(anilistId);
       else this.services.overrides.set(anilistId, decision);

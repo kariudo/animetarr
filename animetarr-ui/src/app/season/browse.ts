@@ -1,4 +1,4 @@
-import { computed, effect, inject, Injectable, signal, untracked } from "@angular/core";
+import { computed, effect, inject, Injectable, linkedSignal, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, type ParamMap, type Params, Router } from "@angular/router";
 import type { Country, PreferencesChange } from "@api";
@@ -86,7 +86,18 @@ export class Browse {
     () => this.preferences.state() !== "loading" || this.missing().length === 0
   );
 
-  readonly list = computed(() => arrange(this.store.shows(), this.options()));
+  readonly list = computed(() => arrange(this.store.shows(), this.options(), this.kept()));
+
+  /** Shows that were dealt with, and stay until something else is listed. */
+  private readonly kept = linkedSignal<unknown, ReadonlySet<number>>({
+    source: () => [this.options(), this.store.season()],
+    computation: () => new Set(),
+  });
+
+  /** Leave a show in its place until something else is listed. */
+  keep(id: number): void {
+    this.kept.update((ids) => new Set([...ids, id]));
+  }
 
   /** What is remembered, but not in the address. */
   private readonly missing = computed(() => {

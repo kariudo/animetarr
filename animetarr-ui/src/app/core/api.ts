@@ -109,8 +109,10 @@ export class Api {
     return this.http.post<MovieAdded>("/movies", request, { timeout: ADD_TIMEOUT_MS });
   }
 
-  changeMatch(anilistId: number, change: MatchChange): Observable<CorrectedShow> {
-    return this.http.put<CorrectedShow>(`/matches/${anilistId}`, change, { timeout: TIMEOUT_MS });
+  /** @param unlessDecided Leave what the user has decided before, and return that. */
+  changeMatch(anilistId: number, change: MatchChange, unlessDecided = false): Observable<CorrectedShow> {
+    const url = `/matches/${anilistId}${unlessDecided ? "?unless-decided=true" : ""}`;
+    return this.http.put<CorrectedShow>(url, change, { timeout: TIMEOUT_MS });
   }
 
   /** Go back to the automatic match. */

@@ -50,8 +50,12 @@ export function chosen(tvdbId: number, title = "On TheTVDB"): ShowMatch {
   return { status: "matched", target, title, confidence: 100, method: "override", reasons: [], candidates: [] };
 }
 
-export function doubtful(tvdbId: number, title: string | null = "Perhaps This"): ShowMatch {
-  const target = { kind: "series", tvdbId, season: null } as const;
+export function doubtful(
+  tvdbId: number,
+  title: string | null = "Perhaps This",
+  season: number | null = null
+): ShowMatch {
+  const target = { kind: "series", tvdbId, season } as const;
   return {
     status: "needs-review",
     target,

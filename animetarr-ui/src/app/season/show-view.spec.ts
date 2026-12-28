@@ -76,7 +76,7 @@ describe("the note on a match", () => {
       },
       reasons: [],
     });
-    expect(note(doubtful(1))).toMatchObject({ tone: "warn", label: "Maybe", confidence: 62, link: { season: "" } });
+    expect(note(doubtful(1))).toMatchObject({ tone: "warn", label: "Maybe", confidence: 62, link: { season: "season not known" } });
     expect(note(matched(1, "A", 0)).link?.season).toBe("specials");
     expect(note(unmatched)).toMatchObject({ label: "Not found on TheTVDB" });
     expect(note({ status: "error", target: null, message: "Down." })).toMatchObject({
