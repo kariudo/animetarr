@@ -113,4 +113,6 @@ form {
   flex-wrap: wrap;
   gap: 0 8px;
   margin: 12px -12px 0;
+  // For the borders that the buttons have with forced colors.
+  padding-bottom: 2px;
 }

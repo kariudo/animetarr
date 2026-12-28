@@ -164,3 +164,15 @@ a:not([mat-icon-button], .mdc-button, .home) {
     max-height: none;
   }
 }
+
+// Material removes this difference, since it doesn't set a color for it.
+@media (forced-colors: active) {
+  .mat-mdc-button-base:is(:disabled, [aria-disabled="true"]) {
+    border-color: GrayText;
+    color: GrayText;
+
+    &:not(:focus-visible) {
+      outline-color: GrayText;
+    }
+  }
+}
