@@ -5,16 +5,11 @@
   gap: 12px 24px;
   margin-bottom: 16px;
 
-  // The tabs have a line of their own, and the summary follows the controls.
-  @media (max-width: 1359px) {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 8px 24px;
-    margin-bottom: 12px;
-  }
-
-  @media (max-width: 1099px) {
+  // The tabs have a line of their own.
+  @media (max-width: 1439px) {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
   }
 }
 
@@ -37,10 +32,6 @@ mat-icon {
 nav {
   position: relative;
 
-  @media (max-width: 1359px) {
-    grid-column: 1 / -1;
-  }
-
   // Only a sign. The tabs are moved by swiping, or with the keyboard.
   > mat-icon {
     position: absolute;
@@ -57,7 +48,7 @@ nav {
     right: -6px;
   }
 
-  @media (max-width: 1359px) {
+  @media (max-width: 1439px) {
     // Where the list goes up to the edge of the window.
     .before {
       left: calc(2px - var(--app-gutter));
@@ -72,7 +63,7 @@ nav {
 .tabs {
   position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   // Fades out where there are more, since a tab can end right at the edge.
@@ -95,7 +86,7 @@ nav {
     --after: var(--fade);
   }
 
-  @media (max-width: 1359px) {
+  @media (max-width: 1439px) {
     // They have their own line here. Up to the edge of the window, so that it is clear that there is more.
     --fade: 28px;
 
@@ -105,46 +96,23 @@ nav {
 
   a {
     flex: none;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    padding: 0 14px;
+    min-height: 40px;
     border-radius: 20px;
+    font-size: 1rem;
     font-weight: 600;
     text-decoration: none;
-    color: var(--mat-sys-on-surface-variant);
+    // Otherwise it would have the color of any link.
+    color: var(--chip-text);
 
     // Inside, where the scrolling list doesn't cut it off.
     &:focus-visible {
-      outline-offset: -2px;
+      outline-offset: -4px;
     }
 
-    &:hover {
-      background: var(--app-quiet-surface);
-    }
-
-    &[aria-current] {
-      color: var(--mat-sys-on-primary);
-      background: var(--mat-sys-primary);
-
-      // Without its own background, it would look like the others.
-      @media (forced-colors: active) {
-        forced-color-adjust: none;
-        color: SelectedItemText;
-        background: SelectedItem;
-      }
-    }
-
-    @media (max-width: 599px) {
-      padding: 0 12px;
+    &.on:focus-visible {
+      outline-color: var(--chip-text);
     }
   }
-}
-
-.count {
-  font-size: 0.8125rem;
-  font-weight: 500;
 }
 
 .controls {
@@ -322,46 +290,49 @@ nav {
   font-size: 0.875rem;
   color: var(--mat-sys-on-surface-variant);
 
-  @media (min-width: 1100px) and (max-width: 1359px) {
-    grid-column: 2;
-    grid-row: 2;
-    min-height: 40px;
-  }
-
-  .total {
+  strong {
     font-weight: 600;
     color: var(--mat-sys-on-surface);
-
-    // The tab has the same number, and this has to stay in one line.
-    @media (max-width: 479px) {
-      display: none;
-    }
   }
 }
 
-.link {
+// For what is not a filter. Without a border, so that it doesn't look like one.
+.link,
+.away button {
   min-height: 32px;
   margin: 0 -4px;
   padding: 0 4px;
   border: 0;
   border-radius: 4px;
-  font-weight: 600;
-  color: var(--mat-sys-primary);
   background: none;
 
   &:hover {
-    text-decoration: underline;
+    color: var(--mat-sys-on-surface);
   }
 }
 
-.elsewhere {
+.link {
   font-weight: 500;
-  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
 
-  &:hover {
-    color: var(--mat-sys-on-surface);
+.away {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  margin-left: auto;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
   }
 }
 

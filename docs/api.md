@@ -42,7 +42,7 @@ An error is answered with a `message`, and with a `code` where a script may want
 
 ## Preferences
 
-What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` is `true` or `false`.
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; `hideAdded` is `true` or `false`; and `hiddenTabs` has the tabs that are not shown, which can't be all of them.
 
 ## Matches
 

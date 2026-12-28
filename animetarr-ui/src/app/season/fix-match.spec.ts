@@ -1,4 +1,6 @@
 import type { HttpRequest } from "@angular/common/http";
+import { TestBed } from "@angular/core/testing";
+import { Router } from "@angular/router";
 import type { CandidatesResult, CorrectedShow, ShowResult } from "@api";
 import { describe, expect, it } from "vitest";
 
@@ -246,16 +248,16 @@ describe("fixing a match", () => {
     // Its card is gone, and the focus would be too.
     expect(document.activeElement).toBe(app.query("h1"));
 
-    await app.click("Filters");
-    await app.click("Hidden, 1 show");
+    await app.click("Show 1 hidden by you");
     await openDialog(app, candidates(hidden, { restores: { state: "not-listed" } }));
     expect(app.text()).toContain("Showing it again brings back that it is not listed yet.");
     await app.click("Show it again");
     const showing = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(showing.request.body).toEqual({ state: "unhide" });
     showing.flush(corrected(show(1, "Frieren", notListed)));
-    await app.shows("No shows match");
-    await app.click("Clear “Hidden” (2)");
+    await settle();
+    expect(app.query("app-match-note")?.textContent).toContain("Not on TheTVDB yet");
+    expect(app.find("Show 1 hidden by you")).toBeUndefined();
     expect(document.querySelectorAll("article")).toHaveLength(2);
   });
 
@@ -374,7 +376,7 @@ describe("the parts of a season", () => {
 
   it("can be shown on their own, by a name in the address", async () => {
     const app = await openSeason(shows);
-    await app.click("Filters");
+    await app.click("Filters 1 in use");
     await app.click("Needs review, 1 show");
     expect(app.find("Needs review, 1 show")?.getAttribute("aria-pressed")).toBe("true");
     expect([...document.querySelectorAll("article h2 .title")].map((title) => title.textContent)).toEqual(["Doubtful"]);
@@ -384,10 +386,14 @@ describe("the parts of a season", () => {
 
   it("are opened by the address, also for another season", async () => {
     const app = await openSeason(shows, "/dashboard/2026/fall?view=hidden");
-    expect([...document.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Gone"]);
+    const titles = () => [...document.querySelectorAll("article h2 .title")].map((title) => title.textContent);
+    expect(titles().sort()).toEqual(["Certain", "Doubtful", "Gone"]);
+    expect(app.find("Remove the filter With shows you hid")).toBeDefined();
     await app.click("Previous season: Summer 2026");
     (await app.requestOf("/seasons/2026/summer")).flush(season([show(4, "Certain")]));
-    await app.shows("Summer 2026 has 1 show, hidden by “Hidden”.");
+    await app.shows("Summer 2026: 1 show.");
+    await app.click("Remove the filter With shows you hid");
+    expect(TestBed.inject(Router).url).not.toContain("hid");
   });
 });
 

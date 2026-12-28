@@ -18,13 +18,14 @@ import { AddPasskey } from "./add-passkey";
 import { BlockedFranchises } from "./blocked-franchises";
 import { RemovePasskey } from "./remove-passkey";
 import { RenamePasskey } from "./rename-passkey";
+import { ShownTabs } from "./shown-tabs";
 
 /** Why no passkey can be added here, or "ready". */
 type Situation = "not-set" | "not-https" | "ip-address" | "elsewhere" | "own-tab" | "unsupported" | "ready";
 
 @Component({
   selector: "app-settings-page",
-  imports: [BlockedFranchises, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule, RouterLink, Wordmark],
+  imports: [BlockedFranchises, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule, RouterLink, ShownTabs, Wordmark],
   templateUrl: "./settings-page.html",
   styleUrls: ["./section.scss", "./settings-page.scss"],
   host: { "(document:visibilitychange)": "refresh()" },

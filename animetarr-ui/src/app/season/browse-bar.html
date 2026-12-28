@@ -1,17 +1,18 @@
 @let options = browse.options();
 @let list = browse.list();
-@let foreign = browse.foreign();
 
 <nav aria-label="Categories">
   <div class="tabs" #tabList [class.more-before]="hidden().before" [class.more-after]="hidden().after" (scroll)="measure()">
-    @for (tab of tabs; track tab.key) {
+    @for (tab of browse.tabs(); track tab.key) {
       <a
+        app-chip
         [routerLink]="[]"
         [queryParams]="{ tab: tab.key }"
         queryParamsHandling="merge"
-        [attr.aria-current]="tab.key === options.tab ? 'page' : null"
+        [count]="list.tabs[tab.key]"
+        [isOn]="tab.key === options.tab"
         (click)="browse.remember({ tab: tab.key })"
-        >{{ tab.name }} <span class="count">{{ list.tabs[tab.key] }}</span></a
+        >{{ tab.name }}</a
       >
     }
   </div>
@@ -76,23 +77,21 @@
 </div>
 
 <div class="summary">
-  <p class="total">{{ browse.count() }}</p>
-  @if (list.shows.length > 0) {
-    @for (other of browse.foundElsewhere(); track other.key) {
-      <button type="button" class="link elsewhere" (click)="browse.prefer({ tab: other.key }); focusFilters()">
-        {{ other.count }} {{ $first ? "more " : "" }}in {{ other.name }}
-      </button>
+  <p class="total">
+    <strong>{{ browse.count() }}</strong>
+    @if (list.hidden > 0) {
+      &ngsp;({{ list.hidden }} hidden by filters)
     }
-  }
-  @if (foreign.hidden.count || foreign.extra.count) {
-    @let isHidden = foreign.hidden.count > 0;
-    @let part = isHidden ? foreign.hidden : foreign.extra;
-    <p>
-      {{ part.count }} from {{ part.from }} {{ isHidden ? "hidden" : "included" }}
-      <button type="button" class="link" (click)="isHidden ? browse.showForeign() : browse.hideForeign()">
-        {{ isHidden ? "Show" : "Hide" }}<span class="cdk-visually-hidden"> {{ part.from }}</span>
-      </button>
-    </p>
+  </p>
+  @for (filter of browse.active(); track filter.name) {
+    <button
+      type="button"
+      class="active"
+      [attr.aria-label]="'Remove the filter ' + filter.name"
+      (click)="filter.clear(); focusFilters()"
+    >
+      {{ filter.name }}<mat-icon svgIcon="close" aria-hidden="true" />
+    </button>
   }
   @if (list.views.review && options.view !== "review") {
     <button type="button" class="link" (click)="browse.filter({ view: 'review' }); focusFilters()">
@@ -104,21 +103,37 @@
       {{ list.views.failed }} not looked up
     </button>
   }
-  @for (view of awayViews; track view.key) {
-    @if (list.views[view.key] && options.view !== view.key) {
-      <button type="button" class="link elsewhere" (click)="browse.filter({ view: view.key }); focusFilters()">
-        {{ list.views[view.key] }} {{ view.name }}
+  @if (list.shows.length > 0) {
+    @for (other of browse.foundElsewhere(); track other.key) {
+      <button type="button" class="link" (click)="browse.prefer({ tab: other.key }); focusFilters()">
+        {{ other.count }} {{ $first ? "more " : "" }}in {{ other.name }}
       </button>
     }
   }
-  @for (filter of browse.active(); track filter.name) {
-    <button
-      type="button"
-      class="active"
-      [attr.aria-label]="'Remove the filter ' + filter.name"
-      (click)="filter.clear(); focusFilters()"
-    >
-      {{ filter.name }}<mat-icon svgIcon="close" aria-hidden="true" />
-    </button>
+  @if (list.away.blocked || list.away.hidden) {
+    <div class="away">
+      @if (list.away.blocked; as count) {
+        <button
+          type="button"
+          title="Show or hide what you have blocked"
+          [attr.aria-pressed]="options.withBlocked"
+          [attr.aria-label]="'Show ' + count + ' blocked'"
+          (click)="browse.filter({ withBlocked: !options.withBlocked })"
+        >
+          <mat-icon [svgIcon]="options.withBlocked ? 'visibility' : 'visibility-off'" aria-hidden="true" />{{ count }} blocked
+        </button>
+      }
+      @if (list.away.hidden; as count) {
+        <button
+          type="button"
+          title="Show or hide what you have hidden"
+          [attr.aria-pressed]="options.withHidden"
+          [attr.aria-label]="'Show ' + count + ' hidden by you'"
+          (click)="browse.filter({ withHidden: !options.withHidden })"
+        >
+          <mat-icon [svgIcon]="options.withHidden ? 'visibility' : 'visibility-off'" aria-hidden="true" />{{ count }} hidden by you
+        </button>
+      }
+    </div>
   }
 </div>

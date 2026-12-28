@@ -53,11 +53,12 @@ export const VIEWS = [
   { key: "review", name: "Needs review" },
   { key: "missing", name: "Not found" },
   { key: "failed", name: "Not looked up" },
-  { key: "hidden", name: "Hidden" },
-  { key: "blocked", name: "Blocked" },
 ] as const;
 
 export type View = (typeof VIEWS)[number]["key"];
+
+/** Why the user doesn't want to see a show: it was hidden itself, or its franchise was blocked. */
+export type Away = "hidden" | "blocked";
 
 export const KINDS = [
   { key: "new", name: "New titles" },
@@ -71,20 +72,24 @@ export const SCORES: readonly number[] = [60, 70, 75, 80, 85];
 export const POPULARITIES: readonly number[] = [1_000, 5_000, 10_000, 25_000, 50_000];
 
 /** Everything that decides what is listed. */
-export interface ListOptions extends Preferences {
+export interface ListOptions extends Omit<Preferences, "hiddenTabs"> {
   query: string;
   /** Any of them will do. Every genre if it is empty. */
   genres: readonly string[];
   score?: number;
   popularity?: number;
   kind?: Kind;
-  /** Undefined for everything that isn't hidden. */
+  /** Undefined for all of them. */
   view?: View;
+  /** Also list what the user has hidden or blocked. */
+  withHidden?: boolean;
+  withBlocked?: boolean;
 }
 
 /** What a show has to meet. Each can be the one that hides it. */
 export type Condition =
   | "tab"
+  | "away"
   | "countries"
   | "query"
   | "genres"
@@ -93,6 +98,9 @@ export type Condition =
   | "kind"
   | "view"
   | "hideAdded";
+
+/** Those that the user can set. */
+export type FilterCondition = Exclude<Condition, "tab" | "away">;
 
 /**
  * Nearly everything on AniList is Japanese, so that is what a show counts as
@@ -112,12 +120,14 @@ export function countryOf({ countryOfOrigin }: Pick<Media, "countryOfOrigin">): 
   }
 }
 
-/** Only listed in their own view, since the user doesn't want to see them. */
-const isAway = (view: View | undefined) => view === "hidden" || view === "blocked";
+function awayOf({ blockedBy, match }: ListedShow): Away | undefined {
+  if (blockedBy) return "blocked";
+  return match.status === "hidden" ? "hidden" : undefined;
+}
 
 /** Which view a show belongs to. Nothing if there is nothing to do about its match. */
 function viewOf(show: ListedShow): View | undefined {
-  if (show.blockedBy) return "blocked";
+  if (awayOf(show)) return undefined;
   if (needsReview(show)) return "review";
   switch (show.match.status) {
     case "unmatched":
@@ -126,8 +136,6 @@ function viewOf(show: ListedShow): View | undefined {
       return show.media.category === "music" ? undefined : "missing";
     case "error":
       return "failed";
-    case "hidden":
-      return "hidden";
     default:
       return undefined;
   }
@@ -190,9 +198,13 @@ export interface Listing {
   views: Record<View, number>;
   /** How many of this tab each country has, whether they are shown or not. */
   countries: Record<Country, number>;
+  /** How many of this tab the user has hidden or blocked, as far as nothing else hides them. */
+  away: Record<Away, number>;
   /** How many of this tab don't meet a condition, and how many only don't meet that one. */
-  hiddenBy: Record<Exclude<Condition, "tab">, { all: number; alone: number }>;
-  /** How many this tab has at all, without those that the user has hidden or blocked. */
+  hiddenBy: Record<FilterCondition, { all: number; alone: number }>;
+  /** How many of this tab the filters hide, out of those that the search finds. */
+  hidden: number;
+  /** How many this tab has at all, without what the user has hidden or blocked, unless that is listed too. */
   total: number;
   /** Every genre in the season, by name. */
   genres: readonly string[];
@@ -225,7 +237,8 @@ export function arrange(
       extras: noCountries(),
       music: noCountries(),
     },
-    views: { review: 0, missing: 0, failed: 0, hidden: 0, blocked: 0 },
+    views: { review: 0, missing: 0, failed: 0 },
+    away: { hidden: 0, blocked: 0 },
     countries: noCountries(),
     hiddenBy: {
       countries: { all: 0, alone: 0 },
@@ -237,20 +250,23 @@ export function arrange(
       view: { all: 0, alone: 0 },
       hideAdded: { all: 0, alone: 0 },
     },
+    hidden: 0,
     total: 0,
   };
   const allGenres = new Set<string>();
 
   for (const show of shows) {
     const { media } = show;
-    const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show) };
-    if (!isAway(own.view) || own.view === view) media.genres.forEach((genre) => allGenres.add(genre));
+    const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show), away: awayOf(show) };
+    const isGone = (own.away === "hidden" && !options.withHidden) || (own.away === "blocked" && !options.withBlocked);
+    if (!isGone) media.genres.forEach((genre) => allGenres.add(genre));
 
     const failed: Condition[] = [];
     const check = (condition: Condition, isMet: boolean) => {
       if (!isMet) failed.push(condition);
     };
     check("tab", own.tab === tab);
+    check("away", !isGone);
     check("countries", options.countries.includes(own.country));
     check("query", isFound(show));
     check("genres", genres.length === 0 || genres.some((genre) => media.genres.includes(genre)));
@@ -260,12 +276,13 @@ export function arrange(
     check("kind", kind === undefined || (kind === "new") === (media.continuity === "new"));
     check("hideAdded", !hideAdded || !isAdded(show) || kept.has(media.id));
     const isKept = view !== undefined && own.view === undefined && kept.has(media.id);
-    check("view", isKept || view === own.view || (view === undefined && !isAway(own.view)));
+    check("view", isKept || view === undefined || view === own.view);
 
-    if (own.tab === tab && !isAway(own.view)) {
+    if (own.tab === tab && !isGone) {
       listing.total++;
+      if (failed.length > 0 && !failed.includes("query")) listing.hidden++;
       for (const condition of failed) {
-        if (condition === "tab") continue;
+        if (condition === "tab" || condition === "away") continue;
         listing.hiddenBy[condition].all++;
         if (failed.length === 1) listing.hiddenBy[condition].alone++;
       }
@@ -280,6 +297,7 @@ export function arrange(
     if (first === undefined || first === "tab") listing.tabs[own.tab]++;
     if (first === undefined || first === "countries") listing.countries[own.country]++;
     if ((first === undefined || first === "view") && own.view) listing.views[own.view]++;
+    if ((first === undefined || first === "away") && own.away) listing.away[own.away]++;
   }
   listing.shows.sort(orderBy(options.sort, (show) => kept.get(show.media.id) ?? headingOf(show).title));
   return { ...listing, genres: [...allGenres].sort() };

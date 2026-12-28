@@ -6,6 +6,8 @@
 <main>
   <h1>Settings</h1>
 
+  <app-shown-tabs />
+
   <section aria-labelledby="passkeys-heading" [attr.aria-busy]="!settings() && !error()">
     <h2 #heading id="passkeys-heading" tabindex="-1">Passkeys</h2>
     <p class="intro">
