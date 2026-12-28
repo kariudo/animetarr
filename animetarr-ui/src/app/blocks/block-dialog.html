@@ -1,4 +1,4 @@
-<h2 mat-dialog-title>Never show this franchise?</h2>
+<h2 #heading mat-dialog-title tabindex="-1">Never show this franchise?</h2>
 
 <mat-dialog-content>
   <p>
@@ -25,7 +25,7 @@
     @if (preview.blockedBy; as by) {
       <p class="message">It is blocked already, with “{{ by.name }}”.</p>
     }
-    <h3>“{{ preview.name }}”: {{ showsOf(preview.shows.length) }}{{ isIncomplete() ? " so far" : "" }}</h3>
+    <h3>“{{ name() }}”: {{ showsOf(preview.shows.length) }}{{ isIncomplete() ? " so far" : "" }}</h3>
     @if (inSeason().length > 0) {
       <p>{{ inSeason().length === 1 ? "This one is" : "These " + inSeason().length + " are" }} in {{ season }}:</p>
       <ul>
@@ -60,7 +60,7 @@
   @if (loadError(); as message) {
     <div class="message warn" role="alert">
       <p>{{ preview() ? "The rest" : "What belongs to it" }} could not be loaded. {{ message }}</p>
-      <button mat-button type="button" (click)="load()">Try again</button>
+      <button mat-button type="button" (click)="retry()">Try again</button>
     </div>
   } @else if (lookupError(); as message) {
     <div class="message warn" role="alert">

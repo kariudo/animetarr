@@ -149,9 +149,13 @@ describe("blocking a franchise", () => {
     expect(narrow.checked).toBe(true);
     wide.click();
     await settle();
+    // Its preview is called after the show that it starts from.
     const shows = Array.from({ length: 134 }, (_, index) => covered(index + 1, `Show ${index + 1}`));
-    (await previewOf(app, 50)).flush(preview({ anilistId: 50, name: "All Pieces", shows, wider: { status: "looking-up" } }));
+    (await previewOf(app, 50)).flush(preview({ anilistId: 50, name: "Piece: The First", shows, wider: { status: "looking-up" } }));
     await settle();
+    expect(app.query("app-block-dialog h3")?.textContent).toBe("“All Pieces”: 134 shows");
+    expect(app.query("app-block-dialog [role=status]")?.textContent).toContain("All Pieces has 134 shows");
+    expect(app.text()).not.toContain("Piece: The First");
     await app.click("Block 134 shows");
     const request = await app.requestOf({ url: "/blocks", method: "POST" });
     expect(request.request.body).toEqual({ anilistId: 50, name: "All Pieces" });
@@ -172,7 +176,9 @@ describe("blocking a franchise", () => {
     await openDialog(app);
     (await previewOf(app, 1)).flush({ message: "AniList does not answer." }, { status: 502, statusText: "Bad" });
     await app.shows("What belongs to it could not be loaded. AniList does not answer.");
+    app.find("Try again")?.focus();
     await app.click("Try again");
+    expect(document.activeElement?.textContent).toBe("Never show this franchise?");
     (await previewOf(app, 1)).flush(preview());
     await settle();
     await app.click("Block 3 shows");
@@ -205,7 +211,8 @@ describe("blocking a franchise", () => {
 });
 
 describe("blocked shows", () => {
-  const shows = [blocked(SHOWS[0]), blocked(SHOWS[1]), SHOWS[2], blocked(SHOWS[3])];
+  const start = { ...SHOWS[0], blockedBy: { ...by, reason: "The franchise was blocked with this show." } };
+  const shows = [start, blocked(SHOWS[1]), SHOWS[2], blocked(SHOWS[3])];
 
   it("are nowhere but in their own view, with the reason", async () => {
     const app = await openSeason(shows, "?q=piece");
@@ -216,6 +223,8 @@ describe("blocked shows", () => {
     await app.click("2 blocked");
     expect(titles()).toEqual(["One Piece", "One Piece Fan Letter"]);
     expect(app.text()).toContain('Blocked with ONE PIECE. It is a sequel of "One Piece".');
+    // This is where it starts, so that says it all.
+    expect(app.text()).not.toContain("was blocked with this show");
     // Nothing else is to be done with them.
     expect(app.find("Options for One Piece")).toBeUndefined();
     expect(app.text()).not.toContain("Fix match");
@@ -233,6 +242,19 @@ describe("blocked shows", () => {
     (await app.requestOf({ url: "/blocks/1/exceptions/2", method: "DELETE" })).flush(entry());
     await app.shows("“One Piece Fan Letter” is blocked with “ONE PIECE” again.");
     expect(titles()).toHaveLength(2);
+  });
+
+  it("are loaded again if they were unblocked somewhere else", async () => {
+    const app = await openSeason(shows, "?view=blocked");
+    await app.click("Show this one anyway: One Piece Fan Letter");
+    const gone = { message: "The block list has no such entry." };
+    (await app.requestOf({ url: "/blocks/1/exceptions/2", method: "PUT" })).flush(gone, { status: 404, statusText: "Gone" });
+    await app.shows("“ONE PIECE” is not on the block list any more.");
+    expect(app.text()).not.toContain("still blocked");
+    (await app.requestOf(FALL)).flush(season(SHOWS));
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(app.find("2 blocked")).toBeUndefined();
   });
 
   it("can all be unblocked, and undoing that brings back the exceptions", async () => {

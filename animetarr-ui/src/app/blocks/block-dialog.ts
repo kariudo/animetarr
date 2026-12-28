@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
+import { Component, computed, DestroyRef, type ElementRef, inject, signal, viewChild } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
 import { MatIconModule } from "@angular/material/icon";
@@ -59,6 +59,9 @@ export class BlockDialog {
   protected readonly ownCount = computed(() => this.own()?.shows.length ?? 0);
   protected readonly ownName = computed(() => this.own()?.name ?? this.data.name);
 
+  /** What the user would block. The preview of the larger franchise is called after the show that it starts from. */
+  protected readonly name = computed(() => (this.isWide() && this.wider()?.name) || this.ownName());
+
   protected readonly isIncomplete = computed(() => this.preview()?.lookup.status === "looking-up");
   protected readonly lookupError = computed(() => {
     const lookup = this.preview()?.lookup;
@@ -83,9 +86,10 @@ export class BlockDialog {
     if (!preview || this.isIncomplete()) return "";
     const wider = this.wider();
     const more = wider && !this.isWide() ? ` It is part of ${wider.name}, with ${showsOf(wider.showCount)}.` : "";
-    return `${preview.name} has ${showsOf(preview.shows.length)}, ${this.inSeason().length} of them in ${this.season}.${more}`;
+    return `${this.name()} has ${showsOf(preview.shows.length)}, ${this.inSeason().length} of them in ${this.season}.${more}`;
   });
 
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
   private loading?: Subscription;
   protected readonly loadError = signal("");
   protected readonly isSaving = signal(false);
@@ -102,8 +106,14 @@ export class BlockDialog {
     this.load();
   }
 
+  protected retry(): void {
+    // Its button goes away.
+    this.heading().nativeElement.focus();
+    this.load();
+  }
+
   /** Ask again for as long as the server is still looking. */
-  protected load(): void {
+  private load(): void {
     this.loading?.unsubscribe();
     const id = this.subject();
     this.loadError.set("");

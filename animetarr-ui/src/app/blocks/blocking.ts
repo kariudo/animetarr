@@ -86,8 +86,9 @@ export class Blocking {
   }
 
   /** @param canUndo Offer to block it again. */
-  async remove({ id, name }: Pick<BlockEntry, "id" | "name">, canUndo = true): Promise<void> {
-    const removed = await this.save(id, `“${name}” is still blocked.`, async () => {
+  async remove(by: Pick<BlockEntry, "id" | "name">, canUndo = true): Promise<void> {
+    const { id, name } = by;
+    const removed = await this.save(by, `“${name}” is still blocked.`, async () => {
       // The entry is gone afterwards, and its exceptions with it.
       const { entries } = await firstValueFrom(this.api.blocks());
       const entry = entries.find((one) => one.id === id);
@@ -102,11 +103,11 @@ export class Blocking {
   }
 
   private async restore(id: number, name: string, exceptions: BlockEntry["exceptions"]): Promise<void> {
-    const restored = await this.save(id, `“${name}” is not blocked again.`, async () => {
+    const restored = await this.save({ id, name }, `“${name}” is not blocked again.`, async () => {
       const { entry } = await firstValueFrom(this.api.addBlock({ anilistId: id, name }));
       for (const { anilistId } of exceptions) await firstValueFrom(this.api.addBlockException(entry.id, anilistId));
       return entry;
-    });
+    }, false);
     // Which shows it covers is for the server to say.
     this.reload();
     if (!restored) return;
@@ -116,7 +117,7 @@ export class Blocking {
 
   /** List one show of a franchise all the same. */
   async except(anilistId: number, title: string, by: BlockedBy): Promise<void> {
-    const done = await this.save(by.id, `“${title}” is still blocked.`, () =>
+    const done = await this.save(by, `“${title}” is still blocked.`, () =>
       firstValueFrom(this.api.addBlockException(by.id, anilistId))
     );
     if (!done) return;
@@ -127,7 +128,7 @@ export class Blocking {
 
   /** Block a show with its franchise after all. */
   async unexcept(anilistId: number, title: string, by: Pick<BlockedBy, "id" | "name"> & Partial<BlockedBy>): Promise<void> {
-    const done = await this.save(by.id, `“${title}” is still listed.`, () =>
+    const done = await this.save(by, `“${title}” is still listed.`, () =>
       firstValueFrom(this.api.removeBlockException(by.id, anilistId))
     );
     if (!done) return;
@@ -159,8 +160,16 @@ export class Blocking {
     }
   }
 
-  /** @returns Undefined if it failed, which the user has been told. */
-  private async save<T>(id: number, failure: string, work: () => Promise<T>): Promise<T | undefined> {
+  /**
+   * @param isListed Whether the entry should be on the list already.
+   * @returns Undefined if it failed, which the user has been told.
+   */
+  private async save<T>(
+    { id, name }: Pick<BlockEntry, "id" | "name">,
+    failure: string,
+    work: () => Promise<T>,
+    isListed = true
+  ): Promise<T | undefined> {
     if (this.isSaving(id)) return undefined;
     this.saving.update((ids) => new Set([...ids, id]));
     try {
@@ -168,7 +177,11 @@ export class Blocking {
     } catch (error) {
       const { status, message } = describeError(error);
       // With 401, the sign-in page has already opened.
-      if (status !== 401) this.notices.error(`${failure} ${message}`);
+      if (status === 404 && isListed) {
+        // It was removed somewhere else, so what is on the screen is old.
+        this.notices.info(`“${name}” is not on the block list any more.`);
+        this.reload();
+      } else if (status !== 401) this.notices.error(`${failure} ${message}`);
       return undefined;
     } finally {
       this.saving.update((ids) => new Set([...ids].filter((one) => one !== id)));

@@ -11,7 +11,7 @@ import { Blocking } from "./blocking";
   imports: [MatIconModule],
   template: `
     @if (show().blockedBy; as by) {
-      <p><mat-icon svgIcon="block" aria-hidden="true" />Blocked with <strong>{{ by.name }}</strong>. {{ by.reason }}</p>
+      <p><mat-icon svgIcon="block" aria-hidden="true" />Blocked with <strong>{{ by.name }}</strong>. {{ reason() }}</p>
       <div class="actions">
         <button
           type="button"
@@ -33,4 +33,9 @@ export class BlockNote {
   protected readonly blocking = inject(Blocking);
   readonly show = input.required<ListedShow>();
   protected readonly name = computed(() => nameOf(this.show()));
+  /** The show that the entry starts from needs no other reason. */
+  protected readonly reason = computed(() => {
+    const { blockedBy: by, media } = this.show();
+    return by && by.id !== media.id ? by.reason : "";
+  });
 }
