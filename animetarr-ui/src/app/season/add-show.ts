@@ -1,5 +1,5 @@
 import { computed, inject, Injectable, signal } from "@angular/core";
-import type { AddSeriesRequest, CorrectedShow, MovieAdded, SeasonsAdded } from "@api";
+import type { AddSeriesRequest, CorrectedShow, LibrarySeason, MovieAdded, SeasonsAdded } from "@api";
 import { firstValueFrom } from "rxjs";
 
 import { Api } from "../core/api";
@@ -7,7 +7,7 @@ import { type ApiError, describeError, isOutcomeUnknown } from "../core/api-erro
 import { Connections } from "../core/connections";
 import { Notices } from "../core/notices";
 import { type AddPlan, nameSeasons, usualPlan } from "./add-plans";
-import { missingSeason, titleOf } from "./show-view";
+import { missingSeason, seriesOf, titleOf } from "./show-view";
 
 /** Sonarr often has to update the series first. */
 export const SLOW_MS = 10_000;
@@ -29,6 +29,9 @@ export class AddShow {
   private readonly adding = signal<ReadonlySet<string>>(new Set());
   private readonly added = signal<ReadonlySet<string>>(new Set());
 
+  /** Seasons that were left out when their series was added. */
+  private readonly leftOut = signal<ReadonlySet<string>>(new Set());
+
   /** Whether any show is being added. */
   readonly isAdding = computed(() => this.adding().size > 0);
 
@@ -40,20 +43,24 @@ export class AddShow {
   }
 
   /** `possible` also if the library has the series, but doesn't get this season of it. */
-  stateOf({
-    match,
-    inLibrary,
-    librarySeason,
-  }: CorrectedShow): "impossible" | "possible" | "adding" | "in-library" {
+  stateOf(show: CorrectedShow): "impossible" | "possible" | "adding" | "in-library" {
+    const { match, inLibrary } = show;
     const { target } = match;
     if (!target || (match.status !== "matched" && match.status !== "needs-review")) return "impossible";
     const key = target.kind === "movie" ? movieKey(target.tmdbId) : seasonKey(target.tvdbId, target.season);
     // What was added since the season was loaded counts too.
     if (this.added().has(key)) return "in-library";
     if (this.adding().has(key)) return "adding";
-    if (inLibrary && !missingSeason(match, librarySeason)) return "in-library";
+    if (inLibrary && !missingSeason(match, this.librarySeasonOf(show))) return "in-library";
     if (target.kind === "movie" && this.connections.isRadarrMissing()) return "impossible";
     return "possible";
+  }
+
+  /** What the library gets of its season, also if the series was added just now. */
+  librarySeasonOf({ match, librarySeason }: CorrectedShow): LibrarySeason | null {
+    const series = seriesOf(match);
+    const isLeftOut = series && this.leftOut().has(seasonKey(series.tvdbId, series.season));
+    return isLeftOut ? "not-monitored" : librarySeason;
   }
 
   /**
@@ -61,12 +68,25 @@ export class AddShow {
    *
    * @param plan Which seasons to add. If it is left out, this season and the
    * later ones; nothing happens if it isn't known which season that is.
+   * @param isMatchSaved Its match was saved just now, which stays so if the
+   * show can't be added.
    */
-  async add(show: CorrectedShow, plan?: AddPlan): Promise<void> {
+  async add(show: CorrectedShow, plan?: AddPlan, isMatchSaved = false): Promise<void> {
     const { target, status } = show.match;
     if (!target || status !== "matched") return;
-    if (this.problemWith(show) || this.stateOf(show) !== "possible") return;
     const { main: title } = titleOf(show.media);
+    // The service can have become unavailable while the user was asked.
+    const problem = this.problemWith(show);
+    if (problem) {
+      const saved = isMatchSaved ? "The match was saved, but " : "";
+      this.notices.error(`${saved}“${title}” was not added. ${problem}`);
+      return;
+    }
+    const state = this.stateOf(show);
+    if (state === "in-library") {
+      this.notices.info(`“${title}” is in ${target.kind === "movie" ? "Radarr" : "Sonarr"} already.`);
+    }
+    if (state !== "possible") return;
     if (target.kind === "movie") {
       await this.addMovie(target.tmdbId, title);
       return;
@@ -117,7 +137,10 @@ export class AddShow {
       return;
     }
 
-    this.remember([key, ...result.seasons.map((one) => seasonKey(tvdbId, one))]);
+    this.remember(result.seasons.map((one) => seasonKey(tvdbId, one)));
+    // All seasons of a series don't include its specials.
+    if (season === 0 && request.allSeasons) this.leftOut.update((all) => new Set([...all, key]));
+    else this.remember([key]);
     const { message, releasedLaterSeasons: released, offerLaterSeasons } = result;
     if (released && released.length > 0 && request.laterSeasons) {
       const what = released.length > 3 ? `${released.length} more seasons` : nameSeasons(released);

@@ -69,7 +69,7 @@ export class ShowCard {
   protected readonly unsupported = computed(() => unsupportedReason(this.show(), this.connections.isRadarrMissing()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   protected readonly missing = computed(() =>
-    missingSeason(this.show().match, this.show().librarySeason)
+    missingSeason(this.show().match, this.addShow.librarySeasonOf(this.show()))
   );
   protected readonly library = computed(() =>
     this.show().match.target?.kind === "movie" ? "Radarr" : "Sonarr"
@@ -137,10 +137,12 @@ export class ShowCard {
   }
 
   protected async fix(isAdding = false): Promise<void> {
-    const fixed = await this.fixMatch.open(this.show(), isAdding);
+    const before = this.show();
+    const fixed = await this.fixMatch.open(before, isAdding);
     if (!fixed) return;
     this.corrected.emit(fixed.show);
-    if (fixed.add) await this.addShow.add(fixed.show, fixed.plan);
+    // The dialog doesn't save a match that stays as it is.
+    if (fixed.add) await this.addShow.add(fixed.show, fixed.plan, fixed.show !== before);
   }
 
   /** Browsers don't try again, and a lost connection is often back soon. */

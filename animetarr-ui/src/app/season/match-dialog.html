@@ -44,14 +44,15 @@
   }
 
   <fieldset>
-    <legend class="cdk-visually-hidden">What is it on {{ site }}?</legend>
+    <legend class="cdk-visually-hidden">What is it on {{ canSearchTitles() ? site : "TMDB or TheTVDB" }}?</legend>
     @for (option of suggestions(); track option.id) {
       <app-match-option
         [option]="option"
         [isChosen]="option.id === chosenId()"
         [disabled]="isSaving()"
-        [(season)]="season"
-        (choose)="chosenId.set(option.id)"
+        [season]="season()"
+        (seasonChange)="chooseSeason($event)"
+        (choose)="choose(option.id)"
       />
     }
 
@@ -62,7 +63,7 @@
         } @else if (canSearchTitles()) {
           Find another movie on TMDB
         } @else {
-          Find it by an id or address of TheTVDB
+          Find a series by its id or address on TheTVDB
         }
       </label>
       <div class="search">
@@ -78,7 +79,10 @@
         <button mat-stroked-button type="submit" [disabled]="found.isLoading()">Search</button>
       </div>
       @if (!canSearchTitles()) {
-        <p class="hint">Searching for movies by their title needs Radarr, which is not set up.</p>
+        <p class="hint">
+          Finding movies on TMDB needs Radarr, which is not set up. Without it, this movie can only be matched to a
+          series on TheTVDB.
+        </p>
       }
     </form>
     @if (searchError(); as message) {
@@ -90,8 +94,9 @@
         [option]="option"
         [isChosen]="option.id === chosenId()"
         [disabled]="isSaving()"
-        [(season)]="season"
-        (choose)="chosenId.set(option.id)"
+        [season]="season()"
+        (seasonChange)="chooseSeason($event)"
+        (choose)="choose(option.id)"
       />
     }
   </fieldset>

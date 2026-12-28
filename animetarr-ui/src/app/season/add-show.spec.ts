@@ -90,6 +90,25 @@ describe("the seasons that are added", () => {
     expect(await app.answer(seasonsAdded(9))).toEqual({ tvdbId: 9, allSeasons: true, laterSeasons: true });
   });
 
+  it("leave out the specials if all were chosen, and then say so", async () => {
+    const specials = matched(9, "Frieren", 0);
+    const app = await openSeason([show(1, "Frieren", specials)]);
+    await app.click("Add Frieren");
+    (await app.requestOf("/matches/1/candidates")).flush(
+      candidates(specials, { currentSeries: pickerSeries(9, "Frieren") })
+    );
+    await settle();
+    const wanted = document.querySelector<HTMLSelectElement>(".adds select");
+    if (!wanted) throw new Error("There is nothing to choose.");
+    wanted.value = "all";
+    wanted.dispatchEvent(new Event("change"));
+    await settle();
+    await app.click("Add");
+    await app.answer(seasonsAdded(9, { seasons: [1, 2] }));
+    expect(app.query("article")?.textContent).toContain("In Sonarr, but specials not monitored");
+    expect(app.find("Add Frieren")).toBeDefined();
+  });
+
   it("include the specials only if that was chosen", async () => {
     const specials = matched(9, "Frieren", 0);
     const app = await openSeason([show(1, "Frieren", specials)]);
