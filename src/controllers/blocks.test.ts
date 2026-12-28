@@ -718,7 +718,7 @@ describe("the franchise that a show is only a part of", () => {
   it("does not hold up the preview", async () => {
     const { request, lookups } = await start({
       relations: (ids) =>
-        ids.length === 1 && ids[0] === 481
+        !ids.includes(20552) && !ids.includes(481)
           ? new Promise<StubReply>(() => undefined)
           : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
     });
@@ -734,7 +734,7 @@ describe("the franchise that a show is only a part of", () => {
   it("says so if AniList fails", async () => {
     const { wider } = await start({
       relations: (ids) =>
-        ids.length === 1 && ids[0] === 481
+        !ids.includes(20552) && !ids.includes(481)
           ? { status: 403, json: {} }
           : { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) },
     });
@@ -786,6 +786,13 @@ describe("the larger franchise of an entry", () => {
       expect(JSON.stringify(entries)).not.toContain("looking-up");
       return entries;
     });
+
+  it("asks for no show twice", async () => {
+    const { block, request, lookups } = await start({ season });
+    await block(ARC_V);
+    await known(request);
+    expect(new Set(lookups.flat()).size).toBe(lookups.flat().length);
+  });
 
   it("is found without a preview, and without asking for it again", async () => {
     const { block, request, lookups } = await start({ season });
@@ -860,14 +867,15 @@ describe("the larger franchise of an entry", () => {
     const { block, settled, lookups, request, blocked } = await start({
       season,
       relations: async (ids) => {
-        if (ids.length === 1 && ids[0] === YUGIOH) await slow;
+        // The first two are for its own franchise.
+        if (!ids.includes(ARC_V) && !ids.includes(YUGIOH)) await slow;
         return { json: anilistPage(ids.flatMap((id) => RECORDED.get(id) ?? [])) };
       },
     });
     await blocked();
     await block(ARC_V);
     await settled();
-    await vi.waitFor(() => expect(lookups.at(-1)).toEqual([YUGIOH]));
+    await vi.waitFor(() => expect(lookups).toHaveLength(3));
     const count = lookups.length;
     await request("DELETE", `/blocks/${ARC_V}`);
     answer();
