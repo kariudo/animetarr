@@ -59,7 +59,8 @@ export interface ShowResult {
   inLibrary: boolean | null;
   /**
    * What the library has of the season that the show is. Null if the series is
-   * not in the library, or if the season or its state is not known.
+   * not in the library, or if the season or its state is not known. If Sonarr
+   * monitors every season and new ones, a season that is not known is too.
    */
   librarySeason: LibrarySeason | null;
   /** The same for a movie. Null if it is not in the library, or for a series. */

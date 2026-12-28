@@ -196,7 +196,9 @@ export function missingFrom({ match, inLibrary, librarySeason, libraryMovie }: I
   if (!inLibrary) return "";
   const target = seriesOf(match);
   if (!target) return libraryMovie === "not-monitored" ? "In Radarr, but not monitored there" : "";
-  if (target.season === null) return "Sonarr has the series, but maybe not this season";
+  if (target.season === null) {
+    return librarySeason === "monitored" ? "" : "Sonarr has the series, but maybe not this season";
+  }
   const name = seasonName(target.season).toLowerCase();
   switch (librarySeason) {
     case "awaited":

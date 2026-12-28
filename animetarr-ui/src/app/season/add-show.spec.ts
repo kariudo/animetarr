@@ -198,6 +198,16 @@ describe("a season that can't be added yet", () => {
     });
   });
 
+  it("is taken care of if it isn't known, but Sonarr gets every season", async () => {
+    const unknown = (id: number, state: "monitored" | null) => show(id, `Show ${id}`, matched(id, `Show ${id}`, null), true, state);
+    const app = await openSeason([unknown(1, "monitored"), unknown(2, null)]);
+    const [every, some] = document.querySelectorAll("article");
+    expect(every.querySelector(".in-library")?.textContent).toContain("In Sonarr");
+    expect(every.textContent).not.toContain("maybe not this season");
+    expect(some.textContent).toContain("Sonarr has the series, but maybe not this season");
+    expect(app.find("Add Show 1")).toBeUndefined();
+  });
+
   it("is still waited for when the season is loaded again, and can be looked for at once", async () => {
     const app = await openSeason([show(1, "Frieren", matched(9, "Frieren", 2), true, "awaited")]);
     expect(app.query("article")?.textContent).toContain("Sonarr is waiting for season 2");

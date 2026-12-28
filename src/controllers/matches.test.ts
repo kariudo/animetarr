@@ -619,6 +619,21 @@ describe("PUT /matches/:anilistId", () => {
     expect(await request("/matches/1?unless-decided=1", { method: "PUT", body: "{}" })).toMatchObject({ status: 400 });
   });
 
+  it.each([
+    ["monitored", { monitorNewItems: "all" }, [false, true, true]],
+    ["monitored", {}, [false, true, true]],
+    [null, { monitorNewItems: "none" }, [false, true, true]],
+    [null, { monitored: false }, [false, true, true]],
+    [null, {}, [true, true, false]],
+    [null, {}, [true]],
+  ])("says of an unknown season that it is %s with %o and seasons %j", async (librarySeason, series, seasons) => {
+    const known = seasons.map((monitored, seasonNumber) => ({ seasonNumber, monitored }));
+    const { put } = await start({
+      sonarr: () => ({ json: [{ tvdbId: 9, monitored: true, seasons: known, ...series }] }),
+    });
+    expect(await put(1, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
+  });
+
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
     expect(await put(1, series9(null))).toMatchObject({

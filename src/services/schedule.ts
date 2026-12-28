@@ -158,9 +158,15 @@ function isInLibrary(target: MatchTarget | null, { series, movies }: LibraryIds)
 }
 
 function findLibrarySeason(target: MatchTarget | null, library: SeriesLibrary): LibrarySeason | null {
-  if (target?.kind !== "series" || target.season === null) return null;
+  if (target?.kind !== "series") return null;
   const series = library.get(target.tvdbId);
   if (!series?.seasons) return null;
+  if (target.season === null) {
+    // Whichever it is, Sonarr has it or will get it.
+    const regular = series.seasons.filter(({ season }) => season > 0);
+    const hasAll = regular.length > 0 && regular.every(({ monitored }) => monitored);
+    return hasAll && series.monitorNewItems === "all" && series.monitored !== false ? "monitored" : null;
+  }
   const season = series.seasons.find((one) => one.season === target.season);
   if (!season) {
     // Sonarr never monitors the specials by itself when they appear.
