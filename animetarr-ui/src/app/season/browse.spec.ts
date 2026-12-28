@@ -122,7 +122,7 @@ describe("what is remembered", () => {
     (await app.requestOf(FALL)).flush(season(SHOWS));
     await settle();
     await app.click("Movies 1");
-    (await app.requestOf("/preferences")).flush({ ...PREFERENCES, sort: "score" });
+    (await app.requestOf({ method: "GET", url: "/preferences" })).flush({ ...PREFERENCES, sort: "score" });
     await settle();
     expect(TestBed.inject(Preferences).saved()).toEqual({ ...PREFERENCES, sort: "score", tab: "movies" });
   });
