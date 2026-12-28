@@ -88,7 +88,15 @@ describe("what a show is about", () => {
     expect(season(matched(9, "Elf", 1), story)?.label).toBe("About this season");
     const retelling = { label: "AniList's description", text: story, isSpoiler: false, isRetelling: true };
     expect(season(matched(9, "Elf", 1), story, "new")).toEqual(retelling);
-    expect(season(matchedMovie("matched"), story)).toEqual(retelling);
+    expect(season(matchedMovie("matched"), story, "new")).toEqual(retelling);
+    for (const continuity of ["sequel", "spin-off"] as const) {
+      expect(season(matchedMovie("matched"), story, continuity)).toEqual({
+        label: "About this movie",
+        text: story,
+        isSpoiler: true,
+        isRetelling: false,
+      });
+    }
     expect(season(matched(9, "Elf", 1), "An elf travels after the king is dead.", "new")).toBeUndefined();
     for (const text of [
       null,
@@ -290,6 +298,17 @@ describe("the menu of a certain match", () => {
     expect(details?.hasAttribute("open")).toBe(false);
     expect(details?.textContent).toContain("She was at his side for ten years.");
     expect(details?.textContent).not.toContain("give away");
+  });
+
+  it("warns of what gives away the story before a movie", async () => {
+    const match = described(matchedMovie("matched"), "They meet again.");
+    const about = { description: "She is the singer, as the last one told.", continuity: "sequel" } as const;
+    const app = await openSeason([{ ...show(1, "Elf", match), media: media(1, "Elf", about) }]);
+    app.query("article .description button")?.click();
+    await app.shows("About this movie");
+    const details = app.query("mat-dialog-container details");
+    expect(details?.hasAttribute("open")).toBe(false);
+    expect(details?.querySelector("summary")?.textContent).toContain("may give away what happened before");
   });
 
   it("isn't there for a guess, whose card says what its text is about", async () => {

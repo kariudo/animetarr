@@ -171,12 +171,14 @@ export function seasonTextOf(show: Named): SeasonText | undefined {
   if (source === "AniList" || !bare || isRepeated(bare, shown)) return undefined;
   if (NO_NEWS.test(bare) && !NEXT_SENTENCE.test(bare)) return undefined;
   const season = match.target?.kind === "series" ? match.target.season : undefined;
-  // Both are about how a story begins, or about the same movie. A second half can
-  // also be the first season on TheTVDB.
-  if (!isSuggestion && (isFirstSeason(show) || season === undefined)) {
+  const isMovie = match.target?.kind === "movie";
+  // Both are about how a story begins. A second half can also be the first
+  // season on TheTVDB.
+  if (!isSuggestion && (isFirstSeason(show) || (isMovie && media.continuity === "new"))) {
     return { label: "AniList's description", text, isSpoiler: false, isRetelling: true };
   }
-  const label = isSuggestion ? `About “${titleOf(media).main}”` : season === 0 ? "About this special" : "About this season";
+  const kind = isMovie ? "movie" : season === 0 ? "special" : "season";
+  const label = isSuggestion ? `About “${titleOf(media).main}”` : `About this ${kind}`;
   return { label, text, isSpoiler: !isSuggestion || media.continuity !== "new", isRetelling: false };
 }
 
