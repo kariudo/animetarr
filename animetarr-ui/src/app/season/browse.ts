@@ -1,7 +1,7 @@
 import { computed, effect, inject, Injectable, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, type ParamMap, type Params, Router } from "@angular/router";
-import type { Country, PreferencesChange } from "@api";
+import type { Country, PreferencesChange, Tab } from "@api";
 
 import { Preferences } from "../core/preferences";
 import { SeasonStore } from "./season-store";
@@ -149,20 +149,29 @@ export class Browse {
   readonly foreign = computed(() => {
     const { countries } = this.options();
     const usual = this.preferences.saved().countries;
-    const count = this.list().countries;
-    const some = (keys: readonly Country[]) => {
-      const listed = COUNTRIES.filter(({ key }) => keys.includes(key) && count[key] > 0);
-      return {
-        count: listed.reduce((sum, { key }) => sum + count[key], 0),
-        keys: listed.map(({ key }) => key),
-        from: listed.map(({ key, name }) => (key === "other" ? "elsewhere" : name)).join(" and "),
-      };
-    };
+    const some = (keys: readonly Country[]) => productionsOf(this.list().countries, keys);
     const every = COUNTRIES.map(({ key }) => key);
     return {
       hidden: some(every.filter((key) => !countries.includes(key))),
       extra: some(countries.filter((key) => !usual.includes(key))),
     };
+  });
+
+  /** Tabs that only have something from the hidden countries. */
+  readonly foreignTabs = computed(() => {
+    const { tabs, foreign } = this.list();
+    return TABS.filter(({ key }) => key !== this.options().tab && tabs[key] === 0)
+      .map(({ key }) => ({ tab: key, ...productionsOf(foreign[key]) }))
+      .filter(({ count }) => count > 0);
+  });
+
+  /** Other tabs where the search has found something. Only two, since the tabs have all of the counts. */
+  readonly foundElsewhere = computed(() => {
+    const { tabs } = this.list();
+    const isSearching = this.query().trim() !== "";
+    return TABS.filter(({ key }) => isSearching && key !== this.options().tab && tabs[key] > 0)
+      .slice(0, 2)
+      .map(({ key, name }) => ({ key, name, count: tabs[key] }));
   });
 
   /**
@@ -171,6 +180,12 @@ export class Browse {
    */
   showForeign(): void {
     this.go(write({ countries: [...this.options().countries, ...this.foreign().hidden.keys] }));
+  }
+
+  /** Go to another tab, and show these countries there, which is only for now. */
+  visit(tab: Tab, countries: readonly Country[]): void {
+    this.preferences.change({ tab });
+    this.go(write({ tab, countries: [...this.options().countries, ...countries] }));
   }
 
   /**
@@ -248,6 +263,16 @@ export class Browse {
   private go(queryParams: Params, replaceUrl = false): void {
     void this.router.navigate([], { queryParams, queryParamsHandling: "merge", replaceUrl });
   }
+}
+
+/** What there is from some countries, in words. */
+function productionsOf(count: Record<Country, number>, keys: readonly Country[] = COUNTRIES.map(({ key }) => key)) {
+  const listed = COUNTRIES.filter(({ key }) => keys.includes(key) && count[key] > 0);
+  return {
+    count: listed.reduce((sum, { key }) => sum + count[key], 0),
+    keys: listed.map(({ key }) => key),
+    from: listed.map(({ key, name }) => (key === "other" ? "elsewhere" : name)).join(" and "),
+  };
 }
 
 const nameOf = <K extends string>(items: readonly { key: K; name: string }[], key: K) =>
