@@ -143,8 +143,8 @@ export class Api {
   }
 
   /** What blocking the franchise of a show would cover, and what of it is in a season. */
-  blockPreview(anilistId: number, { year, name }: Season): Observable<BlockPreview> {
-    const params = { anilistId, year, season: name };
+  blockPreview(anilistId: number, season?: Season): Observable<BlockPreview> {
+    const params = { anilistId, ...(season ? { year: season.year, season: season.name } : {}) };
     return this.http.get<BlockPreview>("/blocks/preview", { params, timeout: TIMEOUT_MS });
   }
 

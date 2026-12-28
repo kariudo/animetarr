@@ -3,13 +3,13 @@ import { MatButtonModule } from "@angular/material/button";
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
 import { MatIconModule } from "@angular/material/icon";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
-import type { AddBlockRequest, BlockPreview, CoveredShow } from "@api";
-import { EMPTY, firstValueFrom, repeat, type Subscription, timer } from "rxjs";
+import type { BlockPreview, CoveredShow } from "@api";
+import { EMPTY, repeat, type Subscription, timer } from "rxjs";
 
 import { Api } from "../core/api";
 import { describeError } from "../core/api-error";
 import { seasonLabel } from "../core/season";
-import type { BlockDialogData, ChosenBlock } from "./blocking";
+import { type BlockDialogData, Blocking, type ChosenBlock } from "./blocking";
 
 /** The server waits a while itself, so this is only for when it answers at once. */
 const PAUSE_MS = 1_000;
@@ -35,6 +35,7 @@ const FORMATS: Record<string, string> = {
 })
 export class BlockDialog {
   private readonly api = inject(Api);
+  private readonly blocking = inject(Blocking);
   private readonly dialog = inject<MatDialogRef<BlockDialog, ChosenBlock>>(MatDialogRef);
   protected readonly data = inject<BlockDialogData>(MAT_DIALOG_DATA);
 
@@ -62,6 +63,13 @@ export class BlockDialog {
 
   /** What the user would block. The preview of the larger franchise is called after the show that it starts from. */
   protected readonly name = computed(() => (this.isWide() && this.wider()?.name) || this.ownName());
+
+  /** Whether what blocks it already is only a part of it. */
+  protected readonly isPartBlocked = computed(() => {
+    const preview = this.preview();
+    const by = preview?.blockedBy?.id;
+    return this.isWide() && by !== preview?.anilistId && preview?.shows.some((show) => show.anilistId === by);
+  });
 
   protected readonly isIncomplete = computed(() => this.preview()?.lookup.status === "looking-up");
   protected readonly lookupError = computed(() => {
@@ -143,20 +151,18 @@ export class BlockDialog {
   protected async block(): Promise<void> {
     const preview = this.preview();
     if (!preview || this.isSaving()) return;
-    const wider = this.isWide() ? this.wider() : null;
-    const request: AddBlockRequest = { anilistId: wider?.anilistId ?? this.data.anilistId };
     this.isSaving.set(true);
     this.saveError.set("");
     this.dialog.disableClose = true;
     try {
-      const { entry, isNew } = await firstValueFrom(this.api.addBlock(request));
+      const added = await this.blocking.add(preview);
       const covered = [...preview.shows, ...(preview.inSeason?.shows ?? [])];
       const reasons = new Map(
         covered.flatMap(({ anilistId, reason }) =>
-          entry.exceptions.some((one) => one.anilistId === anilistId) ? [] : [[anilistId, reason] as const]
+          added.entry.exceptions.some((one) => one.anilistId === anilistId) ? [] : [[anilistId, reason] as const]
         )
       );
-      this.dialog.close({ entry, isNew, reasons, hasSeenWider: this.wider() !== null });
+      this.dialog.close({ ...added, reasons, hasSeenWider: this.wider() !== null });
     } catch (error) {
       this.saveError.set(describeError(error).message);
     } finally {

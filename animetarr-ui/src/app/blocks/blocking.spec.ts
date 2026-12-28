@@ -55,8 +55,13 @@ async function openSeason(shows = SHOWS, query = "") {
   return app;
 }
 type App = Awaited<ReturnType<typeof openSeason>>;
+/** Answer what is on the list. */
+async function listOf(app: Pick<App, "requestOf">, entries: BlockEntry[]) {
+  (await app.requestOf({ url: "/blocks", method: "GET" })).flush({ entries } satisfies BlockList);
+  await settle();
+}
 const titles = () => [...document.querySelectorAll("article h2 .title")].map(({ textContent }) => textContent);
-const previewOf = (app: App, id: number) =>
+const previewOf = (app: Pick<App, "requestOf">, id: number) =>
   app.requestOf(({ url, params }) => url === "/blocks/preview" && params.get("anilistId") === String(id));
 
 async function openDialog(app: App, name = "One Piece") {
@@ -70,6 +75,7 @@ async function block(app: App) {
   (await previewOf(app, 1)).flush(preview());
   await settle();
   await app.click("Block 3 shows");
+  await listOf(app, []);
   const request = await app.requestOf({ url: "/blocks", method: "POST" });
   request.flush(entry(), { status: 201, statusText: "Created" });
   await app.shows("“ONE PIECE” is blocked.");
@@ -160,6 +166,7 @@ describe("blocking a franchise", () => {
     expect(app.query("app-block-dialog [role=status]")?.textContent).toContain("All Pieces has 134 shows");
     expect(app.text()).not.toContain("Piece: The First");
     await app.click("Block 134 shows");
+    await listOf(app, []);
     const request = await app.requestOf({ url: "/blocks", method: "POST" });
     expect(request.request.body).toEqual({ anilistId: 50 });
     app.http.expectNone(({ url }) => url === "/blocks/preview");
@@ -185,6 +192,7 @@ describe("blocking a franchise", () => {
     (await previewOf(app, 1)).flush(preview());
     await settle();
     await app.click("Block 3 shows");
+    await listOf(app, []);
     const full = { message: "The block list is full." };
     (await app.requestOf({ url: "/blocks", method: "POST" })).flush(full, { status: 409, statusText: "Conflict" });
     await app.shows("It was not blocked. The block list is full.");
@@ -198,6 +206,7 @@ describe("blocking a franchise", () => {
     (await previewOf(app, 1)).flush(preview({ lookup, wider: lookup }));
     await app.shows("3 shows so far");
     await app.click("Block");
+    await listOf(app, []);
     vi.useFakeTimers({ toFake: ["setTimeout", "performance"], shouldAdvanceTime: true });
     try {
       const request = app.http.expectOne({ url: "/blocks", method: "POST" });
@@ -328,8 +337,10 @@ describe("a larger franchise that is found after blocking", () => {
   const franchise = { anilistId: 50, name: "All Pieces", showCount: 134, moreCount: 131 };
   const part = entry({ wider: { status: "complete", franchise } });
   const whole = entry({ id: 50, name: "All Pieces", showCount: 134 });
-  const listOf = async (app: Pick<App, "requestOf">, entries: BlockEntry[]) => {
-    (await app.requestOf({ url: "/blocks", method: "GET" })).flush({ entries } satisfies BlockList);
+  const all = Array.from({ length: 134 }, (_, index) => covered(index + 1, `Show ${index + 1}`));
+  const created = { status: 201, statusText: "Created" };
+  const previewAll = async (app: Pick<App, "requestOf">, overrides: Partial<Preview> = {}) => {
+    (await previewOf(app, 50)).flush(preview({ anilistId: 50, name: "All Pieces", shows: all, ...overrides }));
     await settle();
   };
 
@@ -342,6 +353,7 @@ describe("a larger franchise that is found after blocking", () => {
       (await previewOf(app, 1)).flush(preview({ wider: looking }));
       await settle();
       await app.click("Block 3 shows");
+      await listOf(app, []);
       const request = await app.requestOf({ url: "/blocks", method: "POST" });
       request.flush(entry({ wider: looking }), { status: 201, statusText: "Created" });
       await app.shows("“ONE PIECE” is blocked.");
@@ -349,6 +361,8 @@ describe("a larger franchise that is found after blocking", () => {
       await listOf(app, [part]);
       await app.shows("“ONE PIECE” is blocked. All Pieces has 131 more shows.");
       await app.click("Block all");
+      await previewAll(app);
+      await listOf(app, [part]);
       const widening = await app.requestOf({ url: "/blocks", method: "POST" });
       expect(widening.request.body).toEqual({ anilistId: 50, replaces: 1 });
       widening.flush(whole, { status: 201, statusText: "Created" });
@@ -365,6 +379,8 @@ describe("a larger franchise that is found after blocking", () => {
     expect(app.text()).toContain("All Pieces has 131 more shows.");
     await app.click("Block all of them: All Pieces");
     expect(document.activeElement?.textContent).toBe("Blocked franchises");
+    await previewAll(app);
+    await listOf(app, [{ ...part, name: "Mine", hasOwnName: true }]);
     const widening = await app.requestOf({ url: "/blocks", method: "POST" });
     expect(widening.request.body).toEqual({ anilistId: 50, replaces: 1 });
     widening.flush(whole, { status: 201, statusText: "Created" });
@@ -375,6 +391,65 @@ describe("a larger franchise that is found after blocking", () => {
     expect(undoing.request.body).toEqual({ anilistId: 1, replaces: 50, name: "Mine" });
     undoing.flush(part, { status: 201, statusText: "Created" });
     await app.shows("Only “Mine” is blocked again.");
+  });
+
+  it("can't be undone if something on the list covered it, which would be deleted", async () => {
+    const app = await openApp("/settings");
+    const other = entry({ id: 60, name: "Everything", showCount: 300 });
+    await listOf(app, [part, other]);
+    await app.click("Block all of them: All Pieces");
+    await previewAll(app);
+    await listOf(app, [part, other]);
+    (await app.requestOf({ url: "/blocks", method: "POST" })).flush(other);
+    await app.shows("“All Pieces” is blocked with “Everything”, which was on the list already.");
+    expect(app.find("Undo")).toBeUndefined();
+  });
+
+  it("takes the place of a part that was blocked before, when it is chosen on another card", async () => {
+    const app = await openSeason([blocked(SHOWS[0]), SHOWS[1], SHOWS[2]]);
+    await openDialog(app, "One Piece Fan Letter");
+    const wider = { status: "complete", franchise } as const;
+    (await previewOf(app, 2)).flush(preview({ anilistId: 2, name: "Fan Letter", wider }));
+    await app.shows("All of All Pieces 134 shows");
+    document.querySelectorAll<HTMLInputElement>("app-block-dialog input")[1].click();
+    await previewAll(app, { blockedBy: by });
+    expect(app.text()).toContain("A part of it is blocked already, with “ONE PIECE”. This takes its place.");
+    await app.click("Block 134 shows");
+    // The offer was declined, and the show that it starts from is an exception.
+    const exceptions = [{ anilistId: 1, title: "One Piece" }];
+    await listOf(app, [entry({ exceptions })]);
+    const request = await app.requestOf({ url: "/blocks", method: "POST" });
+    expect(request.request.body).toEqual({ anilistId: 50, replaces: 1 });
+    request.flush(whole, created);
+    await app.shows("“All Pieces” is blocked.");
+    expect(titles()).toEqual([]);
+
+    await app.click("Undo");
+    const undoing = await app.requestOf({ url: "/blocks", method: "POST" });
+    expect(undoing.request.body).toEqual({ anilistId: 1, replaces: 50 });
+    undoing.flush(part, created);
+    (await app.requestOf({ url: "/blocks/1/exceptions/1", method: "PUT" })).flush(entry({ exceptions }));
+    // It stays declined.
+    (await app.requestOf({ url: "/blocks/1/wider", method: "DELETE" })).flush(entry());
+    await app.shows("Only “ONE PIECE” is blocked again.");
+  });
+
+  it("takes the place of several parts", async () => {
+    const app = await openApp("/settings");
+    const second = entry({ id: 2, name: "Second" });
+    await listOf(app, [part, second]);
+    await app.click("Block all of them: All Pieces");
+    // The second one covers the show from which all of it starts.
+    await previewAll(app, { blockedBy: { ...by, id: 2 } });
+    await listOf(app, [part, second]);
+    const first = await app.requestOf({ url: "/blocks", method: "POST" });
+    expect(first.request.body).toEqual({ anilistId: 50, replaces: 1 });
+    first.flush(second);
+    const next = await app.requestOf({ url: "/blocks", method: "POST" });
+    expect(next.request.body).toEqual({ anilistId: 50, replaces: 2 });
+    next.flush(whole, created);
+    await app.shows("“All Pieces” is blocked. It takes the place of 2 entries.");
+    expect(app.find("Undo")).toBeUndefined();
   });
 
   it("is not offered again after a no", async () => {

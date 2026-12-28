@@ -23,7 +23,13 @@
 
   @if (preview(); as preview) {
     @if (preview.blockedBy; as by) {
-      <p class="message">It is blocked already, with “{{ by.name }}”.</p>
+      <p class="message">
+        @if (isPartBlocked()) {
+          A part of it is blocked already, with “{{ by.name }}”. This takes its place.
+        } @else {
+          It is blocked already, with “{{ by.name }}”.
+        }
+      </p>
     }
     <h3>“{{ name() }}”: {{ showsOf(preview.shows.length) }}{{ isIncomplete() ? " so far" : "" }}</h3>
     @if (inSeason().length > 0) {
@@ -73,8 +79,8 @@
     </div>
   } @else if (isWiderPending() && !isWide()) {
     <p class="quiet">
-      This may be only a part of its franchise. Animetarr is still looking for the rest, which can take a minute. If you
-      don't wait, the settings offer it later.
+      This may be only a part of its franchise. Animetarr is still looking for the rest, which takes about a
+      minute. If you don't wait, the settings offer it later.
     </p>
   } @else if (hasWiderFailed() && !isWide()) {
     <p class="quiet">

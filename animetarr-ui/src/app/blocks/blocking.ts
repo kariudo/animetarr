@@ -1,6 +1,6 @@
 import { inject, Injectable, signal } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
-import type { BlockedBy, BlockEntry, ShowResult, WiderFranchise } from "@api";
+import type { BlockedBy, BlockEntry, BlockPreview, ShowResult, WiderFranchise } from "@api";
 import { firstValueFrom, Subject } from "rxjs";
 
 import { Api } from "../core/api";
@@ -36,10 +36,17 @@ export interface BlockDialogData {
   library: ReadonlyMap<number, "Sonarr" | "Radarr">;
 }
 
-/** What the user has chosen to block. */
-export interface ChosenBlock {
+/** What became of blocking a franchise. */
+export interface AddedBlock {
   entry: BlockEntry;
+  /** False if one that was on the list already covers it. */
   isNew: boolean;
+  /** Entries for a part of it, which it has taken the place of. */
+  replaced: BlockEntry[];
+}
+
+/** What the user has chosen to block. */
+export interface ChosenBlock extends AddedBlock {
   /** Why each show belongs to it, as far as it is known. */
   reasons: ReadonlyMap<number, string>;
   /** Whether a larger franchise was offered. */
@@ -82,11 +89,39 @@ export class Blocking {
     if (chosen) await this.apply(chosen, data.name);
   }
 
-  private async apply({ entry, isNew, reasons, hasSeenWider }: ChosenBlock, show: string): Promise<void> {
+  /**
+   * Block what a preview shows. Entries for only a part of it are replaced, and
+   * their exceptions kept. The server would otherwise answer with such an entry
+   * if that covers the show already, and block nothing more.
+   *
+   * @param part The id of an entry that is known to be a part of it.
+   */
+  async add(preview: BlockPreview, part?: number): Promise<AddedBlock> {
+    const { anilistId, blockedBy, shows } = preview;
+    const ids = new Set(shows.map((show) => show.anilistId));
+    const { entries } = await firstValueFrom(this.api.blocks());
+    let parts = entries.filter(
+      ({ id, showCount, exceptions }) =>
+        id === part || (id !== anilistId && ids.has(id) && showCount + exceptions.length < shows.length)
+    );
+    // Something else covers it, so there is nothing to replace.
+    if (blockedBy && !parts.some(({ id }) => id === blockedBy.id)) parts = [];
+    const [first, ...others] = parts;
+    let added = await firstValueFrom(this.api.addBlock({ anilistId, ...(first ? { replaces: first.id } : {}) }));
+    let { isNew } = added;
+    for (const { id } of others) {
+      added = await firstValueFrom(this.api.addBlock({ anilistId, replaces: id }));
+      isNew ||= added.isNew;
+    }
+    return { entry: added.entry, isNew, replaced: parts };
+  }
+
+  private async apply({ entry, isNew, replaced, reasons, hasSeenWider }: ChosenBlock, show: string): Promise<void> {
     const { id, name } = entry;
     this.changes.next(({ media }, before) => {
+      if (before) return replaced.some((part) => part.id === before.id) ? { ...before, id, name } : before;
       const reason = reasons.get(media.id);
-      return before ?? (reason === undefined ? null : { id, name, reason });
+      return reason === undefined ? null : { id, name, reason };
     });
     let isUndoOpen = isNew;
     void this.follow(entry, () => isUndoOpen && !hasSeenWider, (latest, franchise) => {
@@ -97,9 +132,39 @@ export class Blocking {
       this.notices.info(`“${show}” is blocked with “${name}”, which was on the list already.`);
       return;
     }
-    const isUndone = await this.notices.offerBriefly(`“${name}” is blocked.`, "Undo", UNDO_MS);
+    await this.offerUndo(entry, replaced);
     isUndoOpen = false;
-    if (isUndone) await this.remove(entry, false);
+  }
+
+  /** Only for a new entry: one that was there before must not go. */
+  private async offerUndo(entry: BlockEntry, replaced: readonly BlockEntry[]): Promise<void> {
+    const message = `“${entry.name}” is blocked.`;
+    const [part, ...others] = replaced;
+    // Their exceptions are mixed now, so they can't be told apart again.
+    if (others.length > 0) this.notices.info(`${message} It takes the place of ${replaced.length} entries.`);
+    else if (!(await this.notices.offerBriefly(message, "Undo", UNDO_MS))) return;
+    else if (part) await this.bringBack(part, entry);
+    else await this.remove(entry, false);
+  }
+
+  /** Block only the part again that was blocked before. */
+  private async bringBack(part: BlockEntry, whole: BlockEntry): Promise<void> {
+    const isBack = await this.save(whole, `“${whole.name}” is still blocked.`, async () => {
+      const name = part.hasOwnName ? { name: part.name } : {};
+      const { entry } = await firstValueFrom(this.api.addBlock({ anilistId: part.id, replaces: whole.id, ...name }));
+      // The server never keeps one for the show that the entry starts from.
+      const missing = part.exceptions.filter((one) => !entry.exceptions.some((kept) => kept.anilistId === one.anilistId));
+      for (const { anilistId } of missing) await firstValueFrom(this.api.addBlockException(entry.id, anilistId));
+      // There is a larger one, so none was offered because the user had declined it.
+      if (part.wider.status === "complete" && !part.wider.franchise) {
+        await firstValueFrom(this.api.declineWiderBlock(entry.id));
+      }
+      return true;
+    });
+    if (!isBack) return;
+    // Which shows are listed again is for the server to say.
+    this.reload();
+    this.notices.info(`Only “${part.name}” is blocked again.`);
   }
 
   private async offerLarger(entry: BlockEntry, franchise: LargerFranchise): Promise<void> {
@@ -109,27 +174,18 @@ export class Blocking {
 
   /** Block the larger franchise instead of the part of it that is blocked now. */
   async widen(part: BlockEntry, franchise: LargerFranchise): Promise<void> {
-    const done = await this.save(part, `“${franchise.name}” is not blocked.`, () =>
-      firstValueFrom(this.api.addBlock({ anilistId: franchise.anilistId, replaces: part.id }))
+    const done = await this.save(part, `“${franchise.name}” is not blocked.`, async () =>
+      this.add(await firstValueFrom(this.api.blockPreview(franchise.anilistId)), part.id)
     );
     if (!done) return;
-    const { id, name } = done.entry;
-    this.changes.next((_, before) => (before?.id === part.id ? { ...before, id, name } : before));
-    void this.follow(done.entry);
-    if (!done.isNew) {
-      this.notices.info(`“${part.name}” is blocked with “${name}”, which was on the list already.`);
-      return;
-    }
-    if (!(await this.notices.offerBriefly(`“${name}” is blocked.`, "Undo", UNDO_MS))) return;
-    const isBack = await this.save(done.entry, `“${name}” is still blocked.`, () =>
-      firstValueFrom(
-        this.api.addBlock({ anilistId: part.id, replaces: id, ...(part.hasOwnName ? { name: part.name } : {}) })
-      )
+    const { entry, isNew, replaced } = done;
+    const { id, name } = entry;
+    this.changes.next((_, before) =>
+      before && replaced.some((one) => one.id === before.id) ? { ...before, id, name } : before
     );
-    if (!isBack) return;
-    // Which shows are listed again is for the server to say.
-    this.reload();
-    this.notices.info(`Only “${part.name}” is blocked again.`);
+    void this.follow(entry);
+    if (isNew) await this.offerUndo(entry, replaced);
+    else this.notices.info(`“${franchise.name}” is blocked with “${name}”, which was on the list already.`);
   }
 
   /** Don't offer the larger franchise any more. */
