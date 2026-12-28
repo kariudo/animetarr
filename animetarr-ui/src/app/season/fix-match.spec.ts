@@ -236,7 +236,7 @@ describe("fixing a match", () => {
     expect(document.activeElement).toBe(app.query("h1"));
 
     await app.click("Filters");
-    await app.click("Hidden 1");
+    await app.click("Hidden, 1 show");
     await openDialog(app, candidates(hidden, { restores: { state: "not-listed" } }));
     expect(app.text()).toContain("Showing it again brings back that it is not listed yet.");
     await app.click("Show it again");
@@ -334,10 +334,10 @@ describe("the parts of a season", () => {
   it("can be shown on their own, by a name in the address", async () => {
     const app = await openSeason(shows);
     await app.click("Filters");
-    await app.click("Needs review 1");
-    expect(app.find("Needs review 1")?.getAttribute("aria-pressed")).toBe("true");
+    await app.click("Needs review, 1 show");
+    expect(app.find("Needs review, 1 show")?.getAttribute("aria-pressed")).toBe("true");
     expect([...document.querySelectorAll("article h2")].map((title) => title.textContent)).toEqual(["Doubtful"]);
-    await app.click("Needs review 1");
+    await app.click("Needs review, 1 show");
     expect(document.querySelectorAll("article")).toHaveLength(2);
   });
 

@@ -4,12 +4,13 @@ import { MatCheckboxModule } from "@angular/material/checkbox";
 import type { Country } from "@api";
 
 import { Browse } from "./browse";
-import { COUNTRIES, KINDS, POPULARITIES, SCORES, type View, VIEWS } from "./show-list";
+import { Chip } from "./chip";
+import { countOf, COUNTRIES, KINDS, POPULARITIES, SCORES, type View, VIEWS } from "./show-list";
 
 /** All filters. What is chosen applies at once. */
 @Component({
   selector: "app-filter-panel",
-  imports: [MatButtonModule, MatCheckboxModule],
+  imports: [Chip, MatButtonModule, MatCheckboxModule],
   templateUrl: "./filter-panel.html",
   styleUrl: "./filter-panel.scss",
   host: { role: "group", "aria-label": "Filters", "(keydown.escape)": "done.emit()" },
@@ -19,6 +20,7 @@ export class FilterPanel {
 
   readonly done = output();
 
+  protected readonly countOf = countOf;
   protected readonly countries = COUNTRIES;
   protected readonly kinds = KINDS;
   protected readonly scores = SCORES;

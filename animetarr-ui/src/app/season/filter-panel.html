@@ -6,12 +6,15 @@
   <div class="chips">
     @for (item of countries; track item.key) {
       <button
+        app-chip
         type="button"
-        [attr.aria-pressed]="options.countries.includes(item.key)"
+        [count]="list.countries[item.key]"
+        [attr.aria-label]="item.name + ', ' + countOf(list.countries[item.key], options.tab)"
+        [isOn]="options.countries.includes(item.key)"
         [attr.aria-disabled]="isLast(item.key) || null"
         (click)="toggleCountry(item.key)"
       >
-        {{ item.name }} <span class="count">{{ list.countries[item.key] }}</span>
+        {{ item.name }}
       </button>
     }
   </div>
@@ -22,8 +25,15 @@
     <h2 id="filter-match">Match</h2>
     <div class="chips">
       @for (item of views(); track item.key) {
-        <button type="button" [attr.aria-pressed]="item.key === options.view" (click)="toggleView(item.key)">
-          {{ item.name }} <span class="count">{{ item.count }}</span>
+        <button
+          app-chip
+          type="button"
+          [count]="item.count"
+          [attr.aria-label]="item.name + ', ' + countOf(item.count, options.tab)"
+          [isOn]="item.key === options.view"
+          (click)="toggleView(item.key)"
+        >
+          {{ item.name }}
         </button>
       }
     </div>
@@ -35,7 +45,7 @@
     <h2 id="filter-genre">Genre</h2>
     <div class="chips">
       @for (genre of genres(); track genre) {
-        <button type="button" [attr.aria-pressed]="options.genres.includes(genre)" (click)="toggleGenre(genre)">
+        <button app-chip type="button" [isOn]="options.genres.includes(genre)" (click)="toggleGenre(genre)">
           {{ genre }}
         </button>
       }

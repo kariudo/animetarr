@@ -156,13 +156,13 @@ describe("productions of other countries", () => {
   it("can be chosen one by one, which is remembered", async () => {
     const app = await openSeason();
     await app.click("Filters");
-    await app.click("Korea 1");
+    await app.click("Korea, 1 show");
     expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
     expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
     change.flush({});
-    await app.click("Japan 2");
-    await app.click("Korea 1");
+    await app.click("Japan, 2 shows");
+    await app.click("Korea, 1 show");
     // The last one stays.
     expect(titles()).toEqual(["Solo"]);
   });
@@ -171,13 +171,13 @@ describe("productions of other countries", () => {
     const app = await openSeason({ shows: SHOWS.filter(({ media: { countryOfOrigin } }) => countryOfOrigin !== "KR") });
     await app.click("Show China");
     await app.click("Filters");
-    await app.click("Korea 0");
+    await app.click("Korea, 0 shows");
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
     expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
     change.flush({});
     // It stays in the list, though.
     expect(address().get("country")).toBe("jp,cn,kr");
-    await app.click("China 1");
+    await app.click("China, 1 show");
     expect(address().get("country")).toBe("jp,kr");
     app.http.expectNone({ method: "PATCH" });
   });
@@ -186,7 +186,7 @@ describe("productions of other countries", () => {
     const app = await openSeason();
     await app.click("Show China and Korea");
     await app.click("Filters");
-    await app.click("Japan 2");
+    await app.click("Japan, 2 shows");
     expect(titles()).toEqual(["Link Click", "Solo"]);
     app.http.expectNone({ method: "PATCH" });
   });
