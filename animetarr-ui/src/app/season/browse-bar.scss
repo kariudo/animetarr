@@ -28,6 +28,26 @@ mat-icon {
   height: 20px;
 }
 
+nav {
+  position: relative;
+
+  // Only a sign. The tabs are moved by swiping, or with the keyboard.
+  > mat-icon {
+    position: absolute;
+    top: 10px;
+    color: var(--mat-sys-on-surface-variant);
+    pointer-events: none;
+  }
+
+  .before {
+    left: calc(2px - var(--app-gutter));
+  }
+
+  .after {
+    right: calc(2px - var(--app-gutter));
+  }
+}
+
 .tabs {
   position: relative;
   display: flex;
@@ -39,10 +59,10 @@ mat-icon {
   --after: 0px;
   mask-image: linear-gradient(
     to right,
-    transparent,
+    transparent calc(var(--before) / 2),
     #000 var(--before),
     #000 calc(100% - var(--after)),
-    transparent
+    transparent calc(100% - var(--after) / 2)
   );
 
   &.more-before {

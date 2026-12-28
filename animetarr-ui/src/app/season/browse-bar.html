@@ -15,6 +15,12 @@
       >
     }
   </div>
+  @if (hidden().before) {
+    <mat-icon class="before" svgIcon="chevron-left" aria-hidden="true" />
+  }
+  @if (hidden().after) {
+    <mat-icon class="after" svgIcon="chevron-right" aria-hidden="true" />
+  }
 </nav>
 
 <div class="controls">
