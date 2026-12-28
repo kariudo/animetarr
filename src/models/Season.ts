@@ -5,6 +5,7 @@ import type { BlockedBy } from "./Blocks";
 import type { MatchCandidate, MatchMethod, MatchTarget, PreviousDecision } from "./Match";
 import type { Media } from "./Media";
 import type { Season } from "./Season.enum";
+import type { Suggestion, SuggestionState } from "./Suggestions";
 
 interface MatchDetails {
   /** From 0 to 100. */
@@ -76,13 +77,20 @@ export interface ShowResult {
    * still goes on. Only listed if asked for with `?continuing=true`.
    */
   isContinuing: boolean;
+  /**
+   * How well it fits the library. Only there if suggestions are turned on and
+   * ready. Not for what the library has already, what is hidden or blocked, and
+   * music videos.
+   */
+  suggestion?: Suggestion;
 }
 
 /**
  * A show after its match was changed. It doesn't depend on a season, so it
- * can't say whether the show continues in one: that stays as it was listed.
+ * can't say whether the show continues in one, or how well it fits the library:
+ * that stays as it was listed.
  */
-export type CorrectedShow = Omit<ShowResult, "isContinuing">;
+export type CorrectedShow = Omit<ShowResult, "isContinuing" | "suggestion">;
 
 /** Whether something could be read, and if not why, as a sentence for the user. */
 export type Availability = { status: "ok" } | { status: "error"; message: string };
@@ -116,6 +124,8 @@ export interface SeasonResult {
    * seasons before. The same goes for `not-requested`: see `isContinuing`.
    */
   continuing: Availability | { status: "not-requested" };
+  /** What the suggestions are based on. Missing if they are turned off. */
+  suggestions?: SuggestionState;
   /**
    * Everything of the season, also without a match, and also music. If asked
    * for, followed by the shows that still go on from the seasons before.

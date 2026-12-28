@@ -192,6 +192,7 @@ describe("the list", () => {
     sort: "title",
     countries: ["jp"],
     hideAdded: false,
+    suggestions: false,
     query: "",
     genres: [],
   };

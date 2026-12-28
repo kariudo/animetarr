@@ -6,8 +6,8 @@ export const TABS = ["shows", "web", "movies", "shorts", "extras", "music"] as c
 
 export type Tab = (typeof TABS)[number];
 
-/** `score`, `popularity` and `trending` are AniList's. */
-export const SORTS = ["popularity", "trending", "score", "start", "title"] as const;
+/** `score`, `popularity` and `trending` are AniList's. `suggested` is by `ShowResult.suggestion`. */
+export const SORTS = ["popularity", "trending", "score", "start", "title", "suggested"] as const;
 
 export type Sort = (typeof SORTS)[number];
 
@@ -23,4 +23,6 @@ export interface Preferences {
   countries: Country[];
   /** Hide what is in the library already. */
   hideAdded: boolean;
+  /** Work out how well each show fits the library. Off unless the user turns it on. */
+  suggestions: boolean;
 }

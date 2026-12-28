@@ -10,6 +10,7 @@ const OPTIONS: ListOptions = {
   sort: "popularity",
   countries: ["jp"],
   hideAdded: false,
+  suggestions: false,
   query: "",
   genres: [],
 };

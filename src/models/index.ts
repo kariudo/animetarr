@@ -10,5 +10,6 @@ export * from "./Season";
 export * from "./Season.enum";
 export * from "./SonarrSeries";
 export * from "./Status";
+export * from "./Suggestions";
 export * from "./TVDBMovie";
 export * from "./TVDBSeries";

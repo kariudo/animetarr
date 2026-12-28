@@ -315,6 +315,7 @@ const ORDER: Record<Exclude<Sort, "title">, Order> = {
   trending: byMost(({ trending }) => trending),
   score: byMost(scoreOf),
   start: byStart,
+  suggested: (a, b) => (b.suggestion?.score ?? -1) - (a.suggestion?.score ?? -1),
 };
 
 /** @param nameOf What a show is called in the list. */

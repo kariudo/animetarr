@@ -36,6 +36,7 @@ export type { Category, Continuity, Media } from "./Media";
 export type { Country, Preferences, Sort, Tab } from "./Preferences";
 export type { Availability, CorrectedShow, LibraryMovie, LibrarySeason, Listing, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded, SeriesInSonarr, SeriesRemoved } from "./SonarrSeries";
+export type { Suggestion, SuggestionState } from "./Suggestions";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 
 /** The body of every answer with an error status. */

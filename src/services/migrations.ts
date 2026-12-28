@@ -106,4 +106,19 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE block_entry ADD COLUMN has_own_name INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE block_entry ADD COLUMN declined_wider INTEGER NOT NULL DEFAULT 0;
   `,
+  // For the suggestions. What AniList says that shows are like is only a cache:
+  // `traits` holds JSON, which is null for a show that AniList doesn't have. The
+  // shows that the user said "not for me" to are kept.
+  `
+  CREATE TABLE show_traits (
+    anilist_id INTEGER PRIMARY KEY,
+    traits     TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE suggestion_dismissal (
+    anilist_id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];

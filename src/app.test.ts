@@ -15,6 +15,7 @@ import { KeyValueStore, MatchCache, MatchOverrides } from "./services/repositori
 import { SeasonLists } from "./services/seasonLists";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
+import { Suggestions } from "./services/suggestions";
 import { TVDB } from "./services/tvdb";
 import { anilistPage, anilistShow } from "./testing/anilistShow";
 import {
@@ -126,6 +127,7 @@ async function start(
       lists,
       matcher,
       blocks,
+      suggestions: new Suggestions({ anilist: aniList, db, kv, idMap, overrides }),
       sonarr: sonarrService,
       corrections: new Corrections({
         anilist: aniList,
@@ -186,6 +188,8 @@ describe("requests", () => {
     "PUT /blocks/1/exceptions/2",
     "DELETE /blocks/1/exceptions/2",
     "GET /status",
+    "PUT /suggestions/dismissed/1",
+    "DELETE /suggestions/dismissed/1",
     "GET /passkeys",
     "POST /passkeys/options",
     "GET /preferences",
@@ -296,13 +300,26 @@ describe("the support prompt", () => {
 describe("the preferences", () => {
   it("are kept, and can be changed one at a time", async () => {
     const { request } = await start();
-    const defaults = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+    const defaults = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false, suggestions: false };
     expect(await request("/preferences")).toEqual({ status: 200, body: defaults });
     const change = (body: unknown) => request("/preferences", { method: "PATCH", body: JSON.stringify(body) });
     expect((await change({ sort: "title" })).body).toEqual({ ...defaults, sort: "title" });
     const all = { ...defaults, sort: "title", countries: ["jp", "kr"] };
     expect((await change({ countries: ["kr", "jp", "kr"] })).body).toEqual(all);
     expect((await request("/preferences")).body).toEqual(all);
+  });
+
+  it("turn on the suggestions, whose state a season has then", async () => {
+    const { request } = await start({ anilist: airing("Frieren"), tvdb: tvdbWith(found), sonarr: () => ({ json: [] }) });
+    expect((await request("/seasons/2023/fall")).body).not.toHaveProperty("suggestions");
+    const change = { suggestions: true, sort: "suggested" };
+    const changed = await request("/preferences", { method: "PATCH", body: JSON.stringify(change) });
+    expect(changed.body).toMatchObject(change);
+    // Nothing has loaded the mapping here.
+    expect((await request("/seasons/2023/fall")).body).toMatchObject({ suggestions: { status: "unavailable" } });
+    expect((await request("/suggestions/dismissed/1", { method: "PUT" })).status).toBe(204);
+    expect((await request("/suggestions/dismissed/1", { method: "DELETE" })).status).toBe(204);
+    expect((await request("/suggestions/dismissed/x", { method: "PUT" })).status).toBe(400);
   });
 
   it.each([

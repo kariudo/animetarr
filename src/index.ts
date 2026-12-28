@@ -24,6 +24,7 @@ import { Sessions } from "./services/sessions";
 import { Sonarr } from "./services/sonarr";
 import { RecentCalls, StatusService } from "./services/status";
 import { openStorage, type Storage } from "./services/storage";
+import { Suggestions } from "./services/suggestions";
 import { TVDB } from "./services/tvdb";
 import { shutDownOnSignal } from "./shutdown";
 
@@ -105,6 +106,7 @@ const blocks = new Blocks({
   idMap,
   overrides,
 });
+const suggestions = new Suggestions({ anilist, db: storage.db, kv, idMap, overrides });
 const server = createServer(
   createApp({
     auth: new Auth(
@@ -122,6 +124,7 @@ const server = createServer(
     lists,
     matcher,
     blocks,
+    suggestions,
     sonarr,
     radarr,
     corrections: new Corrections({ anilist, tvdb, matcher, overrides, blocks, sonarr, radarr, kv }),
@@ -143,6 +146,7 @@ shutDownOnSignal(server, () => {
   idMap.stop();
   lists.stop();
   blocks.stop();
+  suggestions.stop();
   matcher.stop();
   storage.db.close();
 });

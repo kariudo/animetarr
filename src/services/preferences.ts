@@ -13,6 +13,7 @@ export const DEFAULTS: Preferences = {
   sort: "popularity",
   countries: ["jp"],
   hideAdded: false,
+  suggestions: false,
 };
 
 const countries = z
@@ -27,6 +28,7 @@ const fields = {
   sort: z.enum(SORTS),
   countries,
   hideAdded: z.boolean(),
+  suggestions: z.boolean(),
 };
 
 /** What is to be changed. Only known values, so what is stored stays small. */
@@ -40,6 +42,7 @@ const storedSchema = z.object({
   sort: fields.sort.catch(DEFAULTS.sort),
   countries: fields.countries.catch(DEFAULTS.countries),
   hideAdded: fields.hideAdded.catch(DEFAULTS.hideAdded),
+  suggestions: fields.suggestions.catch(DEFAULTS.suggestions),
 });
 
 export class PreferencesStore {

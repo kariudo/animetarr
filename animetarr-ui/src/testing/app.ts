@@ -56,7 +56,13 @@ export async function until<T>(what: string, find: () => T | undefined): Promise
   }
 }
 
-export const PREFERENCES: Preferences = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+export const PREFERENCES: Preferences = {
+  tab: "shows",
+  sort: "popularity",
+  countries: ["jp"],
+  hideAdded: false,
+  suggestions: false,
+};
 
 /**
  * The whole app at an address, with a server that says who is signed in, and
