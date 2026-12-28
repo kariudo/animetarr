@@ -1,7 +1,13 @@
-import { type Database, explain, StorageError, withoutWaiting } from "./db";
+import { type Database, explain, isRefusal, StorageError, withoutWaiting } from "./db";
 
 /** How long to do without the database after it could not be written. */
 export const PAUSE_MS = 60_000;
+
+/**
+ * - `postponed`: the database can't be written now, so it can be tried again.
+ * - `refused`: it would not take this, so trying again would not help.
+ */
+export type WriteResult = "stored" | "postponed" | "refused";
 
 /**
  * Writes what can be done without, such as caches. That never waits for another
@@ -10,31 +16,37 @@ export const PAUSE_MS = 60_000;
  * and to say so if it fails.
  */
 export class CacheWrites {
+  /** By a clock that nobody can set. */
   private pausedUntil = 0;
   /** The problem that the log already has. */
   private problem?: string;
+  private refusal?: string;
 
   constructor(private readonly db: Database) {}
 
   get isPaused(): boolean {
-    return Date.now() < this.pausedUntil;
+    return performance.now() < this.pausedUntil;
   }
 
-  /** Write all of it or nothing. @returns Whether it is stored. */
-  run(work: () => void): boolean {
-    if (this.isPaused || !this.db.isOpen) return false;
+  /** Write all of it or nothing. */
+  run(work: () => void): WriteResult {
+    if (this.isPaused || !this.db.isOpen) return "postponed";
     try {
       withoutWaiting(this.db, () => this.inTransaction(work));
     } catch (failure) {
       const error = explain(failure);
       if (!(error instanceof StorageError)) throw error;
-      this.pausedUntil = Date.now() + PAUSE_MS;
+      if (isRefusal(error)) {
+        this.reportRefusal(error);
+        return "refused";
+      }
+      this.pausedUntil = performance.now() + PAUSE_MS;
       this.report(error);
-      return false;
+      return "postponed";
     }
     if (this.problem !== undefined) console.log("The database can be written again.");
     this.problem = undefined;
-    return true;
+    return "stored";
   }
 
   /** Log a problem, but only once: it can affect every show of a season. */
@@ -42,6 +54,24 @@ export class CacheWrites {
     if (this.problem === error.message) return;
     this.problem = error.message;
     console.warn(`Continuing without the caches in the database. ${error.message}`);
+  }
+
+  /** As part of `run`: do one of several writes, and leave it out if it is refused. */
+  attempt(write: () => void): void {
+    try {
+      write();
+    } catch (error) {
+      // Only this statement was undone, unless the transaction is over.
+      if (!isRefusal(error) || !this.db.isTransaction) throw error;
+      this.reportRefusal(explain(error));
+    }
+  }
+
+  private reportRefusal(error: unknown): void {
+    const message = error instanceof Error ? error.message : "";
+    if (this.refusal === message) return;
+    this.refusal = message;
+    console.warn(`Something was left out of the caches in the database. ${message}`);
   }
 
   private inTransaction(work: () => void): void {
