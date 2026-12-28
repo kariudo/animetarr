@@ -37,6 +37,12 @@ The UI has the same three: add `--prefix animetarr-ui`. All of them, both builds
 
 The UI takes the types of the API from the server, in `src/models/api.ts`, so there is only one copy of them.
 
+## Colors
+
+Components only use the variables of `animetarr-ui/src/styles.scss` and Material's `--mat-sys-…`, never a color of their own, so that every theme applies to them. Light and Dark are in that file, the other themes in `src/schemes/_schemes.scss`. A new variable needs a value in each of them, unless it only follows from others.
+
+To add a theme, also add its name and background to `src/app/core/theme.ts` and `public/theme.js`. The tests check that all of these agree, that no color is missing, and that texts have a contrast of at least 4.5:1, and the edges of controls and the focus 3:1. If you use a color for a text or on a surface where it wasn't before, add that pair to `schemes.spec.ts`.
+
 ## Releasing
 
 Before a release, set the same version in `animetarr-ui/package.json`. `npm version <patch|minor|major>` runs the checks, then commits and tags the new version. It does not push or publish anything, so do that yourself afterwards:

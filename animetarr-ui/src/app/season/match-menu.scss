@@ -16,7 +16,7 @@
   line-height: 1.4;
   color: var(--mat-sys-on-surface);
   background: var(--mat-sys-surface-container-high);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+  box-shadow: var(--app-shadow);
 }
 
 dl {

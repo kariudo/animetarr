@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { openApp, settle, until } from "../../testing/app";
 import { season, show } from "../../testing/shows";
+import { Theme, THEMES } from "../core/theme";
+
+function browserColors(): string[] {
+  return [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")].map((meta) => meta.content);
+}
 
 async function openMenu() {
   const app = await openApp("/dashboard/2026/fall");
@@ -24,11 +29,25 @@ describe("the toolbar", () => {
     const app = await openMenu();
     await app.click("Theme");
     const items = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
-    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    items[2].click();
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
+      "true",
+      ...THEMES.map(() => "false"),
+    ]);
+    items.find((item) => item.textContent.includes("Mocha"))?.click();
     await settle();
-    expect(document.documentElement.dataset["theme"]).toBe("dark");
-    expect(localStorage.getItem("theme")).toBe("dark");
+    expect(document.documentElement.dataset["theme"]).toBe("catppuccin-mocha");
+    expect(localStorage.getItem("theme")).toBe("catppuccin-mocha");
+    expect(browserColors()).toEqual(["#181825"]);
+    TestBed.inject(Theme).choice.set("system");
+    await settle();
+    expect(document.documentElement.dataset["theme"]).toBeUndefined();
+    expect(localStorage.getItem("theme")).toBeNull();
+    expect(browserColors()).toEqual([]);
+  });
+
+  it("takes an unknown theme for that of the system", () => {
+    localStorage.setItem("theme", "vaporwave");
+    expect(TestBed.inject(Theme).choice()).toBe("system");
   });
 
   it("leads to the settings", async () => {

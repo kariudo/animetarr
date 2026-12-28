@@ -14,7 +14,7 @@ Animetarr lists the anime of every season, past, current or announced, and adds 
 ![A season with its shows, tabs and filters](./.assests/season.webp)
 
 - **[Quick start](#quick-start)** · [Settings](#settings) · [Upgrading](#upgrading-from-2x) · [Troubleshooting](#troubleshooting)
-- **Using it:** [Adding shows](#adding-shows) · [Finding shows](#finding-shows) · [Movies and Radarr](#movies-and-radarr) · [Correcting a match](#correcting-a-match) · [Blocking a franchise](#blocking-a-franchise)
+- **Using it:** [Adding shows](#adding-shows) · [Finding shows](#finding-shows) · [Movies and Radarr](#movies-and-radarr) · [Correcting a match](#correcting-a-match) · [Blocking a franchise](#blocking-a-franchise) · [Themes](#themes)
 - **Running it:** [Keeping your data](#keeping-your-data) · [Backups](#backing-up-and-restoring) · [HTTPS](#https-and-reverse-proxies) · [Passkeys](#passkeys) · [Home Assistant](#home-assistant-and-other-dashboards)
 - **More:** [API for scripts](docs/api.md) · [How matching works](docs/matching.md) · [Development](docs/development.md) · [Where the data comes from](#where-the-data-comes-from)
 
@@ -167,6 +167,10 @@ If Sonarr has the series of a card, the button with three dots also has "Remove 
 The files stay on the disk, unless you tick "Delete the files too". Sonarr then deletes the folder of the series with everything in it. Whether that can be recovered depends on the recycle bin in Sonarr's settings.
 
 You can add the series again at once. Movies can only be removed in Radarr.
+
+### Themes
+
+**Theme** in the main menu has Light, Dark, the four [Catppuccin](https://catppuccin.com) flavors (Latte, Frappé, Macchiato and Mocha) and Synthwave. By default, it is light or dark like your system. Each browser remembers its own choice.
 
 ## Running Animetarr
 
@@ -369,4 +373,4 @@ Animetarr has no telemetry. The server asks AniList, TheTVDB, GitHub (for the ma
 - **[AniList](https://anilist.co)** has the shows of each season, their descriptions and their artwork. Animetarr is not made or endorsed by AniList.
 - **[anime-lists](https://github.com/Fribb/anime-lists)** by Fribb: Animetarr contains information from it, which is made available here under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). That covers the copy in Animetarr's database and the few entries in `src/testing/fixtures`.
 
-Animetarr itself has the [ISC license](LICENSE.md). The licenses of the software, fonts and icons that it includes are at `/licenses.txt` of your installation, and in the About dialog.
+Animetarr itself has the [ISC license](LICENSE.md). The licenses of the software, fonts and icons that it includes, and of the palette of its [Catppuccin](https://github.com/catppuccin/palette) themes (MIT), are at `/licenses.txt` of your installation, and in the About dialog.
