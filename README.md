@@ -138,15 +138,16 @@ Radarr looks for a movie once it is available, as `RADARR_MINIMUM_AVAILABILITY` 
 
 Animetarr uses a mapping made by the community, the show's predecessors and a search on TheTVDB, and works out how sure the result is. [How shows are matched](docs/matching.md) has the details.
 
-A certain match shows the title and season from TheTVDB. The button with three dots has the title on AniList, a link to check the match, the reasons for it, and "Change match". An uncertain one says what the show may be, and how sure that is:
+A certain match shows the title and season from TheTVDB. The button with three dots has the title on AniList, a link to check the match, the reasons for it, and "Change match". An uncertain one says in one line what the show may be, with a button such as "73% sure". That opens a panel with a link to check it, the reasons, and what you can do:
 
 - **Accept**, if the guess is right. This adds nothing yet, and "Undo" takes it back.
-- **Why?** shows the reasons.
 - **Fix match** lets you choose something else: another series that was found, one that you search for by its title, its id or its address on TheTVDB, the right season, or "Not on TheTVDB yet".
 - **Hide this show** in the same place is for one that you don't want to see. It is then only listed under "1 hidden" above the shows.
 - **Back to automatic** forgets what you chose.
 
-"To review" above the shows leads to all uncertain ones. Your choices are kept in the database, so [keep your data](#keeping-your-data).
+Cards without a match have a tinted border and background, and uncertain ones a weaker tint. A card without a match has "Fix match" right there.
+
+"To review" above the shows leads to all uncertain ones, with their panels open. Your choices are kept in the database, so [keep your data](#keeping-your-data).
 
 If a show has no match, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, which helps everyone, and matches tend to be right within a day.
 

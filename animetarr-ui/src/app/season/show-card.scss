@@ -4,20 +4,35 @@
 }
 
 article {
+  --line: var(--app-line);
+
   box-sizing: border-box;
   height: 100%;
   min-height: 284px;
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
   overflow: hidden;
-  border: 1px solid var(--app-line);
+  border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--app-card);
   transition: border-color 150ms;
 
   &:hover {
-    border-color: color-mix(in srgb, var(--cover-color, var(--mat-sys-primary)) 60%, var(--app-line));
+    border-color: color-mix(in srgb, var(--cover-color, var(--mat-sys-primary)) 60%, var(--line));
   }
+}
+
+// So that a glance down the page finds what is left to do. The note on the match says it too.
+.missing-match {
+  --line: var(--app-missing-line);
+
+  background: var(--app-missing-card);
+}
+
+.doubtful {
+  --line: var(--app-doubtful-line);
+
+  background: var(--app-doubtful-card);
 }
 
 .cover {
@@ -33,8 +48,9 @@ article {
     position: absolute;
     inset: 0;
     width: 100%;
-    // In a very tall card, the color continues below the picture.
-    height: min(100%, 420px);
+    // In a taller card, the color continues below the picture. So it hardly
+    // changes when a panel opens in another card of the row.
+    height: min(100%, 340px);
     object-fit: cover;
   }
 }
@@ -337,6 +353,10 @@ footer {
   article {
     grid-template-columns: 38cqw minmax(0, 1fr);
     min-height: 60cqw;
+  }
+
+  .cover img {
+    height: min(100%, 420px);
   }
 
   .details {
