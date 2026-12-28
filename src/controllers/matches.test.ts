@@ -26,6 +26,7 @@ import {
   unusedAddress,
 } from "../testing/stubServer";
 import { testAuth } from "../testing/testAuth";
+import { testBlocks } from "../testing/testBlocks";
 
 const PASSWORD = "pass#word";
 const authorization = `Basic ${Buffer.from(PASSWORD).toString("base64")}`;
@@ -207,6 +208,7 @@ async function start(
     { baseUrl: sonarr.baseUrl, apiKey: "k", rootFolderPath: "/anime/", qualityProfileId: "3" },
     quick
   );
+  const blocks = testBlocks({ db, kv, anilist: aniList, idMap, overrides });
   const baseUrl = await listen(
     createApp({
       auth: testAuth(PASSWORD, db),
@@ -214,6 +216,7 @@ async function start(
       kv,
       anilist: aniList,
       matcher,
+      blocks,
       sonarr: sonarrClient,
       radarr,
       status: new StatusService({
@@ -227,6 +230,7 @@ async function start(
         tvdb: tvdbClient,
         matcher,
         overrides,
+        blocks,
         sonarr: sonarrClient,
         radarr,
         kv,

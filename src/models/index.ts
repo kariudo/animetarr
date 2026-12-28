@@ -1,4 +1,5 @@
 export * from "./AnichartMedia";
+export * from "./Blocks";
 export * from "./Corrections";
 export * from "./Format.enum";
 export * from "./Match";

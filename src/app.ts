@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 
 import {
   auth,
+  blocks,
   errorHandler,
   matches,
   movies,
@@ -63,6 +64,7 @@ export function createApp({
   app.use("/movies", authorized, recordAdded(prompt), movies(services.radarr));
   app.use("/seasons", authorized, seasons(services));
   app.use("/matches", authorized, matches(corrections));
+  app.use("/blocks", authorized, blocks(services.blocks));
   app.use("/status", authorized, status(statusService));
   app.use("/preferences", authorized, preferences(new PreferencesStore(services.kv)));
   app.use("/support", authorized, support(prompt));

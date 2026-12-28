@@ -5,6 +5,7 @@ import {
   type AnichartMedia,
   anichartMediaSchema,
   type Availability,
+  type BlockedBy,
   type CorrectedShow,
   type LibraryMovie,
   type LibrarySeason,
@@ -15,6 +16,7 @@ import {
   type ShowMatch,
 } from "../models";
 import type { AniList } from "./anichart";
+import type { Blocks } from "./blocks";
 import { StorageError } from "./db";
 import type { Matcher } from "./matcher";
 import { toMedia } from "./media";
@@ -28,6 +30,7 @@ const SEASON_LIFETIME_MS = 60 * 60 * 1000;
 export interface ScheduleServices {
   anilist: AniList;
   matcher: Matcher;
+  blocks: Blocks;
   sonarr: Sonarr;
   /** Undefined if it is not set up. */
   radarr?: Radarr;
@@ -52,22 +55,27 @@ export async function getSeason(
   { withContinuing = false }: SeasonOptions,
   signal: AbortSignal
 ): Promise<SeasonResult> {
-  const { matcher, sonarr, radarr } = services;
+  const { matcher, blocks, sonarr, radarr } = services;
   const load = async () => {
-    const listed = await getShows(services, "season", year, season, signal);
-    const music = await tryShows(services, "music", year, season, signal);
+    const listed = await getListed(services, year, season, signal);
     const others = withContinuing
       ? await tryShows(services, "continuing", year, season, signal)
       : { shows: [], availability: { status: "not-requested" as const } };
-    const own = new Map([...listed, ...music.shows].map((show) => [show.id, show]));
-    const shows = [...own.values(), ...others.shows.filter(({ id }) => !own.has(id))];
-    const matches = await matcher.matchAll(shows, signal);
+    const own = new Set(listed.shows.map(({ id }) => id));
+    const shows = [...listed.shows, ...others.shows.filter(({ id }) => !own.has(id))];
+    const blocked = await blocks.check(shows);
+    // Nobody sees what the blocked ones are matched to, so they are not looked up.
+    const wanted = shows.filter(({ id }) => !blocked.has(id));
+    const matches = await matcher.matchAll(wanted, signal);
+    const matchOf = new Map(wanted.map(({ id }, index) => [id, matches[index]]));
+    for (const [id, by] of await blocks.check(wanted, matchOf)) blocked.set(id, by);
     return {
-      music: music.availability,
+      music: listed.music,
       continuing: others.availability,
       shows: shows.map((media, index) => ({
         media,
-        match: matches[index],
+        match: matchOf.get(media.id) ?? NOT_FOR_BLOCKED,
+        blockedBy: blocked.get(media.id) ?? null,
         isContinuing: index >= own.size,
       })),
     };
@@ -93,6 +101,33 @@ export async function getSeason(
   };
 }
 
+const NOT_FOR_BLOCKED: ShowMatch = {
+  status: "unmatched",
+  target: null,
+  confidence: 0,
+  method: "none",
+  reasons: ["Its franchise is blocked, so it was not looked up."],
+  candidates: [],
+};
+
+/**
+ * Get what started in a season, also music.
+ *
+ * @throws UpstreamError if AniList does not give it. Without the music, it is
+ * still useful.
+ */
+export async function getListed(
+  services: Pick<ScheduleServices, "anilist" | "kv">,
+  year: number,
+  season: Season,
+  signal: AbortSignal
+): Promise<{ shows: AnichartMedia[]; music: Availability }> {
+  const listed = await getShows(services, "season", year, season, signal);
+  const music = await tryShows(services, "music", year, season, signal);
+  const shows = new Map([...listed, ...music.shows].map((show) => [show.id, show]));
+  return { shows: [...shows.values()], music: music.availability };
+}
+
 /** What Sonarr and Radarr have. Undefined if that is not known. */
 export interface LibraryIds {
   series?: SeriesLibrary;
@@ -103,7 +138,7 @@ export interface LibraryIds {
  * @returns All but `isContinuing`, which depends on the season that lists it.
  */
 export function toShowResult(
-  { media, match }: { media: AnichartMedia; match: ShowMatch },
+  { media, match, blockedBy }: { media: AnichartMedia; match: ShowMatch; blockedBy: BlockedBy | null },
   library: LibraryIds
 ): CorrectedShow {
   return {
@@ -112,6 +147,7 @@ export function toShowResult(
     inLibrary: isInLibrary(match.target, library),
     librarySeason: library.series ? findLibrarySeason(match.target, library.series) : null,
     libraryMovie: match.target?.kind === "movie" ? (library.movies?.get(match.target.tmdbId) ?? null) : null,
+    blockedBy,
   };
 }
 
@@ -143,7 +179,7 @@ type List = "season" | "music" | "continuing";
 
 /** Like getShows, but the season is still useful if this list is unavailable. */
 async function tryShows(
-  services: ScheduleServices,
+  services: Pick<ScheduleServices, "anilist" | "kv">,
   list: List,
   year: number,
   season: Season,

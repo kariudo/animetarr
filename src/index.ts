@@ -8,8 +8,11 @@ import { loadEnvFile } from "./envFile";
 import { errorCode } from "./errors";
 import { AniList } from "./services/anichart";
 import { Auth } from "./services/auth";
+import { Blocks } from "./services/blocks";
+import { BlockStore } from "./services/blockStore";
 import { ClientAddresses } from "./services/clientAddress";
 import { StorageError } from "./services/db";
+import { Families } from "./services/families";
 import { IdMap } from "./services/idMap";
 import { Corrections } from "./services/corrections";
 import { Matcher, MATCHER_VERSION } from "./services/matcher";
@@ -91,6 +94,14 @@ const matcher = new Matcher(
   { tvdb, radarr, idMap, overrides, cache: new MatchCache(storage.db, MATCHER_VERSION) },
   config.matchThreshold
 );
+const blocks = new Blocks({
+  anilist,
+  kv,
+  store: new BlockStore(storage.db),
+  families: new Families(anilist, kv),
+  idMap,
+  overrides,
+});
 const server = createServer(
   createApp({
     auth: new Auth(
@@ -107,9 +118,10 @@ const server = createServer(
     frameAncestors: config.frameAncestors,
     anilist,
     matcher,
+    blocks,
     sonarr,
     radarr,
-    corrections: new Corrections({ anilist, tvdb, matcher, overrides, sonarr, radarr, kv }),
+    corrections: new Corrections({ anilist, tvdb, matcher, overrides, blocks, sonarr, radarr, kv }),
     kv,
     status: new StatusService({ sonarr, radarr, tvdb: tvdbCalls, anilist: anilistCalls }),
   })
@@ -120,6 +132,7 @@ server.on("error", (error) => {
 });
 shutDownOnSignal(server, () => {
   idMap.stop();
+  blocks.stop();
   matcher.stop();
   storage.db.close();
 });
