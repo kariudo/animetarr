@@ -288,7 +288,7 @@ The page starts with Japanese shows, the most popular on AniList first. [Finding
 
 The cloud at the top tells whether Sonarr and the other services can be used. Open it for the details, or to check again. While Sonarr or Radarr can't be used, nothing can be added to it, and the page says why.
 
-The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys), and an About page with the sources of the data and the licenses.
+The main menu has the light and dark themes, which follow your system unless you choose one, the settings with your [passkeys](#passkeys) and the [blocked franchises](#blocking-a-franchise), and an About page with the sources of the data and the licenses.
 
 ### Finding shows
 
@@ -299,7 +299,7 @@ The search looks at every title that AniList has and at the title on TheTVDB or 
 **Filters** has the rest:
 
 - **Produced in** Japan, China, Korea, or Taiwan and other countries. Only Japan is chosen at first. The page always says how many shows this hides, and "Show" next to it includes them for now. A show without a country counts as Japanese.
-- **Match**: those that need review, that were not found, that could not be looked up, or that you have hidden.
+- **Match**: those that need review, that were not found, that could not be looked up, or that you have hidden or [blocked](#blocking-a-franchise).
 - Genres (any of those that you choose), new titles or sequels, and the least score and popularity on AniList. Shows that have not aired rarely have a score, so asking for one hides them.
 - **Hide what is already added** leaves out what Sonarr or Radarr has.
 - **Also show what still airs from earlier seasons** adds shows that started in one of the four seasons before. AniList has to be asked for them, so it can take a minute or two.
@@ -314,7 +314,7 @@ Every show of the season is listed. Animetarr works out what it is on TheTVDB, h
 2. **The series of the show before it.** A second season is usually part of the same series. Its number has to be confirmed by the dates on TheTVDB.
 3. **A search on TheTVDB** for its titles. Every result is scored by its titles, dates, country and genres.
 
-A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known, if two cards would look the same, or if AniList counts differently: another season, a part, or a show that is among the specials on TheTVDB. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it or hide the show. For a later season, "About this season" is there too, if AniList says more than which season it is.
+A card with a certain match has the title from TheTVDB or TMDB, and the season. The title from AniList is used instead if the other one is not in Latin letters, and is shown as well if the season is not known, if two cards would look the same, or if AniList counts differently: another season, a part, or a show that is among the specials on TheTVDB. The button with three dots has the titles on AniList, a link to check the match, how sure it is and why, and lets you change it, hide the show or [block its franchise](#blocking-a-franchise). For a later season, "About this season" is there too, if AniList says more than which season it is.
 
 A match below 85 is uncertain. Such a card keeps the title from AniList, and says what the show may be and how sure that is. Press "Why?" to see the reasons. When you add such a show, you first choose or confirm what it is. A series that is certain can be uncertain in another way: for example, a short that is one of its specials, or a sequel whose season TheTVDB doesn't have yet. Shows that were not found, or could not be looked up, can't be added.
 
@@ -340,7 +340,7 @@ Otherwise, press "Fix match" on a card, or "Change match" behind its three dots 
 - a series that you search for by its title, its id or the address of its page on TheTVDB,
 - the season that the show is, or that it is not known,
 - "Not on TheTVDB yet", for a show that can't be found because it isn't there,
-- "Hide this show", for one that you don't want to see. It is then only listed under "Hidden", where you can show it again,
+- "Hide this show", for one that you don't want to see. It is then only listed under "Hidden", which "1 hidden" above the shows opens, and where you can show it again,
 - "Back to automatic", which forgets what you chose.
 
 This also works for movies. Searching for one by its title, or by its address on TMDB, needs [Radarr](#adding-to-radarr).
@@ -376,7 +376,11 @@ curl -H "$AUTH" -X DELETE http://localhost:3000/matches/154587
 
 ### Blocking a franchise
 
-To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, recaps, spin-offs and remakes. The UI does not have this yet; the API does, for signed-in users and [scripts](#scripts). Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+To never see a franchise again, in this season or any other, block it. That covers its seasons, movies, specials, recaps, spin-offs and remakes. Blocking only changes what is listed. Nothing is ever changed or removed in Sonarr or Radarr.
+
+Press the button with three dots on the card of one of its shows, and choose "Never show this franchise". A dialog tells how many shows that covers and which of them are in the season. If the show is only a part of something larger, you can choose to block all of that. AniList can take a minute to say what belongs to a franchise, and you can block it before that is complete.
+
+The shows then leave every tab at once. "2 blocked" above the others lists those of the current tab, each with the reason. There you can show a single one all the same, or unblock the franchise. The settings have the whole list, how far each franchise is known, and the shows that you still want to see.
 
 An entry starts from one show, and covers what AniList relates to it, over any number of steps:
 
