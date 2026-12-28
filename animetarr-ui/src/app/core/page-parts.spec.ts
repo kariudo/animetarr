@@ -1,3 +1,4 @@
+import { Location } from "@angular/common";
 import type { HttpTestingController } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
@@ -69,6 +70,19 @@ describe("a part of the page that can't be loaded", () => {
     await expect(going).resolves.toBe(false);
     await settle();
     expect(opened).toEqual(["/login?returnUrl=%2Fdashboard%2F2026%2Ffall"]);
+  });
+
+  it("keeps the address that the user was going to, for loading the page again", async () => {
+    sessionStorage.setItem("reloaded-at", String(Date.now()));
+    const router = TestBed.inject(Router);
+    router.resetConfig([{ path: "dashboard/2023/fall", loadComponent: () => part(missing) }]);
+    const going = router.navigateByUrl("/dashboard/2023/fall");
+    await settle();
+    http.expectOne("/version").flush("3.0.0");
+    await going;
+    await settle();
+    expect(opened).toEqual([]);
+    expect(TestBed.inject(Location).path()).toBe("/dashboard/2023/fall");
   });
 
   it("is told apart from other errors", async () => {

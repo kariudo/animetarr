@@ -6,7 +6,6 @@ export * from "./Media";
 export * from "./RadarrMovie";
 export * from "./Season";
 export * from "./Season.enum";
-export * from "./SeriesData";
 export * from "./SonarrSeries";
 export * from "./Status";
 export * from "./TVDBMovie";

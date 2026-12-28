@@ -15,12 +15,13 @@ export type {
   MovieCandidate,
   PickerCandidate,
   PickerMovie,
+  PickerSeries,
   RestoredChoice,
 } from "./Corrections";
 export type { MatchCandidate, MatchMethod, MatchTarget } from "./Match";
 export type { MovieAdded } from "./RadarrMovie";
 export type { Category, Continuity, Media } from "./Media";
-export type { Availability, CorrectedShow, SeasonResult, ShowMatch, ShowResult } from "./Season";
+export type { Availability, CorrectedShow, LibrarySeason, SeasonResult, ShowMatch, ShowResult } from "./Season";
 export type { LibrarySeries, MonitorNewItems, SeasonsAdded } from "./SonarrSeries";
 export type { ServiceState, ServiceStatus, Status } from "./Status";
 

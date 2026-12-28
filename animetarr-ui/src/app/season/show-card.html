@@ -9,7 +9,7 @@
           decoding="async"
           referrerpolicy="no-referrer"
           [src]="url"
-          (error)="hasCover.set(false)"
+          (error)="retryCover()"
         />
       }
     }
@@ -30,12 +30,10 @@
       </p>
     </header>
 
-    @if (isDoubtful()) {
-      <app-match-note [match]="show().match" [subject]="title().main" />
-    }
+    <app-match-note [show]="show()" (fix)="fix()" />
 
     @if (description(); as text) {
-      <app-clamped-text class="description" [text]="text" [subject]="title().main" [lines]="isDoubtful() ? 3 : 5" />
+      <app-clamped-text class="description" [text]="text" [subject]="title().main" [lines]="isDoubtful() ? 3 : 4" />
     } @else {
       <p class="description">There is no description yet.</p>
     }
@@ -57,6 +55,9 @@
         @case ("in-library") {
           <span class="in-library" tabindex="-1" #inLibrary><mat-icon svgIcon="check-circle" />In Sonarr</span>
         }
+        @case ("other-seasons") {
+          <p class="unsupported">{{ missing() }}</p>
+        }
         @case ("impossible") {
           @if (unsupported(); as reason) {
             <p class="unsupported">{{ reason }}</p>
@@ -70,9 +71,10 @@
             type="button"
             disabledInteractive
             [matButton]="isDoubtful() ? 'outlined' : 'tonal'"
-            [disabled]="isAdding"
+            [disabled]="isAdding || addShow.problem() !== ''"
+            [matTooltip]="addShow.problem()"
             [attr.aria-label]="(isAdding ? 'Adding ' : 'Add ') + title().main"
-            (click)="addShow.add(show())"
+            (click)="add()"
           >
             <mat-icon svgIcon="add" />{{ isAdding ? "Adding…" : isDoubtful() ? "Add…" : "Add" }}
           </button>

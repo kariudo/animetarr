@@ -7,7 +7,7 @@ import { season, show } from "../../testing/shows";
 
 async function openMenu() {
   const app = await openApp("/dashboard/2026/fall");
-  app.http.expectOne("/seasons/2026/fall").flush(season([show(1, "Frieren")]));
+  (await app.requestOf("/seasons/2026/fall")).flush(season([show(1, "Frieren")]));
   await settle();
   await app.click("Main menu");
   return app;
@@ -41,7 +41,7 @@ describe("the toolbar", () => {
   it("shows the version and the sources of the data", async () => {
     const app = await openMenu();
     await app.click("About Animetarr");
-    app.http.expectOne("/version").flush("3.0.0");
+    (await app.requestOf("/version")).flush("3.0.0");
     await settle();
     expect(app.text()).toContain("Version 3.0.0");
     expect(app.text()).toContain("Metadata provided by TheTVDB.");
@@ -52,7 +52,7 @@ describe("the toolbar", () => {
   it("signs out", async () => {
     const app = await openMenu();
     await app.click("Sign out");
-    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).flush(null);
+    (await app.requestOf({ url: "/auth/session", method: "DELETE" })).flush(null);
     await settle();
     expect(app.query("input[name=password]")).not.toBeNull();
     expect(app.text()).not.toContain("Your session has ended.");
@@ -62,7 +62,7 @@ describe("the toolbar", () => {
     const app = await openMenu();
     vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(false);
     await app.click("Sign out");
-    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).flush(null);
+    (await app.requestOf({ url: "/auth/session", method: "DELETE" })).flush(null);
     await settle();
     expect(app.text()).not.toContain("You are still signed in.");
   });
@@ -70,7 +70,7 @@ describe("the toolbar", () => {
   it("does not pretend to be signed out when that failed", async () => {
     const app = await openMenu();
     await app.click("Sign out");
-    app.http.expectOne({ url: "/auth/session", method: "DELETE" }).error(new ProgressEvent("error"));
+    (await app.requestOf({ url: "/auth/session", method: "DELETE" })).error(new ProgressEvent("error"));
     await settle();
     expect(app.text()).toContain("You are still signed in.");
     expect(app.query("app-show-card")).not.toBeNull();

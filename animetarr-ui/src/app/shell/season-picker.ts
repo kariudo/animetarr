@@ -26,16 +26,20 @@ import {
     >
       <mat-icon svgIcon="chevron-left" />
     </button>
-    <select #name aria-label="Season" (change)="choose(year.value, name.value)">
-      @for (item of names; track item) {
-        <option [value]="item" [selected]="item === season().name">{{ titles[item] }}</option>
-      }
-    </select>
-    <select #year aria-label="Year" (change)="choose(year.value, name.value)">
-      @for (item of years(); track item) {
-        <option [value]="item" [selected]="item === season().year">{{ item }}</option>
-      }
-    </select>
+    <span class="select-box">
+      <select #name aria-label="Season" (change)="choose(year.value, name.value)">
+        @for (item of names; track item) {
+          <option [value]="item" [selected]="item === season().name">{{ titles[item] }}</option>
+        }
+      </select>
+    </span>
+    <span class="select-box">
+      <select #year aria-label="Year" (change)="choose(year.value, name.value)">
+        @for (item of years(); track item) {
+          <option [value]="item" [selected]="item === season().year">{{ item }}</option>
+        }
+      </select>
+    </span>
     <button
       mat-icon-button
       type="button"
@@ -53,23 +57,6 @@ import {
       align-items: center;
       justify-content: center;
       gap: 4px;
-    }
-    select {
-      height: 40px;
-      padding: 0 14px;
-      border: 1px solid var(--app-line);
-      border-radius: 20px;
-      font: inherit;
-      font-weight: 600;
-      color: var(--mat-sys-on-surface);
-      background: var(--app-card);
-      cursor: pointer;
-    }
-    select:hover {
-      border-color: var(--mat-sys-outline);
-    }
-    option {
-      background: var(--mat-sys-surface);
     }
   `,
 })

@@ -34,12 +34,23 @@ export type ShowMatch =
   /** It could not be looked up. That says nothing about whether it is listed. */
   | { status: "error"; target: null; message: string };
 
+/**
+ * Whether Sonarr looks for the episodes of a season. `not-listed`: it knows the
+ * series, but not (yet) this season of it.
+ */
+export type LibrarySeason = "monitored" | "not-monitored" | "not-listed";
+
 export interface ShowResult {
   /** The show as AniList describes it, which is what identifies it. */
   media: Media;
   match: ShowMatch;
   /** Whether the target is in the library. Null if that is not known. */
   inLibrary: boolean | null;
+  /**
+   * What the library has of the season that the show is. Null if the series is
+   * not in the library, or if the season or its state is not known.
+   */
+  librarySeason: LibrarySeason | null;
   /**
    * It started in an earlier season, `media.season` of `media.seasonYear`, and
    * still goes on. Only listed if asked for with `?continuing=true`.
@@ -61,7 +72,7 @@ export interface SeasonResult {
   season: Season;
   /** Matches with a lower confidence need to be reviewed. */
   matchThreshold: number;
-  /** The library of Sonarr. If it could not be read, `inLibrary` is null for every series. */
+  /** The library of Sonarr. If it could not be read, `inLibrary` and `librarySeason` are null for every series. */
   library: Availability;
   /** The same for the movies among them, which are in Radarr if it is set up. */
   movieLibrary: Availability | { status: "not-configured" };

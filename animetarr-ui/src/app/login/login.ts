@@ -23,6 +23,9 @@ import { describePasskeyError, Passkeys, type PasskeySupport } from "../core/pas
 import { Session } from "../core/session";
 import { Wordmark } from "../shell/wordmark";
 
+/** When to ask again whether passkeys can be used, for as long as that fails. */
+const RETRY_MS = [2_000, 10_000, 30_000];
+
 @Component({
   selector: "app-login",
   imports: [
@@ -62,13 +65,20 @@ export class Login {
     this.session.hasExpired() && !this.error() ? "Your session has ended. Sign in again." : ""
   );
 
+  private retry?: ReturnType<typeof setTimeout>;
+  private isGone = false;
+
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
 
   constructor() {
     // Also when the session has just expired: there is nothing else to do here.
     afterNextRender(() => this.field().nativeElement.focus());
     void this.findPasskeys();
-    inject(DestroyRef).onDestroy(() => this.passkeys.cancel());
+    inject(DestroyRef).onDestroy(() => {
+      this.isGone = true;
+      clearTimeout(this.retry);
+      this.passkeys.cancel();
+    });
   }
 
   protected async signIn(): Promise<void> {
@@ -118,11 +128,14 @@ export class Login {
     }
   }
 
-  private async findPasskeys(): Promise<void> {
+  /** @param failures How often it has failed. There is still the password meanwhile. */
+  private async findPasskeys(failures = 0): Promise<void> {
     try {
       this.passkeySupport.set(await this.passkeys.signInSupport());
     } catch {
-      // There is still the password.
+      const delay = RETRY_MS.at(failures);
+      if (delay === undefined || this.isGone) return;
+      this.retry = setTimeout(() => void this.findPasskeys(failures + 1), delay);
     }
   }
 

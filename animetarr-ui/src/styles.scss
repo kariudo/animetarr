@@ -100,3 +100,79 @@ a:not([mat-icon-button], .mdc-button, .home) {
   --mat-snack-bar-supporting-text-color: light-dark(#ffffff, #410e0a);
   --mat-snack-bar-button-color: light-dark(#ffffff, #410e0a);
 }
+
+// Around a <select>, because browsers put their own arrow right at the edge,
+// where a rounded corner is in the way.
+.select-box {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+
+  select {
+    appearance: none;
+    box-sizing: border-box;
+    max-width: 100%;
+    height: 40px;
+    padding: 0 36px 0 16px;
+    border: 1px solid var(--app-line);
+    border-radius: 20px;
+    font: inherit;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    color: var(--mat-sys-on-surface);
+    background: var(--app-card);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--mat-sys-outline);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+
+  option {
+    background: var(--mat-sys-surface);
+  }
+
+  // A border has the right color in every theme, also with forced colors.
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 17px;
+    width: 7px;
+    height: 7px;
+    margin-top: -7px;
+    border: solid var(--mat-sys-on-surface-variant);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
+}
+
+// Material lets the content have 65% of the height, whatever is above and below
+// it. In a low window, such as a card of a dashboard, the buttons were cut off.
+.cdk-overlay-pane.mat-mdc-dialog-panel {
+  max-height: calc(100dvh - 16px);
+
+  .mat-mdc-dialog-content.mat-mdc-dialog-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
+// Material removes this difference, since it doesn't set a color for it.
+@media (forced-colors: active) {
+  .mat-mdc-button-base:is(:disabled, [aria-disabled="true"]) {
+    border-color: GrayText;
+
+    .mdc-button__label,
+    .mat-icon {
+      color: GrayText;
+    }
+  }
+}

@@ -44,7 +44,7 @@ import { SEARCH_LIMIT, type TVDB, TVDBLoginError } from "./tvdb";
  * Identifies the rules below and in scoring.ts, movies.ts, titles.ts and airDates.ts.
  * Change it with them, so that matches made by the old rules are not used.
  */
-export const MATCHER_VERSION = "2";
+export const MATCHER_VERSION = "3";
 
 const CONFIDENCE = {
   override: 100,
@@ -124,7 +124,14 @@ export class Matcher {
     );
     if (!isCurrent && retries > 0) return this.matchAll(shows, signal, retries - 1);
     let next = 0;
-    return decisions.map((decision) => (decision ? fromOverride(decision) : found[next++]));
+    return decisions.map((decision) => (decision ? this.fromOverride(decision) : found[next++]));
+  }
+
+  private fromOverride(override: MatchOverride): ShowMatch {
+    const match = fromOverride(override);
+    return match.status === "matched"
+      ? { ...match, title: this.services.overrides.titleOf(match.target) }
+      : match;
   }
 
   /** What the scores are based on, for scoring other series in the same way. */

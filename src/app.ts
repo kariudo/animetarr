@@ -9,7 +9,6 @@ import {
   passkeys,
   recordAdded,
   root,
-  schedule,
   seasons,
   securityHeaders,
   series,
@@ -61,7 +60,6 @@ export function createApp({
   app.use("/seasons", authorized, seasons(services));
   app.use("/matches", authorized, matches(corrections));
   app.use("/status", authorized, status(statusService));
-  app.use("/schedule", authorized, schedule(services));
   app.use("/support", authorized, support(prompt));
 
   app.use(notFound);

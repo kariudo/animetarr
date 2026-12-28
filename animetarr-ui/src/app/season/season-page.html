@@ -4,12 +4,27 @@
   <p class="cdk-visually-hidden" role="status">{{ announcement() }}</p>
 
   <div class="heading">
-    <h1>{{ label() }}</h1>
+    <h1 #heading tabindex="-1">{{ label() }}</h1>
     @if (store.state() === "ready") {
       <p class="counts">
         {{ shows().length === 1 ? "1 show" : shows().length + " shows" }}
-        <span class="detail">{{ counts() }}</span>
       </p>
+      @if (views().length > 0) {
+        <div class="views" role="group" aria-label="Show only">
+          @for (item of views(); track item.key) {
+            <button
+              type="button"
+              [attr.aria-pressed]="item.key === currentView()"
+              (click)="toggleView(item.key)"
+            >
+              {{ item.name }} <span class="count">{{ item.count }}</span>
+              @if (item.key === currentView()) {
+                <mat-icon svgIcon="close" aria-hidden="true" />
+              }
+            </button>
+          }
+        </div>
+      }
       @if (musicCount(); as count) {
         <button mat-button class="music" type="button" (click)="showMusic.set(!showMusic())">
           {{ showMusic() ? "Hide" : "Show" }} {{ count === 1 ? "1 music video" : count + " music videos" }}
@@ -29,11 +44,27 @@
       This season is still far away. Shows are missing, and dates and matches may be wrong.
     </p>
   }
-  @if (libraryError(); as message) {
+  @if (libraryError() || addShow.problem()) {
     <div class="banner warn" role="alert">
       <mat-icon svgIcon="warning" aria-hidden="true" />
-      <p>It is not known which of these shows are already in Sonarr. {{ message }}</p>
-      <button mat-button type="button" (click)="store.reload()">Check again</button>
+      <p>
+        @if (addShow.problem()) {
+          Nothing can be added to Sonarr at the moment.
+        }
+        @if (libraryError()) {
+          It is not known which of these shows are already in Sonarr.
+        }
+        {{ addShow.problem() || libraryError() }}
+      </p>
+      <button
+        mat-button
+        type="button"
+        disabledInteractive
+        [disabled]="connections.isChecking()"
+        (click)="checkAgain()"
+      >
+        {{ connections.isChecking() ? "Checking…" : "Check again" }}
+      </button>
     </div>
   }
 
@@ -80,10 +111,16 @@
       </div>
     }
     @case ("ready") {
-      <!-- The search and the filters belong here, once there are any. -->
+      <!-- The search and the other filters belong here, once there are any. -->
       <div class="grid">
         @for (show of shows(); track show.media.id) {
-          <app-show-card [show]="show" />
+          <app-show-card [show]="show" (corrected)="correct($event)" />
+        } @empty {
+          <div class="message">
+            <h2>Nothing here</h2>
+            <p>No show of {{ label() }} is in this list.</p>
+            <button mat-stroked-button type="button" (click)="setView(undefined)">Show all</button>
+          </div>
         }
       </div>
     }

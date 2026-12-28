@@ -17,13 +17,6 @@ const fuzzyDate = z.object({
 
 const externalLink = z.object({ site: z.string(), url: z.string().nullable() });
 
-const ranking = z.object({
-  rank: z.number(),
-  type: z.string(),
-  season: z.string().nullable(),
-  allTime: z.boolean().nullable(),
-});
-
 const studio = z.object({
   id: z.number(),
   name: z.string(),
@@ -62,7 +55,6 @@ export const anichartMediaSchema = z.object({
   episodes: z.number().nullable(),
   source: z.string().nullable(),
   countryOfOrigin: z.string().nullable(),
-  hashtag: z.string().nullable(),
   /** Percentage. */
   averageScore: z.number().nullable(),
   /** Percentage. Often there before the average score, which needs more votes. */
@@ -85,12 +77,10 @@ export const anichartMediaSchema = z.object({
     })
     .nullable(),
   externalLinks: lenientList(externalLink),
-  rankings: lenientList(ranking),
   studios: z.object({ nodes: lenientList(studio) }).nullable(),
   relations: z.object({ edges: lenientList(relation) }).nullable(),
   /** `airingAt` is in seconds since 1970. */
   nextAiringEpisode: airing.nullable(),
-  airingSchedule: z.object({ nodes: lenientList(airing) }).nullable(),
 });
 
 export type AnichartMedia = z.infer<typeof anichartMediaSchema>;

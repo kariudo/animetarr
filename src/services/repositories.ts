@@ -8,6 +8,7 @@ import {
   cachedMatchSchema,
   type MatchDecision,
   type MatchOverride,
+  type MatchTarget,
   type PreviousDecision,
   matchTargetSchema,
 } from "../models";
@@ -51,7 +52,21 @@ const overrideRow = z
 
 /** The user's own decisions, which take precedence over any found match. */
 export class MatchOverrides {
-  constructor(private readonly db: Database) {}
+  private readonly titles: KeyValueStore;
+
+  constructor(private readonly db: Database) {
+    this.titles = new KeyValueStore(db);
+  }
+
+  /** What a series or movie that was chosen is called, if that is known. */
+  titleOf(target: MatchTarget): string | null {
+    return this.titles.get(titleKey(target), z.string()) ?? null;
+  }
+
+  /** Remember it, so that a season can be shown without looking up each choice. */
+  setTitle(target: MatchTarget, title: string): void {
+    this.titles.set(titleKey(target), title);
+  }
 
   get(anilistId: number): MatchOverride | undefined {
     return read(overrideRow, `match_override ${anilistId}`, () =>
@@ -98,6 +113,10 @@ export class MatchOverrides {
       this.db.prepare("DELETE FROM match_override WHERE anilist_id = ?").run(anilistId)
     );
   }
+}
+
+function titleKey(target: MatchTarget): string {
+  return `match-title:${target.kind}:${target.kind === "series" ? target.tvdbId : target.tmdbId}`;
 }
 
 const json = z.string().transform((text, context): unknown => {

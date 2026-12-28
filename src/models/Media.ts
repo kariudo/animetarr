@@ -31,10 +31,7 @@ export type Continuity = "new" | "sequel" | "spin-off";
 
 type Relations = NonNullable<AnichartMedia["relations"]>;
 
-export type Media = Omit<
-  AnichartMedia,
-  "description" | "relations" | "isAdult" | "hashtag" | "rankings" | "airingSchedule"
-> & {
+export type Media = Omit<AnichartMedia, "description" | "relations" | "isAdult"> & {
   category: Category;
   continuity: Continuity;
   /** Without any HTML. It is still to be shown as text. */

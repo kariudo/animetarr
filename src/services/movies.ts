@@ -101,7 +101,7 @@ async function confirmMapped(
       const movie = one.target.kind === "movie" ? await get(one.target.tmdbId) : undefined;
       // The mapping has ids that TMDB has deleted.
       if (!movie) return [];
-      const scored = scoreMovie(show, movie);
+      const scored = scoreMovie(show, movie, { isMapped: true });
       const isConfirmed = scored.confidence >= GOOD_ENOUGH;
       return [
         {

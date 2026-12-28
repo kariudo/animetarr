@@ -9,6 +9,7 @@ import checkCircle from "../../icons/check_circle.svg" with { loader: "text" };
 import chevronLeft from "../../icons/chevron_left.svg" with { loader: "text" };
 import chevronRight from "../../icons/chevron_right.svg" with { loader: "text" };
 import close from "../../icons/close.svg" with { loader: "text" };
+import cloudDone from "../../icons/cloud_done.svg" with { loader: "text" };
 import cloudOff from "../../icons/cloud_off.svg" with { loader: "text" };
 import darkMode from "../../icons/dark_mode.svg" with { loader: "text" };
 import deleteIcon from "../../icons/delete.svg" with { loader: "text" };
@@ -40,6 +41,7 @@ const ICONS = {
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
   close,
+  "cloud-done": cloudDone,
   "cloud-off": cloudOff,
   coffee,
   delete: deleteIcon,

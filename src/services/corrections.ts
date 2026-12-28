@@ -29,7 +29,7 @@ import type { KeyValueStore, MatchOverrides } from "./repositories";
 import { MoviePicker, Patience } from "./moviePicker";
 import { type Radarr, radarrNotConfigured } from "./radarr";
 import { Recent } from "./recent";
-import { type LibraryIds, toShowResult } from "./schedule";
+import { type LibraryIds, readSeries, toShowResult } from "./schedule";
 import { SharedWork } from "./sharedWork";
 import { ShowLookup } from "./showLookup";
 import {
@@ -41,6 +41,7 @@ import {
 } from "./scoring";
 import type { Sonarr } from "./sonarr";
 import type { TVDB } from "./tvdb";
+import { compareTitles } from "./titles";
 import { parseQuery, type Query, type SeriesReference } from "./tvdbLink";
 
 /** Results of a search that are shown, with their seasons and posters. */
@@ -48,12 +49,12 @@ export const MAX_RESULTS = 8;
 /** How long what TheTVDB said about a series is used again. */
 const SERIES_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_CACHED_SERIES = 100;
-/** The library is only a detail, so a slow Sonarr is not waited for for long. */
 /**
  * If Radarr hangs, what comes after that still gets a short time, in case it is
  * back.
  */
 const PATIENCE = { total: 20_000, least: 3_000 };
+/** The library is only a detail, so a slow Sonarr or Radarr is not waited for for long. */
 const LIBRARY_WAIT_MS = 1500;
 
 export interface CorrectionServices {
@@ -242,14 +243,17 @@ export class Corrections {
     switch (change.state) {
       case "matched": {
         if (change.kind === "movie") {
-          await this.movies.check(change.tmdbId, this.patience(signal));
-          return { state: "matched", target: { kind: "movie", tmdbId: change.tmdbId } };
+          const target = { kind: "movie" as const, tmdbId: change.tmdbId };
+          const title =
+            (await this.movies.check(change.tmdbId, this.patience(signal))) ??
+            (await this.movieTitle(media, change.tmdbId, signal));
+          if (title !== undefined) overrides.setTitle(target, title);
+          return { state: "matched", target };
         }
-        await this.check(change.tvdbId, change.season, signal);
-        return {
-          state: "matched",
-          target: { kind: "series", tvdbId: change.tvdbId, season: change.season },
-        };
+        const details = await this.check(change.tvdbId, change.season, signal);
+        const target = { kind: "series" as const, tvdbId: change.tvdbId, season: change.season };
+        overrides.setTitle(target, toSeries(details).facts.title);
+        return { state: "matched", target };
       }
       case "not-listed":
         return { state: "not-listed", kind };
@@ -267,11 +271,26 @@ export class Corrections {
     }
   }
 
+  /** What the matcher calls the movie, if it is one that it found. */
+  private async movieTitle(
+    media: AnichartMedia,
+    tmdbId: number,
+    signal: AbortSignal
+  ): Promise<string | undefined> {
+    const match = await this.services.matcher.automatic(media, signal);
+    if (match.status === "error") return undefined;
+    return match.candidates.find(({ target }) => target.kind === "movie" && target.tmdbId === tmdbId)?.title;
+  }
+
   /** Make sure that TheTVDB has the series and the season. */
-  private async check(tvdbId: number, season: number | null, signal: AbortSignal): Promise<void> {
+  private async check(
+    tvdbId: number,
+    season: number | null,
+    signal: AbortSignal
+  ): Promise<TVDBSeriesDetails> {
     const details = await this.services.tvdb.getSeries(tvdbId, signal);
     if (!details) throw new HttpError(404, `TheTVDB has no series with the id ${tvdbId}.`);
-    if (season === null) return;
+    if (season === null) return details;
     const seasons = airedSeasons(details);
     if (!seasons.includes(season)) {
       const has = seasons.length > 0 ? `It has ${describeSeasons(seasons)}.` : "It has no seasons yet.";
@@ -280,6 +299,7 @@ export class Corrections {
         `The series ${tvdbId} has no season ${season} on TheTVDB. ${has} If the season is not known, send null as the season.`
       );
     }
+    return details;
   }
 
   private async show(
@@ -294,16 +314,16 @@ export class Corrections {
   private async library(): Promise<LibraryIds> {
     const { sonarr, radarr } = this.services;
     const [series, movies] = await Promise.all([
-      this.soonEnough(sonarr.getAllSeriesIds()),
-      radarr && this.soonEnough(radarr.getAllMovieIds()),
+      this.soonEnough(readSeries(sonarr)),
+      radarr && this.soonEnough(radarr.getAllMovieIds().then((all) => new Set(all))),
     ]);
     return { series, movies };
   }
 
-  private async soonEnough(ids: Promise<number[]>): Promise<Set<number> | undefined> {
+  private async soonEnough<T>(content: Promise<T>): Promise<T | undefined> {
     const { libraryWaitMs = LIBRARY_WAIT_MS } = this.services;
-    const read = ids.then(
-      (all) => new Set(all),
+    const read = content.then(
+      (all) => all,
       () => undefined
     );
     let timer: NodeJS.Timeout | undefined;
@@ -421,13 +441,17 @@ export class Corrections {
     signal: AbortSignal
   ): Promise<SeriesCandidate[]> {
     const found = await this.services.tvdb.searchSeries(text, undefined, signal);
-    // The order of the results means little, so the best fits are looked at.
+    // The order of the results means little, so the best fits are looked at. But
+    // the user may know better than the scores what the show is called.
     const ranked = found
-      .map((series) => ({ series, ...rate(show, fromSearch(series)) }))
-      .sort((a, b) => b.confidence - a.confidence)
+      .map((series) => {
+        const facts = fromSearch(series);
+        return { series, isNamed: facts.names.some((name) => isNamedBy(text, name)), ...rate(show, facts) };
+      })
+      .sort((a, b) => Number(b.isNamed) - Number(a.isNamed) || b.confidence - a.confidence)
       .slice(0, MAX_RESULTS);
     const looked = await Promise.all(
-      ranked.map(async ({ series }) => {
+      ranked.map(async ({ series, isNamed }) => {
         const details = await this.lookUp(series.tvdb_id, signal, series).catch(
           (error: unknown) => {
             // The search worked, so the result is shown with what it said.
@@ -435,20 +459,20 @@ export class Corrections {
             throw error;
           }
         );
-        return { series, details };
+        return { series, isNamed, details };
       })
     );
-    const rated = looked.flatMap(({ series, details }) => {
+    const rated = looked.flatMap(({ series, isNamed, details }) => {
       // It has been deleted since the search was indexed.
       if (details === undefined) return [];
       return [
         details === "unavailable"
-          ? { ...rate(show, fromSearch(series)), basic: searchSeries(series) }
-          : { ...rate(show, details.facts), details },
+          ? { ...rate(show, fromSearch(series)), isNamed, basic: searchSeries(series) }
+          : { ...rate(show, details.facts), isNamed, details },
       ];
     });
     return rated
-      .sort((a, b) => b.confidence - a.confidence)
+      .sort((a, b) => Number(b.isNamed) - Number(a.isNamed) || b.confidence - a.confidence)
       .map((one) =>
         toCandidate("details" in one ? one.details.picker : one.basic, one, library)
       );
@@ -546,6 +570,12 @@ function describeSeasons(seasons: number[]): string {
   const specials = seasons.includes(0) ? " and specials" : "";
   if (regular.length === 0) return "only specials";
   return `season${regular.length > 1 ? "s" : ""} ${regular.join(", ")}${specials}`;
+}
+
+/** Whether a text is a title, or how it begins. */
+function isNamedBy(text: string, title: string): boolean {
+  const { score, prefix } = compareTitles(text, title);
+  return score === 1 || prefix === "ours";
 }
 
 function rate(show: ShowFacts, series: SeriesFacts) {

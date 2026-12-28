@@ -13,12 +13,14 @@ import { PageParts } from "../core/page-parts";
 import type { Season } from "../core/season";
 import { Session } from "../core/session";
 import { Theme, type ThemeChoice } from "../core/theme";
+import { ConnectionsButton } from "./connections-button";
 import { SeasonPicker } from "./season-picker";
 import { Wordmark } from "./wordmark";
 
 @Component({
   selector: "app-toolbar",
   imports: [
+    ConnectionsButton,
     MatButtonModule,
     MatIconModule,
     MatMenuModule,

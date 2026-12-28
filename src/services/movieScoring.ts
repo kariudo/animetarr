@@ -125,8 +125,16 @@ function compareTitle(ours: string, theirs: string, isMain: boolean): TitleEvide
 
 const numbersIn = (title: string) => normalizeTitle(title).match(/\d+/g)?.join() ?? "";
 
-/** Score a movie that Radarr found as the match of an AniList movie. */
-export function scoreMovie(show: AnichartMedia, movie: RadarrMovie): MatchCandidate {
+/**
+ * Score a movie that Radarr found as the match of an AniList movie.
+ *
+ * @param options.isMapped Whether the community mapping has this movie too.
+ */
+export function scoreMovie(
+  show: AnichartMedia,
+  movie: RadarrMovie,
+  { isMapped = false } = {}
+): MatchCandidate {
   const names = [movie.title, movie.originalTitle, ...movie.alternateTitles.map(({ title }) => title)];
   const title = scoreTitles(show, names.flatMap((name) => name || []));
   const reasons = [title.reason];
@@ -153,8 +161,9 @@ export function scoreMovie(show: AnichartMedia, movie: RadarrMovie): MatchCandid
     isSameYear = true;
     points += isSameDay ? POINTS.sameDate : POINTS.nearDate;
     reasons.push(`It came out on ${new Date(same).toISOString().slice(0, 10)}, like this movie.`);
-    // An old movie can come out on disc on the day of a new one.
-    if (same !== premiere && year !== ownYear) {
+    // An old movie can come out on disc on the day of a new one, but then the
+    // mapping would not have its id.
+    if (!isMapped && same !== premiere && year !== ownYear) {
       limit(MAX_DOUBTFUL, `That was on disc or online, and TMDB has it as from ${year ?? "an unknown year"}.`);
     }
   } else if (start && dates.some((date) => daysApart(start, date) <= NEAR_DAYS)) {

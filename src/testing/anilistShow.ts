@@ -17,7 +17,6 @@ export function anilistShow(id: number, english: string | null, overrides: objec
     episodes: null,
     source: null,
     countryOfOrigin: "JP",
-    hashtag: null,
     averageScore: null,
     meanScore: null,
     favourites: 0,
@@ -29,11 +28,9 @@ export function anilistShow(id: number, english: string | null, overrides: objec
     coverImage: { extraLarge: null, color: null },
     trailer: null,
     externalLinks: [],
-    rankings: [],
     studios: { nodes: [] },
     relations: { edges: [] },
     nextAiringEpisode: null,
-    airingSchedule: { nodes: [] },
     ...overrides,
   };
 }

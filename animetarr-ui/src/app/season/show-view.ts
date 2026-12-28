@@ -1,5 +1,11 @@
 // Turns a show from the API into the words that a card shows.
-import type { Category, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
+import type { Category, CorrectedShow, LibrarySeason, MatchTarget, Media, ShowMatch, ShowResult } from "@api";
+
+/** A show as the page lists it. */
+export interface ListedShow extends ShowResult {
+  /** The user marked it as wrong in the UI from before 3.0. */
+  isReported: boolean;
+}
 
 export interface ShowTitle {
   main: string;
@@ -74,11 +80,8 @@ export function seriesOf(match: ShowMatch): SeriesTarget | undefined {
   return match.target?.kind === "series" ? match.target : undefined;
 }
 
-/**
- * Why a show can't be added whatever its match is, if so. Then its match isn't
- * worth a note either, since there is nothing to do about it yet.
- */
-export function unsupportedReason({ media, match }: ShowResult): string | undefined {
+/** Why a show can't be added whatever its match is, if so. */
+export function unsupportedReason({ media, match }: CorrectedShow): string | undefined {
   if (seriesOf(match)) return undefined;
   if (media.category === "music") return "Music videos can't be added";
   // Until Radarr is supported.
@@ -86,65 +89,95 @@ export function unsupportedReason({ media, match }: ShowResult): string | undefi
   return undefined;
 }
 
-export const tvdbLink = ({ tvdbId }: SeriesTarget) =>
-  `https://www.thetvdb.com/dereferrer/series/${tvdbId}`;
+export const tvdbLink = (tvdbId: number) => `https://www.thetvdb.com/dereferrer/series/${tvdbId}`;
+export const tmdbLink = (tmdbId: number) => `https://www.themoviedb.org/movie/${tmdbId}`;
 
-/** What the match is called there, if it is known. */
-export function matchTitleOf(match: ShowMatch): string {
-  const series = seriesOf(match);
-  if (!series) return "";
-  return ("title" in match && match.title) || `TheTVDB ${series.tvdbId}`;
+export const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
+
+/** Whether the user has to look at the match before anything is added. */
+export function needsReview({ match, isReported }: Pick<ListedShow, "match" | "isReported">): boolean {
+  return match.status === "needs-review" || (isReported && match.status === "matched");
+}
+
+export interface MatchLink {
+  title: string;
+  url: string;
+  site: "TheTVDB" | "TMDB";
+  /** Such as "season 2", or empty if it is not known. */
+  season: string;
+}
+
+/** What the show is matched to. */
+export function matchLinkOf(match: ShowMatch): MatchLink | undefined {
+  const { target } = match;
+  if (!target) return undefined;
+  const title = "title" in match ? match.title : null;
+  if (target.kind === "movie") {
+    const { tmdbId } = target;
+    return { title: title ?? `TMDB ${tmdbId}`, url: tmdbLink(tmdbId), site: "TMDB", season: "" };
+  }
+  const { tvdbId, season } = target;
+  return {
+    title: title ?? `TheTVDB ${tvdbId}`,
+    url: tvdbLink(tvdbId),
+    site: "TheTVDB",
+    season: season === null ? "" : seasonName(season).toLowerCase(),
+  };
 }
 
 export interface MatchNote {
-  icon: string;
+  /** Nothing if the match is certain. */
+  icon?: string;
   tone: "warn" | "quiet" | "error";
+  /** Followed by the link, if there is one. */
   label: string;
+  link?: MatchLink;
   /** From 0 to 100, where it matters. */
   confidence?: number;
   reasons: string[];
 }
 
-/** What to say about the match. Nothing if it is certain. */
-export function noteOn(match: ShowMatch): MatchNote | undefined {
+export const REPORTED = "You marked it as a mismatch in an earlier version of Animetarr.";
+
+/** What to say about the match of a show. */
+export function noteOn({ media, match, isReported }: Pick<ListedShow, "media" | "match" | "isReported">): MatchNote {
+  const link = matchLinkOf(match);
+  const site = media.category === "movie" ? "TMDB" : "TheTVDB";
+  if (isReported && needsReview({ match, isReported }) && match.status !== "error") {
+    return { icon: "help", tone: "warn", label: "Maybe not", link, reasons: [REPORTED, ...match.reasons] };
+  }
   switch (match.status) {
     case "matched":
-      return undefined;
+      return { tone: "quiet", label: "Matched to", link, reasons: [] };
     case "needs-review":
       return {
         icon: "help",
         tone: "warn",
-        label: "Uncertain match",
+        label: "Maybe",
+        link,
         confidence: Math.round(match.confidence),
         reasons: match.reasons,
       };
     case "unmatched":
-      return { icon: "search-off", tone: "quiet", label: "Not found on TheTVDB", reasons: match.reasons };
+      return {
+        icon: "search-off",
+        tone: "quiet",
+        label: media.category === "music" ? "Not looked up" : `Not found on ${site}`,
+        reasons: match.reasons,
+      };
     case "not-listed":
-      return { icon: "search-off", tone: "quiet", label: "Not listed on TheTVDB yet", reasons: match.reasons };
+      return { icon: "search-off", tone: "quiet", label: `Not on ${site} yet`, reasons: match.reasons };
     case "hidden":
-      return { icon: "visibility-off", tone: "quiet", label: "Hidden", reasons: match.reasons };
+      return { icon: "visibility-off", tone: "quiet", label: "Hidden", reasons: [] };
     case "error":
       return { icon: "cloud-off", tone: "error", label: "Could not be looked up", reasons: [match.message] };
   }
 }
 
-/** For the line above the shows, such as "48 matched, 9 uncertain, 6 movies". */
-export function countMatches(shows: readonly ShowResult[]): string {
-  const supported = shows.filter((show) => !unsupportedReason(show));
-  const count = (...statuses: ShowMatch["status"][]) =>
-    supported.filter(({ match }) => statuses.includes(match.status)).length;
-  const isMusic = ({ media }: ShowResult) => media.category === "music";
-  const music = shows.filter((show) => unsupportedReason(show) && isMusic(show)).length;
-  const movies = shows.length - supported.length - music;
-  const parts: [number, string][] = [
-    [count("matched"), "matched"],
-    [count("needs-review"), "uncertain"],
-    [count("unmatched", "not-listed"), "not found"],
-    [count("error"), "not looked up"],
-    [count("hidden"), "hidden"],
-    [movies, movies === 1 ? "movie" : "movies"],
-    [music, music === 1 ? "music video" : "music videos"],
-  ];
-  return parts.flatMap(([number, name]) => (number > 0 ? [`${number} ${name}`] : [])).join(", ");
+/** What to say of a series that is in Sonarr without this season of it. Otherwise empty. */
+export function missingSeason(target: SeriesTarget | undefined, librarySeason: LibrarySeason | null): string {
+  if (!target || target.season === null || librarySeason === null || librarySeason === "monitored") return "";
+  const { season } = target;
+  const name = seasonName(season).toLowerCase();
+  return librarySeason === "not-listed" ? `In Sonarr without ${name}` : `In Sonarr, but ${name} not monitored`;
 }

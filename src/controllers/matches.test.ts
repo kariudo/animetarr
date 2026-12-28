@@ -534,6 +534,13 @@ describe("GET /matches/:anilistId/candidates", () => {
     expect(await candidates(1, "   ")).toMatchObject({ body: { search: null } });
   });
 
+  it("puts series first that are called what was searched for, whatever the show is", async () => {
+    const other = (id: number) => ({ ...searchEntry(id, `Something ${id}`), first_air_time: "2023-09-29" });
+    const results = [...Array.from({ length: 12 }, (_, index) => other(100 + index)), searchEntry(10, "Frieren Remake")];
+    const { candidates } = await start({ tvdb: tvdbStub({ results }) });
+    expect(await candidates(3, "frieren")).toMatchObject({ body: { search: { results: [{ tvdbId: 10 }, {}, {}, {}, {}, {}, {}, {}] } } });
+  });
+
   it("says that TheTVDB is unavailable instead of returning no results", async () => {
     const down = await start({ tvdb: () => ({ status: 500, json: {} }) });
     expect(await down.candidates(1, "frieren")).toEqual({
@@ -584,6 +591,8 @@ describe("PUT /matches/:anilistId", () => {
       },
       inLibrary: true,
     });
+    // So that a card can say what was chosen.
+    expect(body).toMatchObject({ match: { title: "Frieren" } });
     // The same show and match that the season has, but only a season knows this.
     expect(body).not.toHaveProperty("isContinuing");
     const season = read(
@@ -592,13 +601,6 @@ describe("PUT /matches/:anilistId", () => {
     );
     expect(season.shows).toContainEqual({ ...z.record(z.string(), z.unknown()).parse(body), isContinuing: false });
     expect(await listed(1)).toEqual(read(withMatch, body).match);
-  });
-
-  it("applies at once to the old /schedule route", async () => {
-    const { put, request } = await start();
-    await put(3, series9(null));
-    const { body } = await request("/schedule/2023/fall");
-    expect(body).toMatchObject([{}, { data: { id: 3 }, tvdbId: 9, matchStatus: "matched" }]);
   });
 
   it("accepts an unknown season, and the specials", async () => {

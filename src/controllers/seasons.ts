@@ -2,8 +2,7 @@ import express, { type Request, type Router } from "express";
 import { z } from "zod";
 
 import { Season } from "../models";
-import { toSeriesData } from "../services/legacySchedule";
-import { getLegacyShows, getSeason, type ScheduleServices } from "../services/schedule";
+import { getSeason, type ScheduleServices } from "../services/schedule";
 import { parseInput, untilClosed } from "./input";
 
 const FIRST_YEAR = 1940;
@@ -34,17 +33,6 @@ export function seasons(services: ScheduleServices): Router {
       "continuing must be true or false."
     );
     res.json(await getSeason(services, year, season, { withContinuing }, untilClosed(res)));
-  });
-  return router;
-}
-
-/** GET /schedule/:year/:season, for the UI from before 3.0. */
-export function schedule(services: ScheduleServices): Router {
-  const router = express.Router();
-  router.get("/:year/:season", async (req, res) => {
-    const { year, season } = parseSeason(req.params);
-    const shows = await getLegacyShows(services, year, season, untilClosed(res));
-    res.json(shows.map((show) => toSeriesData(show, year, season)));
   });
   return router;
 }

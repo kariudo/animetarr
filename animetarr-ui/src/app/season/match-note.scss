@@ -1,58 +1,61 @@
-.note {
-  display: flex;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 12px;
+:host {
+  display: block;
   font-size: 0.8125rem;
   line-height: 1.4;
   color: var(--mat-sys-on-surface-variant);
-  background: var(--app-quiet-surface);
-
-  &.warn {
-    background: var(--app-warn-surface);
-
-    .label,
-    mat-icon {
-      color: var(--app-warn);
-    }
-  }
-
-  &.error {
-    background: var(--app-error-surface);
-
-    .label,
-    mat-icon {
-      color: var(--mat-sys-error);
-    }
-  }
-}
-
-mat-icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-.body {
-  min-width: 0;
 }
 
 p {
   margin: 0;
+  overflow-wrap: anywhere;
+
+  // The buttons follow on the same line, if there is room.
+  &:first-child {
+    display: inline;
+    margin-right: 10px;
+  }
 }
 
-.label {
-  font-weight: 600;
-}
-
-.confidence {
-  margin-left: 6px;
-  font-variant-numeric: tabular-nums;
+mat-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
 }
 
 a {
   font-weight: 600;
   color: var(--mat-sys-on-surface);
+}
+
+.warn {
+  mat-icon,
+  .confidence {
+    color: var(--app-warn);
+  }
+}
+
+.error {
+  mat-icon,
+  .label {
+    color: var(--mat-sys-error);
+  }
+}
+
+.confidence {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--app-warn-surface);
+}
+
+.actions {
+  display: inline-flex;
+  gap: 14px;
 }
 
 button {
@@ -66,6 +69,10 @@ button {
   color: inherit;
   background: none;
   cursor: pointer;
+
+  &:hover {
+    color: var(--mat-sys-on-surface);
+  }
 }
 
 ul {

@@ -49,6 +49,13 @@ describe("scoreMovie", () => {
     expect(score("A Long Journey", movie) >= 85).toBe(isCertain);
   });
 
+  it("trusts the mapping that it is an older one that came out on disc that day", () => {
+    const movie = radarrMovieSchema.parse(
+      radarrMovie(7, "A Long Journey", { year: 2008, inCinemas: null, physicalRelease: "2023-09-29T00:00:00Z" })
+    );
+    expect(scoreMovie(show("A Long Journey"), movie, { isMapped: true }).confidence).toBeGreaterThanOrEqual(85);
+  });
+
   it("does not take a pilot for a movie without a length", () => {
     const unknown = show("A Long Journey", { duration: null });
     expect(score("A Long Journey", { runtime: 23 }, unknown)).toBeLessThanOrEqual(80);

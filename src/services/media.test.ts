@@ -67,7 +67,7 @@ it("returns only what is safe and useful", () => {
     externalLinks: [{ site: "Official Site" }],
     relations: { edges: [{ relationType: "SEQUEL" }] },
   });
-  expect(shown).not.toHaveProperty("rankings");
+  expect(shown).not.toHaveProperty("isAdult");
   expect(media({ description: "<br>" }).description).toBeNull();
 });
 

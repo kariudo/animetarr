@@ -34,10 +34,46 @@ h1 {
   font-weight: 600;
 }
 
-.detail {
-  margin-left: 6px;
-  font-weight: 400;
-  color: var(--mat-sys-on-surface-variant);
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--app-line);
+    border-radius: 16px;
+    font: inherit;
+    font-size: 0.875rem;
+    color: var(--mat-sys-on-surface-variant);
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--mat-sys-outline);
+    }
+
+    &[aria-pressed="true"] {
+      border-color: var(--mat-sys-primary);
+      font-weight: 600;
+      color: var(--mat-sys-on-surface);
+      background: var(--app-quiet-surface);
+    }
+  }
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .count {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .music {
@@ -75,6 +111,19 @@ h1 {
 
   p {
     flex: 1;
+  }
+
+  @media (max-width: 599px) {
+    flex-wrap: wrap;
+
+    p {
+      // Leaves room for the icon, but not for the button.
+      flex-basis: calc(100% - 36px);
+    }
+
+    button {
+      margin: -8px 0 -4px 24px;
+    }
   }
 
   &.warn {
@@ -125,6 +174,7 @@ h1 {
 }
 
 .message {
+  grid-column: 1 / -1;
   display: grid;
   justify-items: center;
   gap: 12px;

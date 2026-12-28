@@ -1,0 +1,52 @@
+import { inject, Injectable } from "@angular/core";
+import { MatDialog } from "@angular/material/dialog";
+import type { CorrectedShow } from "@api";
+import { firstValueFrom } from "rxjs";
+
+import { Notices } from "../core/notices";
+import { PageParts } from "../core/page-parts";
+import { type ListedShow, noteOn, titleOf } from "./show-view";
+
+export interface FixMatchData {
+  show: ListedShow;
+  /** The user wants to add it, which needs a match that is certain. */
+  isAdding: boolean;
+}
+
+export interface FixedMatch {
+  /** The show with its new match. */
+  show: CorrectedShow;
+  /** Whether to add it now. */
+  add: boolean;
+}
+
+/** Lets the user correct what a show is matched to. */
+@Injectable({ providedIn: "root" })
+export class FixMatch {
+  private readonly dialog = inject(MatDialog);
+  private readonly notices = inject(Notices);
+  private readonly parts = inject(PageParts);
+
+  /** @returns Undefined if nothing was changed. */
+  async open(show: ListedShow, isAdding: boolean): Promise<FixedMatch | undefined> {
+    const part = await this.parts.load(() => import("./match-dialog"));
+    // Something else, such as this for another show, was opened meanwhile.
+    if (!part || this.dialog.openDialogs.length > 0) return undefined;
+    const dialog = this.dialog.open<unknown, FixMatchData, FixedMatch>(part.MatchDialog, {
+      data: { show, isAdding },
+      width: "600px",
+      maxWidth: "calc(100vw - 16px)",
+      autoFocus: "dialog",
+    });
+    const fixed = await firstValueFrom(dialog.afterClosed());
+    if (fixed && !fixed.add) this.notices.info(describeChange(fixed.show));
+    return fixed;
+  }
+}
+
+function describeChange({ media, match }: CorrectedShow): string {
+  const title = `“${titleOf(media).main}”`;
+  if (match.status === "hidden") return `${title} is hidden now.`;
+  const { label, link } = noteOn({ media, match, isReported: false });
+  return link ? `${title}: ${label.toLowerCase()} “${link.title}”.` : `${title}: ${label.toLowerCase()}.`;
+}

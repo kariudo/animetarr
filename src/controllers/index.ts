@@ -4,7 +4,7 @@ export * from "./matches";
 export * from "./movies";
 export { passkeys } from "./passkeys";
 export * from "./root";
-export * from "./schedule";
+export * from "./seasons";
 export * from "./series";
 export * from "./status";
 export * from "./support";

@@ -1,0 +1,118 @@
+p {
+  margin: 0;
+}
+
+.show {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 16px;
+  font-size: 0.875rem;
+
+  img {
+    flex: none;
+    width: 56px;
+    height: 80px;
+    object-fit: cover;
+    border-radius: 8px;
+  }
+
+  > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .title {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.message {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--mat-sys-on-surface);
+  background: var(--app-quiet-surface);
+
+  button {
+    margin-top: 8px;
+  }
+
+  &.warn {
+    background: var(--app-warn-surface);
+  }
+
+  &.failed {
+    margin: 12px 24px 0;
+  }
+}
+
+mat-progress-bar {
+  margin-bottom: 12px;
+}
+
+fieldset {
+  display: grid;
+  // A fieldset is otherwise as wide as its longest word.
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+form {
+  margin-top: 12px;
+
+  label {
+    font-weight: 600;
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+
+  input {
+    flex: 1;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 20px;
+    // Smaller text makes iOS zoom in.
+    font: inherit;
+    font-size: 1rem;
+    color: var(--mat-sys-on-surface);
+    background: var(--app-card);
+  }
+}
+
+.hint,
+.results {
+  font-size: 0.8125rem;
+}
+
+.hint {
+  margin-top: 4px;
+}
+
+.adds {
+  padding: 8px 24px 0;
+  text-align: right;
+}
+
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 12px -12px 0;
+  // For the borders that the buttons have with forced colors.
+  padding-bottom: 2px;
+}

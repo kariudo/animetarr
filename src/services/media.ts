@@ -54,7 +54,7 @@ function trailerOf({ trailer }: AnichartMedia): Media["trailer"] {
 /** Only addresses that are safe to link to. */
 const isWebAddress = (url: string | null) => url === null || /^https?:\/\//i.test(url);
 
-/** Leaves out what a UI has no use for, such as `rankings`. */
+/** Leaves out what a UI has no use for, such as `isAdult`. */
 export function toMedia(show: AnichartMedia): Media {
   return {
     id: show.id,

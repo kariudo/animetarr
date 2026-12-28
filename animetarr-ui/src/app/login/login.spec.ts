@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { openApp, settle } from "../../testing/app";
 import { browserError, stubPasskeys } from "../../testing/passkeys";
@@ -29,13 +29,13 @@ describe("signing in", () => {
   it("returns to the page that was asked for", async () => {
     const app = await openLogin();
     await app.submit("secret");
-    const request = app.http.expectOne({ url: SESSION, method: "POST" });
+    const request = await app.requestOf({ url: SESSION, method: "POST" });
     expect(request.request.body).toEqual({ password: "secret", remember: false });
     request.flush(null, { status: 204, statusText: "" });
     await settle();
-    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: true });
+    (await app.requestOf({ url: SESSION, method: "GET" })).flush({ signedIn: true });
     await settle();
-    app.http.expectOne("/seasons/2026/fall");
+    await app.requestOf("/seasons/2026/fall");
   });
 
   it.each([
@@ -44,7 +44,7 @@ describe("signing in", () => {
   ])("shows the reason for %i", async (status, message) => {
     const app = await openLogin();
     await app.submit("guess");
-    app.http.expectOne({ url: SESSION, method: "POST" }).flush({ message }, { status, statusText: "" });
+    (await app.requestOf({ url: SESSION, method: "POST" })).flush({ message }, { status, statusText: "" });
     await settle();
     expect(app.query("[role=alert]")?.textContent).toBe(message);
     expect(app.find("Sign in")?.getAttribute("aria-disabled")).not.toBe("true");
@@ -54,7 +54,7 @@ describe("signing in", () => {
   it("says when the server can't be reached", async () => {
     const app = await openLogin();
     await app.submit("secret");
-    app.http.expectOne({ url: SESSION, method: "POST" }).error(new ProgressEvent("error"));
+    (await app.requestOf({ url: SESSION, method: "POST" })).error(new ProgressEvent("error"));
     await settle();
     expect(app.query("[role=alert]")?.textContent).toContain("can't be reached");
   });
@@ -62,9 +62,9 @@ describe("signing in", () => {
   it("says when the browser refuses the cookie", async () => {
     const app = await openLogin();
     await app.submit("secret");
-    app.http.expectOne({ url: SESSION, method: "POST" }).flush(null);
+    (await app.requestOf({ url: SESSION, method: "POST" })).flush(null);
     await settle();
-    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: false });
+    (await app.requestOf({ url: SESSION, method: "GET" })).flush({ signedIn: false });
     await settle();
     expect(app.query("[role=alert]")?.textContent).toContain("cookie");
   });
@@ -74,9 +74,9 @@ describe("signing in", () => {
     const app = await openLogin();
     expect(app.find("Open Animetarr in its own tab")).toBeUndefined();
     await app.submit("secret");
-    app.http.expectOne({ url: SESSION, method: "POST" }).flush(null);
+    (await app.requestOf({ url: SESSION, method: "POST" })).flush(null);
     await settle();
-    app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: false });
+    (await app.requestOf({ url: SESSION, method: "GET" })).flush({ signedIn: false });
     await settle();
     expect(app.query("[role=alert]")?.textContent).toContain("inside a page of another site");
     const link = app.find("Open Animetarr in its own tab");
@@ -117,6 +117,20 @@ describe("signing in with a passkey", () => {
     app.http.expectOne({ url: SESSION, method: "GET" }).flush({ signedIn: true });
     await settle();
     app.http.expectOne("/seasons/2026/fall");
+  });
+
+  it("is offered later if the server could not say so at first", async () => {
+    stubPasskeys();
+    const app = await openApp("/login", false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      app.http.expectOne(PASSKEY).error(new ProgressEvent("error"));
+      await vi.advanceTimersByTimeAsync(2_000);
+      app.http.expectOne(PASSKEY).flush({ origin: location.origin });
+    } finally {
+      vi.useRealTimers();
+    }
+    await app.shows(LABEL);
   });
 
   it("is not offered by a browser without passkeys", async () => {
