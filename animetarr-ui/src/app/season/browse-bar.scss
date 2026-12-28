@@ -40,11 +40,22 @@ nav {
   }
 
   .before {
-    left: calc(2px - var(--app-gutter));
+    left: -6px;
   }
 
   .after {
-    right: calc(2px - var(--app-gutter));
+    right: -6px;
+  }
+
+  @media (max-width: 1099px) {
+    // Where the list goes up to the edge of the window.
+    .before {
+      left: calc(2px - var(--app-gutter));
+    }
+
+    .after {
+      right: calc(2px - var(--app-gutter));
+    }
   }
 }
 
@@ -55,6 +66,7 @@ nav {
   overflow-x: auto;
   scrollbar-width: none;
   // Fades out where there are more, since a tab can end right at the edge.
+  --fade: 36px;
   --before: 0px;
   --after: 0px;
   mask-image: linear-gradient(
@@ -66,15 +78,17 @@ nav {
   );
 
   &.more-before {
-    --before: 28px;
+    --before: var(--fade);
   }
 
   &.more-after {
-    --after: 28px;
+    --after: var(--fade);
   }
 
   @media (max-width: 1099px) {
     // Up to the edge of the window, so that it is clear that there is more.
+    --fade: 28px;
+
     margin-inline: calc(-1 * var(--app-gutter));
     padding-inline: var(--app-gutter);
   }
