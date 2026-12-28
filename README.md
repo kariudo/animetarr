@@ -441,6 +441,7 @@ Some cases need more:
 - **Specials** (`"season": 0`) also need `"confirmSpecials": true`, since season 0 holds every special of the series. `allSeasons` leaves them out.
 - **A season that Sonarr doesn't have yet** is refused, and nothing is added. With `"waitForSeason": true`, Sonarr monitors it once TheTVDB lists it. Sonarr can't wait for just one season, so this monitors every new one. For a series that is there already, also send `"laterSeasons": true`.
 - **A series that isn't monitored in Sonarr** is refused, because Sonarr would download nothing. Monitoring it could start downloads for its other seasons, so that is up to you.
+- **A series that may have been deleted in Sonarr** is added again, unless you send `"onlyExisting": true`. Then the answer is 409 with the code `series-not-in-library`.
 - **Searching again:** a season that is monitored already is not searched, unless you send `"searchAgain": true`.
 
 Animetarr waits for Sonarr to finish what it is doing with the series, and often has it update the series from TheTVDB first, because Sonarr rarely looks for new seasons of a series that has ended. So a request can take half a minute or more. If it takes too long, you are asked to try again. For a series that is there already, that can happen for as long as Sonarr updates its whole library.

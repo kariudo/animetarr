@@ -93,6 +93,8 @@ export type SeasonChoice = {
   laterSeasons?: boolean;
   /** Search even if the season is monitored already. */
   searchAgain?: boolean;
+  /** Don't add the series if it is not in Sonarr, or no longer. */
+  onlyExisting?: boolean;
 } & (
   | { all: true }
   | {

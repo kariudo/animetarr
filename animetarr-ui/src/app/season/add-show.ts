@@ -22,7 +22,10 @@ interface Change {
   at: number;
 }
 
-interface ChangedSeries extends Change, Pick<SeasonsAdded, "knownSeasons" | "monitorNewItems"> {}
+interface ChangedSeries extends Change, Pick<SeasonsAdded, "knownSeasons" | "monitorNewItems"> {
+  /** It was deleted in Sonarr. */
+  isGone?: boolean;
+}
 
 interface ChangedMovie extends Change {
   movie: LibraryMovie;
@@ -81,6 +84,7 @@ export class AddShow {
     }
     const changed = target?.kind === "series" && this.series().get(target.tvdbId);
     if (!changed) return { match, inLibrary, librarySeason, libraryMovie };
+    if (changed.isGone) return { match, inLibrary: false, librarySeason: null, libraryMovie: null };
     const { season } = target;
     const known = changed.knownSeasons.find((one) => one.season === season);
     // Sonarr never monitors the specials by itself.
@@ -103,12 +107,15 @@ export class AddShow {
     this.whole.update(forget);
   }
 
-  /** Have Sonarr look for a season that it waits for, and search for it if TheTVDB has it now. */
+  /**
+   * Have Sonarr look for a season that it waits for, and search for it if TheTVDB
+   * has it now. A series that was deleted in Sonarr meanwhile stays so.
+   */
   async lookAgain(show: CorrectedShow): Promise<void> {
     const series = seriesOf(show.match);
     if (!series || series.season === null || this.problemWith(show) || this.stateOf(show) !== "possible") return;
     const { tvdbId, season } = series;
-    await this.addSeasons({ tvdbId, season, waitForSeason: true }, nameOf(show), season);
+    await this.addSeasons({ tvdbId, season, waitForSeason: true, onlyExisting: true }, nameOf(show), season);
   }
 
   /**
@@ -186,6 +193,10 @@ export class AddShow {
       } else if (problem.code !== undefined && PASSING.has(problem.code)) {
         if (await this.notices.offer(message, "Try again", isMissing)) await again({});
       } else {
+        if (problem.code === "series-not-in-library") {
+          const gone: ChangedSeries = { isGone: true, knownSeasons: [], monitorNewItems: "none", at: this.now() };
+          this.series.update((all) => new Map([...all, [tvdbId, gone]]));
+        }
         this.explain(problem, `“${title}”`, "Sonarr");
       }
       return;

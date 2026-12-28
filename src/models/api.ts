@@ -80,6 +80,8 @@ export interface AddSeriesRequest {
   laterSeasons?: boolean;
   /** Search even if the season is monitored already. */
   searchAgain?: boolean;
+  /** Don't add the series if it is not in Sonarr, or no longer. */
+  onlyExisting?: boolean;
 }
 
 /** The codes with which POST /series can fail. */
@@ -91,6 +93,8 @@ export type AddSeriesErrorCode =
    * `canWait`: whether `waitForSeason` with `laterSeasons` would succeed.
    */
   | "season-not-listed"
+  /** Only with `onlyExisting`: Sonarr doesn't have the series. */
+  | "series-not-in-library"
   /** The series is in Sonarr, but not monitored. */
   | "series-unmonitored"
   /** Sonarr is working on the series, or on its whole library. */

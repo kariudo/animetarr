@@ -204,10 +204,20 @@ describe("a season that can't be added yet", () => {
     app.find("Look again for Frieren, season 2")?.focus();
     await app.click("Look again for Frieren, season 2");
     const found = seasonsAdded(9, { outcome: "seasons-added", seasons: [2] });
-    expect(await app.answer(found)).toEqual({ tvdbId: 9, season: 2, waitForSeason: true });
+    expect(await app.answer(found)).toEqual({ tvdbId: 9, season: 2, waitForSeason: true, onlyExisting: true });
     expect(app.query("article")?.textContent).toContain("In Sonarr");
     expect(app.text()).not.toContain("waiting");
     expect(document.activeElement?.textContent).toContain("In Sonarr");
+  });
+
+  it("isn't looked for if the series was deleted in Sonarr, which can add it again", async () => {
+    const app = await openSeason([show(1, "Frieren", matched(9, "Frieren", 2), true, "awaited")]);
+    app.find("Look again for Frieren, season 2")?.focus();
+    await app.click("Look again for Frieren, season 2");
+    await app.answer({ message: "The series is no longer in Sonarr.", code: "series-not-in-library" }, 409);
+    expect(app.text()).toContain("“Frieren, season 2” was not added. The series is no longer in Sonarr.");
+    expect(app.query("article")?.textContent).not.toContain("waiting");
+    expect(document.activeElement).toBe(app.find("Add Frieren, season 2"));
   });
 
   it("is only explained if waiting is of no use", async () => {

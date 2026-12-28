@@ -136,9 +136,11 @@ export class Sonarr {
     // changes at once would undo each other.
     const change = async () => {
       const existing = await this.findSeries(tvdbId);
-      return existing
-        ? this.addToSeries(existing, choice)
-        : this.addSeriesWithSeasons(tvdbId, choice);
+      if (existing) return this.addToSeries(existing, choice);
+      if (choice.onlyExisting) {
+        throw new HttpError(409, "The series is no longer in Sonarr.", { code: "series-not-in-library" });
+      }
+      return this.addSeriesWithSeasons(tvdbId, choice);
     };
     const turn = (this.changes.get(tvdbId) ?? Promise.resolve()).then(change, change);
     this.changes.set(tvdbId, turn);
