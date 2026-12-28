@@ -28,11 +28,13 @@ const BUSY_TIMEOUT_MS = 5_000;
 
 const SQLITE_BUSY = 5;
 const SQLITE_LOCKED = 6;
+const SQLITE_NOMEM = 7;
 const SQLITE_READONLY = 8;
 const SQLITE_IOERR = 10;
 const SQLITE_CORRUPT = 11;
 const SQLITE_FULL = 13;
 const SQLITE_CANTOPEN = 14;
+const SQLITE_PROTOCOL = 15;
 const SQLITE_NOTADB = 26;
 
 /** @throws StorageError if the file can't be opened or brought up to date. */
@@ -172,11 +174,13 @@ export const isBusy = (error: unknown) => sqliteCode(error) === SQLITE_BUSY;
 const UNAVAILABLE = [
   SQLITE_BUSY,
   SQLITE_LOCKED,
+  SQLITE_NOMEM,
   SQLITE_READONLY,
   SQLITE_IOERR,
   SQLITE_CORRUPT,
   SQLITE_FULL,
   SQLITE_CANTOPEN,
+  SQLITE_PROTOCOL,
   SQLITE_NOTADB,
 ];
 

@@ -12,6 +12,7 @@ describe("toDescription", () => {
     ["&lt;img src=x onerror=alert(1)&gt; Hi", "img src=x onerror=alert(1)> Hi"],
     ["a\u202eb\u0000c\u0007", "abc"],
     ["The Legend of Luo Xiaohei (罗小黑战记) is an animation.", "The Legend of Luo Xiaohei (罗小黑战记) is an animation."],
+    ["b\tc\u2028d\u2029e\u0085f&#9;g&#13;h", "b c d e f g h"],
     ["これは英語ではない (not English)。このアニメは面白いです。", null],
     ["Это не по-английски.", null],
   ])("turns %j into %j", (text, expected) => {

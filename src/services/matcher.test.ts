@@ -15,6 +15,7 @@ import {
 import { anilistShow } from "../testing/anilistShow";
 import { radarrMovie } from "../testing/fakeRadarr";
 import { stubMatcher } from "../testing/stubMatcher";
+import { StorageError } from "./db";
 import { TVDBLoginError } from "./tvdb";
 
 const NOW = Date.UTC(2026, 11, 27);
@@ -1089,4 +1090,44 @@ describe("the description of a match", () => {
       { target: { tmdbId: 7 }, description: "From TMDB." },
     ]);
   });
+});
+
+describe("a table of texts that can't be read", () => {
+  const mapping = { 1: { tvdbId: 9, season: 1 }, 2: { tvdbId: 8, season: 1 } };
+  const setUp = () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const stub = stubMatcher({ mapping, series: (id) => details(id, "A Show", ["2026-10-04"]) });
+    stub.overrides.set(2, { state: "matched", target: { kind: "series", tvdbId: 7, season: 3 } });
+    return { ...stub, warn };
+  };
+
+  it("costs the titles and descriptions, but neither the season nor a decision", async () => {
+    const { matcher, db, warn } = setUp();
+    db.exec("DROP TABLE kv");
+    warn.mockClear();
+    for (let i = 0; i < 2; i++) {
+      expect(await matcher.matchAll([show(1, "A Show"), show(2, "A Show")])).toMatchObject([
+        { status: "matched", target: { tvdbId: 9 }, title: "A Show", description: null },
+        { method: "override", target: { tvdbId: 7, season: 3 }, title: null, description: null },
+      ]);
+    }
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("is not the same as decisions that can't be read, which nothing may hide", async () => {
+    const { matcher, db } = setUp();
+    db.exec("DROP TABLE match_override");
+    await expect(matcher.matchAll([show(1, "A Show")])).rejects.toThrow(StorageError);
+  });
+});
+
+it("asks for a series that is gone once a day", async () => {
+  const { matcher, overrides, requests } = stubMatcher({ series: () => undefined });
+  overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 5, season: 1 } });
+  for (const hours of [0, 1, 23, 25]) {
+    vi.setSystemTime(NOW + hours * 60 * 60_000);
+    await matcher.matchAll([show(1, "A Show")]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(requests).toHaveLength(hours > 24 ? 2 : 1);
+  }
 });

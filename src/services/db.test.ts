@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { type Database, openDatabase, StorageError } from "./db";
+import { type Database, openDatabase, StorageError, isRefusal } from "./db";
 import { APPLICATION_ID, MIGRATIONS } from "./migrations";
 
 function newFile(): string {
@@ -147,4 +147,14 @@ describe("openDatabase", () => {
     other.close();
     db.exec("COMMIT");
   });
+});
+
+it("tells what is wrong with the database from what it refuses", () => {
+  const isRefused = (errcode: number) => isRefusal(Object.assign(new Error(), { errcode, errstr: "x" }));
+  // In use, locked, out of memory, read-only, unreadable, damaged, full, can't
+  // be opened, locking protocol and not a database. The last one is a detailed code.
+  expect([5, 6, 7, 8, 10, 11, 13, 14, 15, 26, 5 + 256].filter(isRefused)).toEqual([]);
+  // An error in the statement, a value that is too big, and a constraint.
+  expect([1, 18, 19, 19 + 256].filter(isRefused)).toHaveLength(4);
+  expect(isRefusal(new TypeError("a bug"))).toBe(false);
 });
