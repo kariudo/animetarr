@@ -169,10 +169,10 @@ a:not([mat-icon-button], .mdc-button, .home) {
 @media (forced-colors: active) {
   .mat-mdc-button-base:is(:disabled, [aria-disabled="true"]) {
     border-color: GrayText;
-    color: GrayText;
 
-    &:not(:focus-visible) {
-      outline-color: GrayText;
+    .mdc-button__label,
+    .mat-icon {
+      color: GrayText;
     }
   }
 }
