@@ -23,6 +23,10 @@ const DEFAULT_TVDB_API_KEY = "8f406bec-6ddb-45e7-8f4b-e1861e10f1bb";
 /** The most results that a search returns. */
 export const SEARCH_LIMIT = 50;
 
+const REFUSED = 400;
+/** How long to do without the translations after TheTVDB refused them. */
+const NO_TRANSLATIONS_MS = 60 * 60 * 1000;
+
 /** TheTVDB can't be used at all, so there is no point in looking up other shows. */
 export class TVDBLoginError extends UpstreamError {}
 
@@ -31,6 +35,7 @@ export class TVDB {
   private readonly customKey?: string;
   private readonly pin?: string;
   private customKeyRejected = false;
+  private noTranslationsUntil = 0;
   private token?: string;
   private loginPromise?: Promise<string>;
 
@@ -66,20 +71,33 @@ export class TVDB {
 
   /** @returns The series with its episodes, or undefined if it does not exist. */
   async getSeries(tvdbId: number, signal?: AbortSignal): Promise<TVDBSeriesDetails | undefined> {
-    const get = (meta: string) =>
-      this.authorizedGet(`/series/${tvdbId}/extended?meta=${meta}&short=true`, signal);
     let reply: unknown;
     try {
-      // The documentation only has one of them at a time, so this may stop working.
-      reply = await get("episodes,translations").catch((error: unknown) => {
-        if (error instanceof UpstreamError && error.upstreamStatus === 400) return get("episodes");
-        throw error;
-      });
+      reply = await this.getExtended(tvdbId, signal);
     } catch (error) {
       if (error instanceof UpstreamError && error.upstreamStatus === 404) return undefined;
       throw error;
     }
     return this.client.parse(tvdbSeriesReplySchema, reply).data;
+  }
+
+  /** Ask for the episodes, and for the translations as long as that works. */
+  private async getExtended(tvdbId: number, signal?: AbortSignal): Promise<unknown> {
+    const path = (meta: string) => `/series/${tvdbId}/extended?meta=${meta}&short=true`;
+    if (Date.now() < this.noTranslationsUntil) return this.authorizedGet(path("episodes"), signal);
+    try {
+      // The documentation only has one of them at a time, so this may stop working.
+      return await this.authorizedGet(path("episodes,translations"), signal, REFUSED);
+    } catch (error) {
+      if (!(error instanceof UpstreamError && error.upstreamStatus === REFUSED)) throw error;
+    }
+    const reply = await this.authorizedGet(path("episodes"), signal);
+    // Only now it is clear that the translations were the reason.
+    if (Date.now() >= this.noTranslationsUntil) {
+      console.warn("TheTVDB does not send translations with a series, so some titles may not be in English.");
+    }
+    this.noTranslationsUntil = Date.now() + NO_TRANSLATIONS_MS;
+    return reply;
   }
 
   /** @returns The movies that TheTVDB has this TMDB id for. Usually that is one. */
@@ -132,9 +150,17 @@ export class TVDB {
   }
 
   /** Send a GET request, logging in again once if the login has expired. */
-  private async authorizedGet(path: string, signal?: AbortSignal): Promise<unknown> {
+  private async authorizedGet(
+    path: string,
+    signal?: AbortSignal,
+    expectedStatus?: number
+  ): Promise<unknown> {
     const get = (token: string) =>
-      this.client.request(path, { headers: { Authorization: `Bearer ${token}` }, signal });
+      this.client.request(path, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+        expectedStatus,
+      });
 
     const token = this.token ?? (await this.login());
     try {
