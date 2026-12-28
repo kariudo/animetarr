@@ -620,6 +620,21 @@ describe("a series that was deleted in Sonarr", () => {
     expect(await add(again)).toMatchObject({ status: 200 });
     expect(await add({ ...again, onlyExisting: true })).toMatchObject({ status: 200, body: { outcome: "unchanged" } });
   });
+
+  it("is told in the same way if that happens while it is being updated", async () => {
+    const { add, sent, library } = await start({
+      library: [customised()],
+      override: ({ method, url }) => {
+        if (method === "POST" && url === "/command") library.length = 0;
+        return undefined;
+      },
+    });
+    expect(await add({ tvdbId: 5, season: 9, waitForSeason: true, onlyExisting: true })).toMatchObject({
+      status: 409,
+      body: { message: "Re:ZERO is no longer in Sonarr.", code: "series-not-in-library" },
+    });
+    expect(sent("POST", "/series")).toEqual([]);
+  });
 });
 
 describe("Sonarr's updates from TheTVDB", () => {

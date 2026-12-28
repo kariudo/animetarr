@@ -138,7 +138,7 @@ export class Sonarr {
       const existing = await this.findSeries(tvdbId);
       if (existing) return this.addToSeries(existing, choice);
       if (choice.onlyExisting) {
-        throw new HttpError(409, "The series is no longer in Sonarr.", { code: "series-not-in-library" });
+        throw notInLibrary("The series");
       }
       return this.addSeriesWithSeasons(tvdbId, choice);
     };
@@ -335,7 +335,7 @@ export class Sonarr {
     let updates = await this.waitUntilIdle({ id, title }, unrelated);
     for (let attempt = 1; ; attempt++) {
       const series = await this.findSeries(tvdbId);
-      if (series?.id !== id) throw new HttpError(409, `${title} is no longer in Sonarr.`);
+      if (series?.id !== id) throw notInLibrary(title);
       // Left behind if Sonarr was restarted before it had finished adding.
       if (series.addOptions) throw busy(`Sonarr is still adding ${title}.`);
       requireMonitored(series);
@@ -847,6 +847,10 @@ function seasonNotListed(
       details: { seasons: known.map(toNumber), canWait: canAppear(choice) },
     }
   );
+}
+
+function notInLibrary(what: string): HttpError {
+  return new HttpError(409, `${what} is no longer in Sonarr.`, { code: "series-not-in-library" });
 }
 
 /** Waiting for the season would be in vain. */

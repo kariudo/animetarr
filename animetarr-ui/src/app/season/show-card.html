@@ -47,7 +47,7 @@
         }
       </h2>
       @if (heading().detail; as detail) {
-        <p class="original" [attr.lang]="heading().isDetailRomaji ? 'ja-Latn' : null" [title]="detail">{{ detail }}</p>
+        <p class="original" [class.telling]="isCertain()" [attr.lang]="heading().isDetailRomaji ? 'ja-Latn' : null" [title]="detail">{{ detail }}</p>
       }
       <p class="facts">
         <span class="category">{{ category() }}</span>
