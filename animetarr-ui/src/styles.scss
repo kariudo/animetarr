@@ -47,12 +47,12 @@ html,
   --app-error-surface: light-dark(#ffe9e6, #3a1b18);
   --app-error-notice: light-dark(#7a1d16, #ffdad5);
   --app-on-error-notice: light-dark(#ffffff, #410e0a);
-  // For a card without a match, and weaker for one with a doubtful match.
+  // For a card without a match and its note on that, and weaker for a doubtful match.
   --app-missing-line: color-mix(in srgb, var(--app-warn) 50%, var(--app-line));
   --app-missing-card: color-mix(in srgb, var(--app-warn) 8%, var(--app-card));
+  --app-missing-note: color-mix(in srgb, var(--app-warn) 14%, var(--app-card));
   --app-doubtful-line: color-mix(in srgb, var(--app-warn) 25%, var(--app-line));
-  --app-doubtful-card: color-mix(in srgb, var(--app-warn) 3%, var(--app-card));
-  --app-match-panel: color-mix(in srgb, var(--mat-sys-on-surface) 5%, transparent);
+  --app-doubtful-note: color-mix(in srgb, var(--app-warn) 7%, var(--app-card));
   --app-shadow: 0 12px 40px light-dark(rgb(20 50 40 / 14%), rgb(0 0 0 / 55%));
   --app-glow: radial-gradient(
       90% 70% at 50% 0%,

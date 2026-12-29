@@ -97,7 +97,6 @@
           @for (show of cards(); track show.media.id) {
             <app-show-card
               [show]="show"
-              [isReviewing]="browse.options().view === 'review'"
               [withSuggestion]="isSortedByRating() ? 'line' : 'none'"
               (dismiss)="dismiss(show, $event)"
               (corrected)="correct($event)"

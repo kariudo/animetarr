@@ -8,6 +8,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -69,12 +70,11 @@ export class ShowCard {
   protected readonly removeSeries = inject(RemoveSeries);
   private readonly note = viewChild(MatchNote);
   private readonly menu = viewChild(MatchMenu);
+  private readonly details = viewChild.required<ElementRef<HTMLElement>>("details");
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly show = input.required<ListedShow>();
-  /** Whether the list only has those whose match needs review. */
-  readonly isReviewing = input(false);
   /** Whether to say why it is suggested, in one line or in full. */
   readonly withSuggestion = input<"none" | "line" | "full">("none");
   /** The user changed its match. */
@@ -124,6 +124,20 @@ export class ShowCard {
     const series = seriesOf(this.show().match);
     return series ? plansOf(series.season) : [];
   });
+  /** Whether something can be said or done about its match. Music videos are never looked for. */
+  protected readonly hasMatchNote = computed(() => {
+    const { blockedBy, media } = this.show();
+    return !blockedBy && !this.isCertain() && (media.category !== "music" || this.isDoubtful());
+  });
+  protected readonly isMatchOpen = linkedSignal({ source: this.hasMatchNote, computation: () => false });
+  /**
+   * How high the part above the note on the match has to stay, so that the
+   * button that opens the reasons doesn't move away from the pointer.
+   */
+  protected readonly heldHeight = linkedSignal<boolean, number | undefined>({
+    source: this.hasMatchNote,
+    computation: () => undefined,
+  });
   /** Such as "season 2", if Sonarr has the series but doesn't get that. */
   protected readonly missingName = computed(() => {
     const season = seriesOf(this.show().match)?.season;
@@ -169,6 +183,28 @@ export class ShowCard {
   constructor() {
     const injector = inject(Injector);
     this.destroyRef.onDestroy(() => clearTimeout(this.coverTimer));
+    effect((onCleanup) => {
+      if (this.heldHeight() === undefined) return;
+      const listening = new AbortController();
+      const { signal } = listening;
+      const card = this.host.nativeElement;
+      const release = () => this.heldHeight.set(undefined);
+      // While it is open, that would move the reasons that someone reads.
+      const releaseIfClosed = () => {
+        if (!this.isMatchOpen()) release();
+      };
+      card.addEventListener("pointerleave", releaseIfClosed, { signal });
+      card.addEventListener(
+        "focusout",
+        ({ relatedTarget }) => {
+          if (relatedTarget instanceof Node && !card.contains(relatedTarget)) releaseIfClosed();
+        },
+        { signal }
+      );
+      // Its texts have other lines then.
+      window.addEventListener("resize", release, { signal });
+      onCleanup(() => listening.abort());
+    });
     // The buttons disappear once the show was added, and the focus with it. So
     // someone who uses a keyboard would have to start again from the top.
     effect(() => {
@@ -182,6 +218,12 @@ export class ShowCard {
 
   /** Whether its match only has to be accepted. */
   readonly hasGuess = computed(() => guessOf(this.show()) !== undefined);
+
+  /** Show or hide the reasons for its match. */
+  protected toggleMatch(isOpen: boolean): void {
+    this.heldHeight.set(this.details().nativeElement.offsetHeight);
+    this.isMatchOpen.set(isOpen);
+  }
 
   /** Put the focus on what can be done about its match. */
   focusMatch(isMoving = false): void {
