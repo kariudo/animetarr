@@ -62,6 +62,7 @@ export class ShowCard {
   protected readonly addShow = inject(AddShow);
   private readonly connections = inject(Connections);
 
+  private readonly destroyRef = inject(DestroyRef);
   private readonly fixMatch = inject(FixMatch);
   protected readonly acceptMatch = inject(AcceptMatch);
   protected readonly dialogs = inject(ShowDialogs);
@@ -167,7 +168,7 @@ export class ShowCard {
 
   constructor() {
     const injector = inject(Injector);
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.coverTimer));
+    this.destroyRef.onDestroy(() => clearTimeout(this.coverTimer));
     // The buttons disappear once the show was added, and the focus with it. So
     // someone who uses a keyboard would have to start again from the top.
     effect(() => {
@@ -208,7 +209,7 @@ export class ShowCard {
   protected async fix(isAdding = false): Promise<void> {
     const before = this.show();
     if (this.acceptMatch.isSaving(before)) return;
-    const fixed = await this.fixMatch.open(before, isAdding);
+    const fixed = await this.fixMatch.open(before, isAdding, () => !this.destroyRef.destroyed);
     if (!fixed) return;
     this.corrected.emit(fixed.show);
     // The dialog doesn't save a match that stays as it is.

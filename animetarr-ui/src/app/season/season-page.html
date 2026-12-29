@@ -93,7 +93,7 @@
         @if (isSortedByRating()) {
           <app-suggestion-status (updated)="focusHeading()" />
         }
-        <div class="grid">
+        <div class="grid" [class.settling]="isSettling()">
           @for (show of cards(); track show.media.id) {
             <app-show-card
               [show]="show"

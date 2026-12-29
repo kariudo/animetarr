@@ -5,6 +5,7 @@ import type { ShowResult, SuggestionState } from "@api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openApp, PREFERENCES, settle } from "../../testing/app";
+import { PageParts } from "../core/page-parts";
 import { connections, doubtful, matched, media, movie, season, seasonsAdded, show } from "../../testing/shows";
 
 const FALL = "/seasons/2026/fall";
@@ -128,12 +129,28 @@ describe("the state", () => {
     expect(app.find("Sort again")).toBeUndefined();
   });
 
+  it("uses the first ones at once", async () => {
+    vi.spyOn(globalThis, "setInterval");
+    const state: SuggestionState = { status: "preparing", libraryCount: 0, known: 0, total: 200 };
+    const bare = SHOWS.map((one) => ({ ...one, suggestion: undefined }));
+    const app = await openSeason({ path: `${PAGE}?sort=suggested`, state, shows: bare });
+    expect(titles()[0]).toBe("Added");
+    await runTimer(30_000);
+    (await app.requestOf(FALL)).flush(season(SHOWS, { suggestions: READY }));
+    await settle();
+    expect(titles()[0]).toBe("Best");
+    expect(app.find("Sort again")).toBeUndefined();
+    // They have moved, maybe to where the pointer is.
+    expect(document.querySelector(".grid")?.classList).toContain("settling");
+  });
+
   it("says why there are none", async () => {
     const app = await openSeason({ shows: [show(1, "A")], state: { status: "not-enough", libraryCount: 7, needed: 20 } });
     await app.click("Why there are no suggestions");
     expect(app.text()).toContain("They need at least 20 anime in Sonarr and Radarr, and 7 were found there.");
     await app.click("Back to the list");
     expect(titles()).toEqual(["A"]);
+    expect(document.activeElement).toBe(app.find("Why there are no suggestions"));
   });
 });
 
@@ -198,6 +215,24 @@ describe("going through them", () => {
     await app.click("Add Good");
     await app.shows("Is this the same show?");
     app.http.expectNone("/series");
+  });
+
+  it("doesn't ask about a show that was left before the dialog was loaded", async () => {
+    let loaded = (): void => undefined;
+    const app = await openSeason({
+      path: `${PAGE}?suggestions=all`,
+      shows: [rated(show(2, "Good", doubtful(7)), 80), rated(show(3, "Next"), 70)],
+    });
+    vi.spyOn(TestBed.inject(PageParts), "load").mockImplementation(async (part) => {
+      await new Promise<void>((resolve) => (loaded = resolve));
+      return part();
+    });
+    await app.click("Add Good");
+    await app.click("Skip for now");
+    loaded();
+    await settle();
+    expect(titles()).toEqual(["Next"]);
+    expect(document.querySelector("mat-dialog-container")).toBeNull();
   });
 
   it("leaves out what the user doesn't want to see, and what can't be added", async () => {

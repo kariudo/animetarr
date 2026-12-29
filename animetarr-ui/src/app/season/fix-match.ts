@@ -31,11 +31,14 @@ export class FixMatch {
   private readonly notices = inject(Notices);
   private readonly parts = inject(PageParts);
 
-  /** @returns Undefined if nothing was changed. */
-  async open(show: ListedShow, isAdding: boolean): Promise<FixedMatch | undefined> {
+  /**
+   * @param isWanted Whether it still makes sense to open it once it is loaded.
+   * @returns Undefined if nothing was changed.
+   */
+  async open(show: ListedShow, isAdding: boolean, isWanted: () => boolean): Promise<FixedMatch | undefined> {
     const part = await this.parts.load(() => import("./match-dialog"));
     // Something else, such as this for another show, was opened meanwhile.
-    if (!part || this.dialog.openDialogs.length > 0) return undefined;
+    if (!part || !isWanted() || this.dialog.openDialogs.length > 0) return undefined;
     const dialog = this.dialog.open<unknown, FixMatchData, FixedMatch>(part.MatchDialog, {
       data: { show, isAdding },
       width: "600px",
