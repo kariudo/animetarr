@@ -95,6 +95,7 @@ export class SeasonPage {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly document = inject(DOCUMENT);
+  protected readonly acceptMatch = inject(AcceptMatch);
   private readonly blocking = inject(Blocking);
   private readonly addShow = inject(AddShow);
   private readonly dismissals = inject(Dismissals);
@@ -184,9 +185,7 @@ export class SeasonPage {
       this.store.season.set(season);
       title.setTitle(`${seasonLabel(season)} · Animetarr`);
     });
-    inject(AcceptMatch)
-      .changed.pipe(takeUntilDestroyed())
-      .subscribe((change) => this.moveOn(change));
+    this.acceptMatch.changed.pipe(takeUntilDestroyed()).subscribe((change) => this.moveOn(change));
     this.blocking.changed.pipe(takeUntilDestroyed()).subscribe((change) => {
       const before = this.shows().map(({ media }) => media.id);
       const { activeElement } = this.document;
