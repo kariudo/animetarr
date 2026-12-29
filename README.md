@@ -190,7 +190,7 @@ You can add the series again at once. Movies can only be removed in Radarr.
 
 ### Keeping your data
 
-Animetarr keeps a small database in `/data`, with your corrections, blocked franchises, passkeys, choices and sessions. **Mount a volume there, or all of it is lost whenever the container is recreated, for example by an update.** Without one, Animetarr works, but warns you in the log and above the shows.
+Animetarr keeps a small database in `/data`, with your corrections, blocked franchises, passkeys, choices, sessions and the login to TheTVDB. **Mount a volume there, or all of it is lost whenever the container is recreated, for example by an update.** Without one, Animetarr works, but warns you in the log and above the shows.
 
 The [quick start](#quick-start) already does this. To add it to a Compose file that you have, add these lines to the `animetarr` service, at the same level as `image:`:
 

@@ -115,6 +115,7 @@ export class Corrections {
       throw new HttpError(400, "Only addresses of series on thetvdb.com and of movies on themoviedb.org can be used.");
     }
     const media = await this.getMedia(anilistId, signal);
+    this.services.tvdb.allowLogin();
     const patience = this.patience(signal);
     const kind = kindOf(media);
     // A movie can still be given a series by its id or address, like PUT allows.
@@ -253,6 +254,15 @@ export class Corrections {
     const current = overrides.get(media.id);
     switch (change.state) {
       case "matched": {
+        const known = (await this.services.matcher.found(media)).find(({ target }) => isMatchedTo(target, change));
+        if (known) {
+          // It was checked when it was found, so this doesn't need TheTVDB or Radarr.
+          // The description may be missing, and is looked up later.
+          const { target, title } = known;
+          if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
+          return { state: "matched", target };
+        }
+        this.services.tvdb.allowLogin();
         if (change.kind === "movie") {
           const target = { kind: "movie" as const, tmdbId: change.tmdbId };
           const movie = await this.movies.check(change.tmdbId, this.patience(signal));
@@ -554,7 +564,10 @@ export class Corrections {
   }
 }
 
-function isMatchedTo(target: MatchTarget, change: Extract<MatchChange, { state: "undo" }>): boolean {
+function isMatchedTo(
+  target: MatchTarget,
+  change: Extract<MatchChange, { state: "undo" | "matched" }>
+): boolean {
   return change.kind === "movie"
     ? target.kind === "movie" && target.tmdbId === change.tmdbId
     : target.kind === "series" && target.tvdbId === change.tvdbId && target.season === change.season;

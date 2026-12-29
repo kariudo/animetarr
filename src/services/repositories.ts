@@ -256,9 +256,11 @@ export class MatchCache {
     );
   }
 
-  /** @param inputs What the match would be made from now. Another one is out of date. */
-  get(anilistId: number, inputs: string): (CachedMatch & { resolvedAt: number }) | undefined {
-    const now = Date.now();
+  /**
+   * @param inputs What the match would be made from now. Another one is out of date.
+   * @param now An earlier time also gives a match that has expired since.
+   */
+  get(anilistId: number, inputs: string, now = Date.now()): (CachedMatch & { resolvedAt: number }) | undefined {
     const unwritten = this.unwritten.get(anilistId);
     if (unwritten && unwritten.inputs === inputs && Number(unwritten.expires_at) > now) {
       return read(cacheRow, `match_cache ${anilistId}`, () => unwritten);

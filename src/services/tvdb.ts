@@ -1,4 +1,7 @@
-import { printable, UpstreamError } from "../errors";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+import { describeUnexpected, printable, UpstreamError } from "../errors";
 import {
   type TVDBMovie,
   type TVDBSeries,
@@ -11,6 +14,8 @@ import {
   tvdbSlugReplySchema,
   tvdbTranslationReplySchema,
 } from "../models";
+import { StorageError } from "./db";
+import type { KeyValueStore } from "./repositories";
 import { UpstreamClient, type UpstreamOptions } from "./upstream";
 
 /**
@@ -27,6 +32,33 @@ const REFUSED = 400;
 /** How long to do without the translations after TheTVDB refused them. */
 const NO_TRANSLATIONS_MS = 60 * 60 * 1000;
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** TheTVDB's logins are good for a month. */
+const LOGIN_LIFETIME_MS = 28 * DAY_MS;
+/** Early enough that TheTVDB can fail to log anyone in for days without harm. */
+const RENEW_LOGIN_MS = 20 * DAY_MS;
+/** How long to fail at once after a login failed, instead of waiting for the next one to. */
+const LOGIN_PAUSE_MS = 60 * 1000;
+
+const LOGIN_KEY = "tvdb-login";
+
+const storedLoginSchema = z.object({
+  token: z.string().min(1),
+  /** In milliseconds since 1970. */
+  receivedAt: z.int(),
+  /** Identifies the key that it was made with, without giving it away. */
+  key: z.string(),
+  /** The same for the user's own key, if TheTVDB rejected that one. */
+  rejectedKey: z.string().optional(),
+});
+
+interface Login extends z.infer<typeof storedLoginSchema> {
+  isStored: boolean;
+  /** To be renewed whatever its age. */
+  isDue: boolean;
+}
+
 /** TheTVDB can't be used at all, so there is no point in looking up other shows. */
 export class TVDBLoginError extends UpstreamError {}
 
@@ -36,12 +68,19 @@ export class TVDB {
   private readonly pin?: string;
   private customKeyRejected = false;
   private noTranslationsUntil = 0;
-  private token?: string;
+  private hasWarned = false;
+  private current?: Login;
+  private hasLoaded = false;
   private loginPromise?: Promise<string>;
+  /** `until` is by a clock that nobody can set. */
+  private failedLogin?: { error: Error; until: number };
+  private timer?: NodeJS.Timeout;
 
+  /** @param kv Where the login is kept, so that a restart doesn't need a new one. */
   constructor(
     credentials: { apiKey?: string; pin?: string } = {},
-    options: Partial<UpstreamOptions> = {}
+    options: Partial<UpstreamOptions> = {},
+    private readonly kv?: KeyValueStore
   ) {
     this.customKey = credentials.apiKey;
     this.pin = credentials.pin;
@@ -52,6 +91,24 @@ export class TVDB {
       maxConcurrent: 8,
       ...options,
     });
+  }
+
+  /** Renew the login in the background from time to time, once there is one. */
+  start(): void {
+    void this.keepLogin();
+    this.timer = setInterval(() => void this.keepLogin(), HOUR_MS).unref();
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+  }
+
+  /**
+   * Try to log in again although it has just failed. For what the user does, who
+   * can wait for it, and may know that TheTVDB works again.
+   */
+  allowLogin(): void {
+    this.failedLogin = undefined;
   }
 
   /**
@@ -165,15 +222,15 @@ export class TVDB {
         expectedStatus,
       });
 
-    const token = this.token ?? (await this.login());
+    const token = this.knownToken() ?? (await this.login());
     try {
       return await get(token);
     } catch (error) {
       if (!isUnauthorized(error)) throw error;
     }
     // Another request may have renewed the login in the meantime.
-    if (this.token === token) this.token = undefined;
-    const renewed = this.token ?? (await this.login());
+    if (this.current?.token === token) this.current = undefined;
+    const renewed = this.knownToken() ?? (await this.login());
     try {
       return await get(renewed);
     } catch (error) {
@@ -182,48 +239,129 @@ export class TVDB {
     }
   }
 
+  private knownToken(): string | undefined {
+    this.loadLogin();
+    return this.current && ageOf(this.current) < LOGIN_LIFETIME_MS ? this.current.token : undefined;
+  }
+
+  /** Only once, so that a stored login that was refused is not used again. */
+  private loadLogin(): void {
+    if (this.hasLoaded) return;
+    this.hasLoaded = true;
+    let stored: z.infer<typeof storedLoginSchema> | undefined;
+    try {
+      stored = this.kv?.get(LOGIN_KEY, storedLoginSchema);
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      console.warn(`Logging in to TheTVDB again. ${error.message}`);
+    }
+    if (!stored) return;
+    const own = this.customKey && identify(this.customKey, this.pin);
+    const isFallback = own !== undefined && stored.rejectedKey === own;
+    if (stored.key !== (own && !isFallback ? own : identify(DEFAULT_TVDB_API_KEY))) return;
+    this.customKeyRejected = isFallback;
+    // The user's own key may work by now.
+    this.current = { ...stored, isStored: true, isDue: isFallback };
+  }
+
+  /** Never rejects, because nobody waits for it. */
+  private async keepLogin(): Promise<void> {
+    this.loadLogin();
+    const login = this.current;
+    if (!login) return;
+    if (!login.isStored) this.storeLogin(login);
+    if (!login.isDue && ageOf(login) < RENEW_LOGIN_MS) return;
+    try {
+      await this.login(true);
+    } catch (error) {
+      // The old one still works, and the next try is in an hour.
+      if (!(error instanceof UpstreamError)) {
+        console.error(`Renewing the login to TheTVDB failed: ${describeUnexpected(error)}`);
+      }
+    }
+  }
+
+  private storeLogin(login: Login): void {
+    const { token, receivedAt, key, rejectedKey } = login;
+    const value = { token, receivedAt, key, rejectedKey };
+    login.isStored = this.kv?.setIfPossible(LOGIN_KEY, value, LOGIN_LIFETIME_MS) ?? true;
+  }
+
   /**
    * Get a login token, which is good for one month.
    *
-   * Concurrent callers share one login. It is forgotten once it settles, so a
-   * failed login can be retried by a later request.
+   * Concurrent callers share one login. After it failed, later ones fail at once
+   * for a while, since each would only wait for the same.
    */
-  private login(): Promise<string> {
-    this.loginPromise ??= this.requestLogin().finally(() => {
-      this.loginPromise = undefined;
-    });
+  private login(isRenewal = false): Promise<string> {
+    if (this.loginPromise) return this.loginPromise;
+    const { failedLogin } = this;
+    if (failedLogin && performance.now() < failedLogin.until) {
+      return Promise.reject(failedLogin.error);
+    }
+    this.loginPromise = this.requestLogin(isRenewal)
+      .then((login) => {
+        this.failedLogin = undefined;
+        this.current = login;
+        this.storeLogin(login);
+        return login.token;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error) this.failedLogin = { error, until: performance.now() + LOGIN_PAUSE_MS };
+        throw error;
+      })
+      .finally(() => {
+        this.loginPromise = undefined;
+      });
     return this.loginPromise;
   }
 
-  private async requestLogin(): Promise<string> {
-    if (this.customKey && !this.customKeyRejected) {
+  /** @param isRenewal In the background, which also tries a rejected key again. */
+  private async requestLogin(isRenewal: boolean): Promise<Login> {
+    const request = async (apikey: string, pin?: string) => ({
+      token: await this.requestToken(apikey, pin, isRenewal),
+      receivedAt: Date.now(),
+      key: identify(apikey, pin),
+      isStored: false,
+      isDue: false,
+    });
+    if (this.customKey && (isRenewal || !this.customKeyRejected)) {
       try {
-        return await this.requestToken(this.customKey, this.pin);
+        const login = await request(this.customKey, this.pin);
+        this.customKeyRejected = false;
+        return login;
       } catch (error) {
         if (!isUnauthorized(error)) throw error;
         this.customKeyRejected = true;
-        console.warn(
-          `TVDB rejected the configured TVDB_API_KEY${
-            this.pin ? " (or TVDB_PIN)" : ""
-          }; falling back to the built-in key. Set a valid ${
-            this.pin ? "TVDB_API_KEY and TVDB_PIN or remove them" : "TVDB_API_KEY or remove it"
-          }.`
-        );
+        this.warnAboutKey();
       }
     }
-    return this.requestToken(DEFAULT_TVDB_API_KEY);
+    const rejectedKey = this.customKey && identify(this.customKey, this.pin);
+    return { ...(await request(DEFAULT_TVDB_API_KEY)), rejectedKey };
+  }
+
+  private warnAboutKey(): void {
+    if (this.hasWarned) return;
+    this.hasWarned = true;
+    console.warn(
+      `TVDB rejected the configured TVDB_API_KEY${
+        this.pin ? " (or TVDB_PIN)" : ""
+      }; falling back to the built-in key. Set a valid ${
+        this.pin ? "TVDB_API_KEY and TVDB_PIN or remove them" : "TVDB_API_KEY or remove it"
+      }.`
+    );
   }
 
   /** @throws TVDBLoginError, with upstreamStatus 401 if the key was rejected. */
-  private async requestToken(apikey: string, pin?: string): Promise<string> {
+  private async requestToken(apikey: string, pin: string | undefined, isUnreported: boolean): Promise<string> {
     try {
       const reply = await this.client.request("/login", {
         method: "POST",
         body: { apikey, pin },
         repeatable: true,
+        isUnreported,
       });
-      this.token = this.client.parse(tvdbLoginSchema, reply).data.token;
-      return this.token;
+      return this.client.parse(tvdbLoginSchema, reply).data.token;
     } catch (error) {
       if (!(error instanceof UpstreamError)) throw error;
       throw loginError(
@@ -235,6 +373,13 @@ export class TVDB {
     }
   }
 }
+
+/** The clock may have been set back since. */
+const ageOf = ({ receivedAt }: Login) => Math.abs(Date.now() - receivedAt);
+
+/** Tells keys apart without storing them. */
+const identify = (apiKey: string, pin?: string) =>
+  createHash("sha256").update(JSON.stringify([apiKey, pin ?? null])).digest("base64url");
 
 function isUnauthorized(error: unknown): error is UpstreamError {
   return error instanceof UpstreamError && error.upstreamStatus === 401;

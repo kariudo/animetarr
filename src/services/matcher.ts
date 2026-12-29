@@ -215,6 +215,16 @@ export class Matcher {
   }
 
   /**
+   * The series and movies that the matcher has found for a show, as far as it has
+   * looked them up. Also those that have just expired, since the user can still
+   * look at them. The guesses from an outage are not among them.
+   */
+  async found(show: AnichartMedia): Promise<Pick<MatchCandidate, "target" | "title">[]> {
+    await this.services.idMap.ready();
+    return this.services.cache.get(show.id, this.inputsOf(show), Date.now() - DAY_MS)?.candidates ?? [];
+  }
+
+  /**
    * What a show is matched to, as far as that is known without asking TheTVDB or
    * Radarr. Call this once the mapping is ready.
    */

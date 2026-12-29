@@ -38,6 +38,8 @@ export interface UpstreamRequest {
   priority?: Priority;
   /** An error with this status is an answer, and not a problem of the service. */
   expectedStatus?: number;
+  /** Leave the outcome out of the status, because nobody needs the answer yet. */
+  isUnreported?: boolean;
 }
 
 /**
@@ -80,15 +82,16 @@ export class UpstreamClient {
     request: UpstreamRequest,
     allowUnchanged = false
   ): Promise<Reply> {
+    const report = request.isUnreported ? undefined : this.options.onResult;
     try {
       const reply = await this.attempt(path, request, allowUnchanged);
-      this.options.onResult?.();
+      report?.();
       return reply;
     } catch (error) {
       if (error instanceof UpstreamError) {
         const isExpected =
           request.expectedStatus !== undefined && error.upstreamStatus === request.expectedStatus;
-        this.options.onResult?.(isExpected ? undefined : error);
+        report?.(isExpected ? undefined : error);
       }
       throw error;
     }
