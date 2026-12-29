@@ -68,6 +68,7 @@ export class SuggestionReview {
 
   /** The rest of a double click must not hit what the next show has in the same place, such as "Add". */
   protected readonly isSettling = signal(false);
+  private pressedAt = -Infinity;
 
   constructor() {
     const id = computed(() => this.queue.current()?.media.id);
@@ -96,8 +97,13 @@ export class SuggestionReview {
     );
   }
 
-  protected dismiss(): void {
-    this.queue.dismiss();
+  /** For the buttons. Does nothing for the rest of a double click. */
+  protected press({ detail }: MouseEvent, move: "skip" | "dismiss" | "goBack"): void {
+    // The number of clicks, so none if a key was pressed.
+    const isTooSoon = performance.now() - this.pressedAt < DOUBLE_MS;
+    if (detail > 0 && isTooSoon) return;
+    this.pressedAt = performance.now();
+    this.queue[move]();
   }
 
   protected onKey(event: KeyboardEvent): void {
@@ -115,7 +121,7 @@ export class SuggestionReview {
         this.queue.goBack();
         break;
       case "n":
-        if (!this.queue.isAdded()) this.dismiss();
+        if (!this.queue.isAdded()) this.queue.dismiss();
         break;
       default:
         return;

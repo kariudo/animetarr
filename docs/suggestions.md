@@ -1,6 +1,6 @@
 # How suggestions work
 
-Animetarr can tell how well each show of a season fits what you have in Sonarr and Radarr. It is off until you turn it on with the preference `suggestions`, for now only through [the API](api.md#suggestions).
+Animetarr can tell how well each show of a season fits what you have in Sonarr and Radarr. It is off until you turn it on in the settings, or with the preference `suggestions` of [the API](api.md#suggestions).
 
 It counts, and nothing more: there is no machine learning and no other service. Nothing about your library is sent anywhere, except that AniList is asked about shows by their ids. A library tells what you have added, and not what you liked. The scores and reasons mean no more than that.
 
@@ -31,6 +31,12 @@ AniList is asked what those are like: their genres, tags, studio and source (suc
 So a sequel has at least 75, and what it is like decides the order of several. Only direct relations count, as AniList has them. If a show continues something that was not found in your library, its score is lowered by 30 % instead.
 
 An announced show often has only genres and no tags yet, so its score says less. It gets better as AniList learns more.
+
+## What the UI shows
+
+The score is a number to sort by, not a chance that you will like a show. So the UI only has three levels: "fits your library very well" from 75, "well" from 60, and "a bit" above 50. A show with 50 or less, or without a reason, is listed without a note and is not among those that you can go through.
+
+While AniList is still asked, the UI looks every 30 seconds how far that is, and less often if nothing changes. The order of a list that you are looking at only changes when you press "Sort again".
 
 ## The reasons
 

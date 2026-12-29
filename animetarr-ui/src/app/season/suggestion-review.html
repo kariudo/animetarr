@@ -25,7 +25,7 @@
         [show]="show"
         (corrected)="corrected.emit($event)"
         (block)="block.emit(show)"
-        (dismiss)="dismiss()"
+        (dismiss)="queue.dismiss()"
       />
     }
   </div>
@@ -52,19 +52,21 @@
   <div class="actions" role="group" aria-label="Decide">
     @if (queue.current()) {
       @if (!queue.isAdded()) {
-        <button matButton="outlined" type="button" aria-keyshortcuts="N" (click)="dismiss()">Not for me</button>
+        <button matButton="outlined" type="button" aria-keyshortcuts="N" (click)="press($event, 'dismiss')">Not for me</button>
       }
-      <button #next [matButton]="queue.isAdded() ? 'filled' : 'outlined'" type="button" aria-keyshortcuts="ArrowRight" (click)="queue.skip()">
+      <button #next [matButton]="queue.isAdded() ? 'filled' : 'outlined'" type="button" aria-keyshortcuts="ArrowRight" (click)="press($event, 'skip')">
         {{ queue.isAdded() ? "Next" : "Skip for now" }}
       </button>
     }
     @if (queue.hasStarted()) {
-      <button #back matButton type="button" aria-keyshortcuts="ArrowLeft" (click)="queue.goBack()">
+      <button #back matButton type="button" aria-keyshortcuts="ArrowLeft" (click)="press($event, 'goBack')">
         Back<span class="cdk-visually-hidden"> to the last one</span>
       </button>
     }
   </div>
-  <p class="keys">Keys: <kbd>→</kbd> skip, <kbd>←</kbd> back, <kbd>N</kbd> not for me</p>
+  @if (queue.current()) {
+    <p class="keys">Keys: <kbd>→</kbd> skip, <kbd>←</kbd> back, <kbd>N</kbd> not for me</p>
+  }
 } @else if (isReady()) {
   <div class="done">
     <mat-icon svgIcon="search-off" aria-hidden="true" />
