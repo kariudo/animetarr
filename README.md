@@ -56,6 +56,8 @@ You need Docker with Compose, and Sonarr.
 
 To update, run `docker compose pull` and then `docker compose up -d`.
 
+To try changes before they are released, use `kariudo/animetarr:beta` instead of `latest`. It is updated with every change, and can break. [Make a backup](#backing-up-and-restoring) first: `latest` can't always open a database that a beta has changed. To go back, you then restore the backup, or wait for the next release.
+
 <details>
 <summary>Without Compose</summary>
 
