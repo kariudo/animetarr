@@ -17,6 +17,7 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import type { CorrectedShow } from "@api";
 
+import { AcceptMatch } from "./accept-match";
 import { Browse } from "./browse";
 import { nameOf } from "./heading";
 import { SeasonStore } from "./season-store";
@@ -37,11 +38,13 @@ const DOUBLE_MS = 500;
   host: {
     role: "region",
     "aria-labelledby": "suggestions-heading",
-    "[class.settling]": "isSettling()",
+    "[class.settling]": "isSettling() || acceptMatch.isSettling()",
     "(keydown)": "onKey($event)",
   },
 })
 export class SuggestionReview {
+  /** Accepting a match makes the card lower, so the buttons below it move up. */
+  protected readonly acceptMatch = inject(AcceptMatch);
   protected readonly browse = inject(Browse);
   protected readonly queue = inject(SuggestionQueue);
   private readonly store = inject(SeasonStore);

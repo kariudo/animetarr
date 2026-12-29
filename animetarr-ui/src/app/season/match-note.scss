@@ -1,6 +1,8 @@
+// The card sets the color of the line and of the background.
 :host {
   display: block;
   container-type: inline-size;
+  border-top: 1px solid var(--line);
   font-size: 0.8125rem;
   line-height: 1.4;
   color: var(--mat-sys-on-surface-variant);
@@ -22,50 +24,54 @@ a {
   color: var(--mat-sys-on-surface);
 }
 
-// Has the same place for the button whether it is open or not.
-.box {
-  padding: 5px 6px 5px 10px;
-  border: 1px solid var(--app-line);
-  border-radius: 12px;
-  background: var(--app-match-panel);
-}
-
-.warn .head > mat-icon {
+:host(.warn) .row > mat-icon {
   color: var(--app-warn);
 }
 
-.error .head > mat-icon,
-.error .label {
+:host(.error) .row > mat-icon,
+:host(.error) .label {
   color: var(--mat-sys-error);
 }
 
-.head {
+// The buttons stay at the top, where they are, when a long title gets more lines.
+.row {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px 8px 14px;
+
+  > mat-icon {
+    margin-top: 9px;
+  }
 }
 
-.what {
+.text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
-  font-weight: 600;
-  color: var(--mat-sys-on-surface);
+  min-height: 36px;
+}
 
-  // The panel has all of it.
-  &:has(.title) {
+// In one line, in which only the title gets shorter.
+.cut {
+  display: flex;
+  white-space: pre;
+
+  a {
+    min-width: 0;
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   .label {
-    font-weight: 400;
-    color: var(--mat-sys-on-surface-variant);
+    margin-right: 0.3em;
   }
 }
 
-.season {
-  white-space: nowrap;
+.alone {
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
 }
 
 .sure {
@@ -73,7 +79,7 @@ a {
   flex: none;
   align-items: center;
   min-height: 28px;
-  margin-left: auto;
+  margin: 4px 0;
   padding: 0 4px 0 10px;
   // Only seen in forced colors.
   border: 1px solid transparent;
@@ -91,7 +97,7 @@ a {
     border-color: currentColor;
   }
 
-  // It points down, and up while the panel is open.
+  // It points down, and up while the reasons are shown.
   mat-icon {
     transform: rotate(90deg);
   }
@@ -101,18 +107,6 @@ a {
   }
 }
 
-.body {
-  display: grid;
-  gap: 6px;
-  padding: 2px 4px 5px 0;
-}
-
-ul {
-  margin: 0;
-  padding-left: 16px;
-  overflow-wrap: anywhere;
-}
-
 .actions {
   --mat-button-filled-container-height: 36px;
   --mat-button-outlined-container-height: 36px;
@@ -120,69 +114,52 @@ ul {
   --mat-button-outlined-horizontal-padding: 18px;
 
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: 8px;
-  margin-top: 4px;
+  margin-left: auto;
 }
 
-// Without a match there is only one thing to do, which fits next to the text.
-@container (min-width: 300px) {
-  .bare {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 12px;
-
-    .body {
-      display: contents;
-    }
-
-    .reason {
-      grid-column: 1;
-      margin-bottom: 4px;
-    }
-
-    .actions {
-      grid-area: 1 / 2 / span 2;
-      margin: 4px;
-    }
-  }
+ul {
+  margin: 0;
+  padding: 0 16px 12px 56px;
+  overflow-wrap: anywhere;
 }
 
-// The guess and the button don't fit on one line.
-@container (max-width: 359px) {
-  .head:has(.sure) {
+// The text first, and then the buttons, which share the width.
+@container (max-width: 559px) {
+  .row {
     flex-wrap: wrap;
-    row-gap: 2px;
+    gap: 4px 8px;
+    padding: 6px 12px 10px;
+  }
 
-    .what {
-      flex: 1 0 calc(100% - 24px);
-    }
-
-    // Next to the button, on two lines if it has to.
-    .season {
-      flex: 1 1 0;
-      min-width: 0;
-      white-space: normal;
-    }
-
-    // The icon and the button say it too, and the title needs the room.
-    .what:has(.title) .label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+  .text {
+    flex: 1 1 0;
   }
 
   .actions {
-    --mat-button-filled-horizontal-padding: 12px;
-    --mat-button-outlined-horizontal-padding: 12px;
+    flex: 1 0 100%;
+    margin: 0;
 
     button {
-      flex: 1 0 auto;
+      flex: 1 1 0;
+      min-width: 0;
     }
+  }
+
+  ul {
+    padding: 0 12px 12px 30px;
+  }
+}
+
+// The icon and the button say it too, and the title needs the room.
+@container (max-width: 359px) {
+  .cut .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -190,7 +167,16 @@ ul {
 @media (pointer: coarse) {
   .sure {
     min-height: 40px;
+    margin: 0;
     border-radius: 20px;
+  }
+
+  .text {
+    min-height: 40px;
+  }
+
+  .row > mat-icon {
+    margin-top: 11px;
   }
 
   .actions {

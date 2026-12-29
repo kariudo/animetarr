@@ -37,7 +37,6 @@ type App = Awaited<ReturnType<typeof openSeason>>;
 
 /** Open the dialog of the first show. */
 async function openDialog(app: App, answer: CandidatesResult, button = "Fix match of Frieren") {
-  await app.openPanels();
   app.find(button)?.focus();
   await app.click(button);
   // For a certain match, it is in a menu.
@@ -143,7 +142,6 @@ describe("fixing a match", () => {
       });
     async function searchFirst(type: "text" | "url" | "number", button: string) {
       const app = await openSeason([show(1, "Frieren", doubtful(9))]);
-      await app.openPanels();
       await app.click(button);
       const suggestions = await app.requestOf("/matches/1/candidates");
       (await search(app, "x")).flush(answer(type, "x"));

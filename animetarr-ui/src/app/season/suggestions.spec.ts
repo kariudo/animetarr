@@ -217,6 +217,22 @@ describe("going through them", () => {
     app.http.expectNone("/series");
   });
 
+  it("ignores the rest of a double click on Accept, since its buttons move up then", async () => {
+    const app = await openSeason({ path: `${PAGE}?suggestions=all`, shows: [rated(show(2, "Good", doubtful(7, "Good", 1)), 80)] });
+    const isBlocked = () => ["app-suggestion-review", ".sources"].map((one) => app.query(one)?.classList.contains("settling"));
+    const pastDoubleClick = () => new Promise((resolve) => setTimeout(resolve, 520));
+    await pastDoubleClick();
+    await settle();
+    expect(isBlocked()).toEqual([false, false]);
+    await app.click("Accept Good, season 1, for Good");
+    (await app.requestOf({ url: "/matches/2?unless-decided=true", method: "PUT" })).flush(show(2, "Good", matched(7, "Good")));
+    await settle();
+    expect(isBlocked()).toEqual([true, true]);
+    await pastDoubleClick();
+    await settle();
+    expect(isBlocked()).toEqual([false, false]);
+  });
+
   it("doesn't ask about a show that was left before the dialog was loaded", async () => {
     let loaded = (): void => undefined;
     const app = await openSeason({

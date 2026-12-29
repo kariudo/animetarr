@@ -62,7 +62,7 @@ h1 {
   }
 }
 
-// The cards have just changed their places by themselves.
+// It may have just moved under the pointer.
 .settling {
   pointer-events: none;
 }

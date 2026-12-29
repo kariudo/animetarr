@@ -104,10 +104,8 @@ const TINTED = ["app-warn-surface", "app-error-surface"];
 /** Cards without a certain match, and what they say about it. */
 const MATCH = [
   "app-missing-card",
-  "app-doubtful-card",
-  "app-match-panel on app-missing-card",
-  "app-match-panel on app-doubtful-card",
-  "app-match-panel on app-card",
+  "app-missing-note",
+  "app-doubtful-note",
 ];
 
 /** The colors of texts, and what they are on. They need a contrast of 4.5. */

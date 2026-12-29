@@ -11,6 +11,8 @@ article {
   min-height: 284px;
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
+  // The second one is for the note on the match, which not every card has.
+  grid-template-rows: 1fr auto;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -22,17 +24,34 @@ article {
   }
 }
 
+// The height of the upper part is set then, so what is left is for the note.
+.held {
+  grid-template-rows: auto 1fr;
+}
+
+// Below the cover and the text alike.
+app-match-note {
+  grid-column: 1 / -1;
+  background: var(--app-quiet-surface);
+}
+
 // So that a glance down the page finds what is left to do. The note on the match says it too.
 .missing-match {
   --line: var(--app-missing-line);
 
   background: var(--app-missing-card);
+
+  app-match-note {
+    background: var(--app-missing-note);
+  }
 }
 
 .doubtful {
   --line: var(--app-doubtful-line);
 
-  background: var(--app-doubtful-card);
+  app-match-note {
+    background: var(--app-doubtful-note);
+  }
 }
 
 .cover {
@@ -48,14 +67,14 @@ article {
     position: absolute;
     inset: 0;
     width: 100%;
-    // In a taller card, the color continues below the picture. So it hardly
-    // changes when a panel opens in another card of the row.
-    height: min(100%, 340px);
+    // In a very tall card, the color continues below the picture.
+    height: min(100%, 420px);
     object-fit: cover;
   }
 }
 
 .details {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -229,8 +248,8 @@ h2:focus-visible .title {
   p {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: var(--lines);
-    line-clamp: var(--lines);
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
     overflow: hidden;
     overflow-wrap: anywhere;
   }
@@ -353,10 +372,6 @@ footer {
   article {
     grid-template-columns: 38cqw minmax(0, 1fr);
     min-height: 60cqw;
-  }
-
-  .cover img {
-    height: min(100%, 420px);
   }
 
   .details {

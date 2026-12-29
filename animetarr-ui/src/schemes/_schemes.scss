@@ -160,9 +160,9 @@ $mocha: (
   // Not from the red of a warning, which would look like an error.
   --app-missing-line: color-mix(in srgb, #{map.get($latte, yellow)} 60%, #{map.get($latte, surface0)});
   --app-missing-card: color-mix(in srgb, #{map.get($latte, yellow)} 5%, #{map.get($latte, base)});
+  --app-missing-note: color-mix(in srgb, #{map.get($latte, yellow)} 7%, #{map.get($latte, base)});
   --app-doubtful-line: color-mix(in srgb, #{map.get($latte, yellow)} 30%, #{map.get($latte, surface0)});
-  --app-doubtful-card: color-mix(in srgb, #{map.get($latte, yellow)} 2%, #{map.get($latte, base)});
-  --app-match-panel: var(--app-card);
+  --app-doubtful-note: color-mix(in srgb, #{map.get($latte, yellow)} 5%, #{map.get($latte, base)});
   --app-error-surface: color-mix(in srgb, #{map.get($latte, red)} 10%, #{map.get($latte, base)});
   --app-error-notice: #{map.get($latte, red)};
   --app-on-error-notice: #{map.get($latte, base)};
@@ -178,7 +178,7 @@ $mocha: (
 
   // It has the least contrast of the dark ones, above all on a card without a match.
   --mat-sys-outline: #{map.get($frappe, overlay2)};
-  --app-match-panel: color-mix(in srgb, #{map.get($frappe, text)} 3%, transparent);
+  --app-missing-note: color-mix(in srgb, #{map.get($frappe, peach)} 10%, #{map.get($frappe, base)});
 }
 
 [data-theme="catppuccin-macchiato"] {

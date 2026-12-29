@@ -19,7 +19,6 @@ async function openSeason(shows: ShowResult[], query = "") {
   const app = await openApp(`/dashboard/2026/fall${query}`);
   (await app.requestOf("/seasons/2026/fall")).flush(season(shows));
   await settle();
-  await app.openPanels();
   return app;
 }
 
@@ -81,7 +80,6 @@ describe("accepting a guess", () => {
     await app.click(label("Special", "specials"));
     expect((await saving(app, 1)).request.body).toMatchObject({ season: 0 });
     await app.click("Movies 1");
-    await app.openPanels();
     await app.click("Accept On TMDB, a movie, for A Movie");
     expect((await saving(app, 2)).request.body).toEqual({ state: "matched", kind: "movie", tmdbId: 5 });
   });
@@ -159,18 +157,19 @@ describe("accepting a guess", () => {
 describe("working through those that need review", () => {
   const list = () => openSeason([guess(1, "A"), guess(2, "B"), guess(3, "C")], "?view=review&sort=title");
 
-  it("has the panels open from the start, but not in the whole list", async () => {
-    const isOpen = () => [...document.querySelectorAll("app-match-note .sure")].map((button) => button.ariaExpanded);
-    const app = await openApp("/dashboard/2026/fall?view=review");
-    (await app.requestOf("/seasons/2026/fall")).flush(season([guess(1, "A"), guess(2, "B")]));
-    await settle();
-    expect(isOpen()).toEqual(["true", "true"]);
+  it("shows the reasons for a guess when asked", async () => {
+    const app = await list();
+    const reasons = () => app.query("app-match-note ul")?.textContent;
+    expect(reasons()).toBeUndefined();
     await app.click("62% sure that A is A?, season 1");
-    expect(isOpen()).toEqual(["false", "true"]);
-    expect(app.find(label("A"))).toBeUndefined();
-    await app.harness.navigateByUrl("/dashboard/2026/fall");
-    await settle();
-    expect(isOpen()).toEqual(["false", "false"]);
+    expect(reasons()).toContain("The titles differ.");
+    expect(app.find("62% sure that A is A?, season 1")?.ariaExpanded).toBe("true");
+    await app.click(label("A"));
+    (await saving(app, 1)).flush(isAccepted(1, "A"));
+    await app.click("Undo");
+    (await app.requestOf({ url: "/matches/1", method: "PUT" })).flush(guess(1, "A"));
+    await app.shows("“A” is back to its automatic match.");
+    expect(reasons()).toBeUndefined();
   });
 
   it("keeps the cards in their place, and lists the rest when it is opened again", async () => {

@@ -93,11 +93,10 @@
         @if (isSortedByRating()) {
           <app-suggestion-status (updated)="focusHeading()" />
         }
-        <div class="grid" [class.settling]="isSettling()">
+        <div class="grid" [class.settling]="isSettling() || acceptMatch.isSettling()">
           @for (show of cards(); track show.media.id) {
             <app-show-card
               [show]="show"
-              [isReviewing]="browse.options().view === 'review'"
               [withSuggestion]="isSortedByRating() ? 'line' : 'none'"
               (dismiss)="dismiss(show, $event)"
               (corrected)="correct($event)"
@@ -109,7 +108,7 @@
         </div>
       }
       <!-- TheTVDB asks for a link where its data is shown. -->
-      <p class="sources">
+      <p class="sources" [class.settling]="acceptMatch.isSettling()">
         Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a
         >@if (hasMovies()) {&ngsp;and <a target="_blank" rel="noopener" [href]="links.tmdb">TMDB</a>}, shows from
         <a target="_blank" rel="noopener" [href]="links.anilist">AniList</a>
