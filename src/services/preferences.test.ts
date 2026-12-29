@@ -26,6 +26,15 @@ describe("PreferencesStore", () => {
     expect(store.get()).toEqual({ ...DEFAULTS, sort: "title" });
   });
 
+  it("adds what an older version has not stored", () => {
+    const { kv, store } = start();
+    const old = { tab: "music", sort: "title", countries: ["jp", "kr"], hideAdded: true };
+    kv.set("preferences", old);
+    expect(store.get()).toEqual({ ...old, hiddenTabs: [] });
+    kv.set("preferences", { ...old, hiddenTabs: ["music", "manga"] });
+    expect(store.get()).toEqual({ ...old, hiddenTabs: [] });
+  });
+
   it("has the defaults if they can't be read, but says so if they can't be saved", () => {
     const { db, store } = start();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

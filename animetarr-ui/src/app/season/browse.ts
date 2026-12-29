@@ -8,9 +8,9 @@ import { headingOf } from "./heading";
 import { SeasonStore } from "./season-store";
 import {
   arrange,
-  type Condition,
   COUNTRIES,
   countOf,
+  type FilterCondition,
   KINDS,
   type ListOptions,
   POPULARITIES,
@@ -28,12 +28,14 @@ const TYPING_MS = 300;
 export interface Filters extends Pick<ListOptions, "genres" | "score" | "popularity" | "kind" | "view"> {
   /** Also list what still airs from earlier seasons. */
   earlier: boolean;
+  withHidden: boolean;
+  withBlocked: boolean;
 }
 
-/** A filter that is in use. */
+/** A filter that is in use: anything but the search that makes a difference to what is listed. */
 export interface ActiveFilter {
   /** Nothing if it hides no show. */
-  condition?: Exclude<Condition, "tab">;
+  condition?: FilterCondition;
   name: string;
   clear: () => void;
 }
@@ -45,13 +47,19 @@ const NO_FILTERS: Filters = {
   kind: undefined,
   view: undefined,
   earlier: false,
+  withHidden: false,
+  withBlocked: false,
 };
+
+/** Without this filter. There is no empty list of countries. */
+const ALL_COUNTRIES: Country[] = COUNTRIES.map(({ key }) => key);
+const areAll = (countries: readonly Country[]) => countries.length === ALL_COUNTRIES.length;
 
 /**
  * What the user has chosen to see of a season. It is kept in the address, so
  * links and the back button work.
  *
- * The tab, the order, the countries and whether to hide what was added are a
+ * The tab, the order, the countries and whether to list what was added are a
  * matter of taste. They are also remembered on the server, and go into every
  * address that lacks them. The rest is for finding something now: a score that
  * was asked for once would empty the next season, which has none yet.
@@ -72,21 +80,30 @@ export class Browse {
   private written = "";
   private typing?: ReturnType<typeof setTimeout>;
 
+  /** The tabs that the user wants to see, in order. */
+  readonly tabs = computed(() => {
+    const { hiddenTabs } = this.preferences.saved();
+    const shown = TABS.filter(({ key }) => !hiddenTabs.includes(key));
+    return shown.length > 0 ? shown : TABS;
+  });
+  private readonly isShown = (tab: Tab) => this.tabs().some(({ key }) => key === tab);
+
   readonly options = computed(
-    (): ListOptions & Filters => ({
-      ...this.preferences.saved(),
-      ...this.fromAddress().remembered,
-      ...this.fromAddress().filters,
-      query: this.query(),
-    }),
+    (): ListOptions & Filters => {
+      const { remembered, filters } = this.fromAddress();
+      const wanted = { ...this.preferences.saved(), ...remembered, ...filters, query: this.query() };
+      // The one that was chosen last, or linked to, may be hidden by now.
+      return { ...wanted, tab: this.isShown(wanted.tab) ? wanted.tab : this.tabs()[0].key };
+    },
     // The address can change without changing what it says.
     { equal: (one, other) => JSON.stringify(one) === JSON.stringify(other) }
   );
 
-  /** Whether it is known what to show, so that nothing changes its place later. */
-  readonly isReady = computed(
-    () => this.preferences.state() !== "loading" || this.missing().length === 0
-  );
+  /**
+   * Whether it is known what to show, so that nothing changes its place later.
+   * An address never says which tabs are hidden.
+   */
+  readonly isReady = computed(() => this.preferences.state() !== "loading");
 
   readonly list = computed(() => arrange(this.store.shows(), this.options(), this.kept()));
 
@@ -137,9 +154,11 @@ export class Browse {
     });
     // Otherwise, going back would show what was remembered last, not what was there.
     effect(() => {
-      if (this.preferences.state() !== "known" || this.missing().length === 0 || this.isLeaving()) return;
-      const all = write({ ...untracked(this.preferences.saved), ...this.fromAddress().remembered });
-      untracked(() => this.go(all, true));
+      const { tab } = this.fromAddress().remembered;
+      const isComplete = this.missing().length === 0 && (!tab || this.isShown(tab));
+      if (this.preferences.state() !== "known" || isComplete || this.isLeaving()) return;
+      const { sort, countries, hideAdded, tab: shown } = untracked(this.options);
+      untracked(() => this.go(write({ tab: shown, sort, countries, hideAdded }), true));
     });
   }
 
@@ -159,22 +178,11 @@ export class Browse {
     this.go(write(change));
   }
 
-  /** Those of the hidden productions that the list has, and those that are only shown for now. */
-  readonly foreign = computed(() => {
-    const { countries } = this.options();
-    const usual = this.preferences.saved().countries;
-    const some = (keys: readonly Country[]) => productionsOf(this.list().countries, keys);
-    const every = COUNTRIES.map(({ key }) => key);
-    return {
-      hidden: some(every.filter((key) => !countries.includes(key))),
-      extra: some(countries.filter((key) => !usual.includes(key))),
-    };
-  });
-
   /** Tabs that only have something from the hidden countries. */
   readonly foreignTabs = computed(() => {
     const { tabs, foreign } = this.list();
-    return TABS.filter(({ key }) => key !== this.options().tab && tabs[key] === 0)
+    return this.tabs()
+      .filter(({ key }) => key !== this.options().tab && tabs[key] === 0)
       .map(({ key }) => ({ tab: key, ...productionsOf(foreign[key]) }))
       .filter(({ count }) => count > 0);
   });
@@ -183,18 +191,27 @@ export class Browse {
   readonly foundElsewhere = computed(() => {
     const { tabs } = this.list();
     const isSearching = this.query().trim() !== "";
-    return TABS.filter(({ key }) => isSearching && key !== this.options().tab && tabs[key] > 0)
+    return this.tabs()
+      .filter(({ key }) => isSearching && key !== this.options().tab && tabs[key] > 0)
       .slice(0, 2)
       .map(({ key, name }) => ({ key, name, count: tabs[key] }));
   });
 
   /**
-   * One click, and only for now: it doesn't change what is remembered. That is
-   * chosen among the filters.
+   * What the search has found in tabs that are turned off, such as "1 short".
+   * Nobody would know why it is missing otherwise. Empty without a search.
    */
-  showForeign(): void {
-    this.go(write({ countries: [...this.options().countries, ...this.foreign().hidden.keys] }));
-  }
+  readonly foundInHiddenTabs = computed(() => {
+    const { tabs, foreign } = this.list();
+    if (this.query().trim() === "") return "";
+    const found = TABS.filter(({ key }) => !this.isShown(key)).flatMap(({ key }) => {
+      if (tabs[key] > 0) return [countOf(tabs[key], key)];
+      const { count, from } = productionsOf(foreign[key]);
+      return count > 0 ? [`${countOf(count, key)} from ${from}`] : [];
+    });
+    if (found.length === 0) return "";
+    return `${together.format(found)}, in ${found.length === 1 ? "a tab" : "tabs"} that you turned off`;
+  });
 
   /** Go to another tab, and show these countries there, which is only for now. */
   visit(tab: Tab, countries: readonly Country[]): void {
@@ -203,30 +220,37 @@ export class Browse {
   }
 
   /**
-   * Show or hide a country from now on. Others that are only shown for now stay
-   * in the list, but are not remembered with it.
+   * Choose a country, or no longer, from now on. Like with the genres, nothing
+   * chosen means all of them. Others that are only shown for now stay in the
+   * list, but are not remembered with it.
    */
   toggleCountry(country: Country): void {
+    const toggle = (chosen: readonly Country[]): Country[] => {
+      if (areAll(chosen)) return [country];
+      const isChosen = chosen.includes(country);
+      const changed = ALL_COUNTRIES.filter((key) => (key === country ? !isChosen : chosen.includes(key)));
+      return changed.length > 0 ? changed : ALL_COUNTRIES;
+    };
     const current = this.options().countries;
     const usual = this.preferences.saved().countries;
-    const isWanted = !current.includes(country);
-    const change = (countries: readonly Country[]) =>
-      isWanted ? [...countries, country] : countries.filter((other) => other !== country);
-    // Something has to be left to remember.
-    if (usual.includes(country) !== isWanted && change(usual).length > 0) {
-      const countries = COUNTRIES.map(({ key }) => key).filter((key) => change(usual).includes(key));
-      this.preferences.change({ countries });
+    const next = toggle(current);
+    if (areAll(current) || areAll(usual) || areAll(next)) this.preferences.change({ countries: next });
+    // Unless nothing would be left to remember.
+    else if (usual.includes(country) !== next.includes(country) && !areAll(toggle(usual))) {
+      this.preferences.change({ countries: toggle(usual) });
     }
-    this.go(write({ countries: change(current) }));
-  }
-
-  hideForeign(): void {
-    this.go(write({ countries: this.preferences.saved().countries }));
+    this.go(write({ countries: next }));
   }
 
   readonly active = computed((): ActiveFilter[] => {
-    const { genres, score, popularity, kind, view, hideAdded, earlier } = this.options();
+    const { countries, genres, score, popularity, kind, view, hideAdded, earlier, withHidden, withBlocked } =
+      this.options();
     const filters: (ActiveFilter | false)[] = [
+      !areAll(countries) && {
+        condition: "countries",
+        name: countries.map((country) => nameOf(COUNTRIES, country)).join(" or "),
+        clear: () => this.prefer({ countries: ALL_COUNTRIES }),
+      },
       view !== undefined && {
         condition: "view",
         name: nameOf(VIEWS, view),
@@ -258,30 +282,44 @@ export class Browse {
         clear: () => this.prefer({ hideAdded: false }),
       },
       earlier && {
-        name: "With earlier seasons",
+        name: "With continuing series",
         clear: () => this.filter({ earlier: false }),
+      },
+      withBlocked && {
+        name: "With blocked shows",
+        clear: () => this.filter({ withBlocked: false }),
+      },
+      withHidden && {
+        name: "With shows you hid",
+        clear: () => this.filter({ withHidden: false }),
       },
     ];
     return filters.filter((filter) => filter !== false);
   });
 
-  /** All but the search and the countries, each of which has its own button. */
+  /** The same as clearing every active one, so none is left. The search has its own button. */
   clearFilters(): void {
-    if (this.options().hideAdded) this.preferences.change({ hideAdded: false });
-    this.go(write({ ...NO_FILTERS, hideAdded: false }));
+    const change = { countries: ALL_COUNTRIES, hideAdded: false };
+    this.preferences.change(change);
+    this.go(write({ ...NO_FILTERS, ...change }));
   }
 
   /** Such as "12 movies". */
   readonly count = computed(() => countOf(this.list().shows.length, this.options().tab));
 
-  private go(queryParams: Params, replaceUrl = false): void {
+  private go(change: Params, replaceUrl = false): void {
+    // An address from before 3.2 is translated once something else is chosen.
+    const old = AWAY_VIEWS.find((view) => view === this.address().get("view"));
+    const queryParams = old ? { view: null, [old]: "show", ...change } : change;
     void this.router.navigate([], { queryParams, queryParamsHandling: "merge", replaceUrl });
   }
 }
 
+const together = new Intl.ListFormat("en");
+
 /** What there is from some countries, in words. */
-function productionsOf(count: Record<Country, number>, keys: readonly Country[] = COUNTRIES.map(({ key }) => key)) {
-  const listed = COUNTRIES.filter(({ key }) => keys.includes(key) && count[key] > 0);
+function productionsOf(count: Record<Country, number>) {
+  const listed = COUNTRIES.filter(({ key }) => count[key] > 0);
   return {
     count: listed.reduce((sum, { key }) => sum + count[key], 0),
     keys: listed.map(({ key }) => key),
@@ -294,6 +332,9 @@ const nameOf = <K extends string>(items: readonly { key: K; name: string }[], ke
 
 const known = <K extends string>(items: readonly { key: K }[], value: string | null): K | undefined =>
   items.find(({ key }) => key === value)?.key;
+
+/** Before 3.2, what is hidden and what is blocked were views of their own. */
+const AWAY_VIEWS = ["hidden", "blocked"] as const;
 
 /** An address can be typed by hand, so what makes no sense in it is ignored. */
 function read(address: ParamMap): { remembered: PreferencesChange; filters: Filters } {
@@ -321,6 +362,8 @@ function read(address: ParamMap): { remembered: PreferencesChange; filters: Filt
       kind: known(KINDS, address.get("kind")),
       view: known(VIEWS, address.get("view")),
       earlier: address.get("earlier") === "show",
+      withHidden: address.get("hidden") === "show" || address.get("view") === "hidden",
+      withBlocked: address.get("blocked") === "show" || address.get("view") === "blocked",
     },
   };
 }
@@ -343,5 +386,7 @@ function write(change: PreferencesChange & Partial<Filters>): Params {
   if ("kind" in change) params["kind"] = change.kind ?? null;
   if ("view" in change) params["view"] = change.view ?? null;
   if (change.earlier !== undefined) params["earlier"] = change.earlier ? "show" : null;
+  if (change.withHidden !== undefined) params["hidden"] = change.withHidden ? "show" : null;
+  if (change.withBlocked !== undefined) params["blocked"] = change.withBlocked ? "show" : null;
   return params;
 }

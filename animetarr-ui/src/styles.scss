@@ -79,6 +79,13 @@ a:not([mat-icon-button], .mdc-button, .home) {
   outline-offset: 2px;
 }
 
+// Material only has a faint halo for it.
+.mat-mdc-slide-toggle .mdc-switch:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+  border-radius: 16px;
+}
+
 // A link and a button would otherwise have their icon at different heights.
 .mat-mdc-icon-button.mat-mdc-button-base {
   display: inline-flex;

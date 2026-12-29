@@ -226,14 +226,16 @@ describe("blocked shows", () => {
   const start = { ...SHOWS[0], blockedBy: { ...by, reason: "The franchise was blocked with this show." } };
   const shows = [start, blocked(SHOWS[1]), SHOWS[2], blocked(SHOWS[3])];
 
-  it("are nowhere but in their own view, with the reason", async () => {
+  it("are only listed if the user asks for them, among the others and with the reason", async () => {
     const app = await openSeason(shows, "?q=piece");
     expect(titles()).toEqual([]);
     expect(app.find("Movies 0")).toBeDefined();
     expect(app.text()).not.toContain("See 1");
     await app.click("Clear the search");
-    await app.click("2 blocked");
-    expect(titles()).toEqual(["One Piece", "One Piece Fan Letter"]);
+    await app.click("Show 2 blocked");
+    expect(titles().sort()).toEqual(["Frieren", "One Piece", "One Piece Fan Letter"]);
+    expect(app.find("Show 2 blocked")?.getAttribute("aria-pressed")).toBe("true");
+    expect(app.find("Remove the filter With blocked shows")).toBeDefined();
     expect(app.text()).toContain('Blocked with ONE PIECE. It is a sequel of "One Piece".');
     // This is where it starts, so that says it all.
     expect(app.text()).not.toContain("was blocked with this show");
@@ -247,13 +249,13 @@ describe("blocked shows", () => {
     await app.click("Show this one anyway: One Piece Fan Letter");
     (await app.requestOf({ url: "/blocks/1/exceptions/2", method: "PUT" })).flush(entry());
     await app.shows("“One Piece Fan Letter” is listed again.");
-    expect(titles()).toEqual(["One Piece"]);
+    expect(titles().sort()).toEqual(["Frieren", "One Piece"]);
     (await app.requestOf(FALL)).flush(season([shows[0], SHOWS[1], SHOWS[2]]));
     await settle();
     await app.click("Undo");
     (await app.requestOf({ url: "/blocks/1/exceptions/2", method: "DELETE" })).flush(entry());
     await app.shows("“One Piece Fan Letter” is blocked with “ONE PIECE” again.");
-    expect(titles()).toHaveLength(2);
+    expect(titles()).toHaveLength(3);
   });
 
   it("are loaded again if they were unblocked somewhere else", async () => {
@@ -265,8 +267,8 @@ describe("blocked shows", () => {
     expect(app.text()).not.toContain("still blocked");
     (await app.requestOf(FALL)).flush(season(SHOWS));
     await settle();
-    expect(titles()).toEqual([]);
-    expect(app.find("2 blocked")).toBeUndefined();
+    expect(titles()).toHaveLength(3);
+    expect(app.find("Show 2 blocked")).toBeUndefined();
   });
 
   it("can all be unblocked, and undoing that brings back the exceptions", async () => {
@@ -276,7 +278,7 @@ describe("blocked shows", () => {
     (await app.requestOf({ url: "/blocks", method: "GET" })).flush({ entries: [entry({ exceptions })] } satisfies BlockList);
     (await app.requestOf({ url: "/blocks/1", method: "DELETE" })).flush(null);
     await app.shows("“ONE PIECE” is no longer blocked.");
-    expect(titles()).toEqual([]);
+    expect(titles()).toEqual(["Frieren"]);
     await app.click("Undo");
     const adding = await app.requestOf({ url: "/blocks", method: "POST" });
     expect(adding.request.body).toEqual({ anilistId: 1 });
