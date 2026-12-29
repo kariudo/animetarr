@@ -76,7 +76,7 @@ describe("accepting a guess", () => {
     await app.click("Add Frieren? (Frieren)");
     (await app.requestOf("/matches/1/candidates")).flush(candidates(open.match));
     await app.shows("What do you want to add?");
-    expect(app.text()).toContain("Then Animetarr keeps looking for it in this series");
+    expect(app.text()).toContain("Animetarr keeps looking for it in this series");
   });
 
   it("is fine with a season that was found at once", async () => {

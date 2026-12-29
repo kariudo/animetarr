@@ -14,16 +14,16 @@ import {
   type ShowMatch,
   type TVDBSeriesDetails,
 } from "../models";
-import { DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
+import { airedSeasons, DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
 import type { IdMap, MappedIds } from "./idMap";
 import type { MatchCache, MatchOverrides } from "./repositories";
 import {
+  compareWithSeries,
   describeShow,
   fromDetails,
   fromSearch,
   hasMainShow,
   isMainShow,
-  isSpinOffByTitle,
   MAX_EXTRA,
   MAX_UNCHECKED,
   MAX_UNKNOWN_SEASON,
@@ -248,7 +248,7 @@ export class Matcher {
   }
 
   /**
-   * The user has just agreed that the season of a match is not known, so it is
+   * The user has just said that the season of a match is not known, so it is
    * only looked for later. The answer then doesn't have to wait for TheTVDB.
    */
   postponeSeason(show: AnichartMedia, series: SeriesTarget): void {
@@ -416,7 +416,8 @@ export class Matcher {
   }
 
   private inputsWithin(show: AnichartMedia, { tvdbId }: SeriesTarget): string {
-    return `${tvdbId}:${this.inputsOf(show)}`;
+    const declined = this.services.overrides.getDeclined(show.id, tvdbId);
+    return `${tvdbId}:${declined.join()}:${this.inputsOf(show)}`;
   }
 
   private lifetimeOf(show: AnichartMedia, { result, confidence }: CachedMatch): number {
@@ -538,35 +539,56 @@ export class Matcher {
     });
   }
 
-  /** Look for the season of a show in one series, by the same rules as for any match. */
+  /** Look for the season of a show in a series that the user chose. */
   private findSeasonIn(show: AnichartMedia, details: TVDBSeriesDetails): CachedMatch {
     const facts = this.describe(show);
-    const ids = this.services.idMap.get(show.id);
-    if (ids?.tvdbId === details.id) {
-      const mapped = fromMapping(facts, ids, details);
-      if (mapped.result?.kind === "series" && mapped.result.season !== null) {
-        return foundIn({ ...mapped.candidates[0], reasons: [CHOSEN_SERIES, ...mapped.reasons] });
-      }
-    }
-    const series = fromDetails(details);
+    const mapped = this.services.idMap.get(show.id);
+    const isMapped = mapped?.tvdbId === details.id;
+    const declined = this.services.overrides.getDeclined(show.id, details.id);
+    // Without their dates nothing speaks for them, but the series still has them.
+    const left = {
+      ...details,
+      episodes: details.episodes.map((one) => (declined.includes(one.seasonNumber) ? { ...one, aired: null } : one)),
+    };
+    const listed = airedSeasons(details);
     const related = this.relationsOf(show, facts).find(({ tvdbId }) => tvdbId === details.id);
-    const scored = scoreSeries(
-      facts,
-      // That it is the right series is settled, whatever its country and genres are.
-      { ...series, country: facts.country, genres: ["anime"] },
-      {
-        evidence: {
-          points: CHOSEN_POINTS,
-          reason: CHOSEN_SERIES,
-          isPartial: false,
-          isSpinOff: related ? related.evidence.isSpinOff : isSpinOffByTitle(facts, series),
-        },
-      }
+    const titles = compareWithSeries(facts, fromDetails(details));
+    const candidates = [
+      ...(isMapped ? fromMapping(facts, mapped, left).candidates : []),
+      scoreInChosen(facts, fromDetails(left), related ? related.evidence.isSpinOff === true : titles.isSpinOff),
+    ];
+    const found = candidates.find(
+      ({ target, confidence }) =>
+        target.kind === "series" &&
+        target.season !== null &&
+        listed.includes(target.season) &&
+        !declined.includes(target.season) &&
+        confidence >= MIN_FOR_SEASON
     );
-    const isLikely =
-      scored.target.kind === "series" && scored.target.season !== null && scored.confidence >= MIN_FOR_SEASON;
-    return isLikely ? foundIn(scored) : NO_SEASON;
+    if (found?.target.kind !== "series") return NO_SEASON;
+    const { season } = found.target;
+    // That the user chose the series doesn't tell why, so something else has to
+    // link the show to it, and its date or number to the season.
+    const isLinked = isMapped || related !== undefined || titles.fits;
+    const byDate = facts.start && findSeason(seasonsOf(left) ?? [], facts.start);
+    const isConfirmed = byDate?.season === season || (facts.season === season && facts.part === undefined);
+    const reasons = found.reasons.includes(CHOSEN_SERIES) ? found.reasons : [CHOSEN_SERIES, ...found.reasons];
+    if (isLinked && isConfirmed) return foundIn({ ...found, reasons });
+    const doubt = isLinked
+      ? "Neither its date nor the number in the title confirms the season."
+      : "But its title is different, and nothing else links the show to the series.";
+    const confidence = Math.min(found.confidence, MAX_UNKNOWN_SEASON);
+    return foundIn({ ...found, confidence, reasons: [...reasons, doubt] });
   }
+}
+
+/** Score the seasons of a series that the user chose, whatever its title, country and genres are. */
+function scoreInChosen(show: ShowFacts, series: SeriesFacts, isSpinOff: boolean): MatchCandidate {
+  return scoreSeries(
+    show,
+    { ...series, country: show.country, genres: ["anime"] },
+    { evidence: { points: CHOSEN_POINTS, reason: CHOSEN_SERIES, isPartial: false, isSpinOff } }
+  );
 }
 
 /** Notices that a service doesn't answer, from the requests of one load. */

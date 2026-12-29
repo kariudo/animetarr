@@ -662,9 +662,9 @@ describe("PUT /matches/:anilistId", () => {
     expect(await put(5, series9(null))).toMatchObject({
       body: { match: { status: "matched", target: { tvdbId: 9, season: null } } },
     });
-    // This one is found at once.
+    // This one was found, and is not to come back.
     expect(await put(1, series9(null))).toMatchObject({
-      body: { match: { status: "matched", method: "override", target: { tvdbId: 9, season: 1 } } },
+      body: { match: { status: "matched", method: "override", target: { tvdbId: 9, season: null } } },
     });
     expect(await put(1, series9(0))).toMatchObject({
       body: { match: { target: { tvdbId: 9, season: 0 } } },
@@ -686,6 +686,40 @@ describe("PUT /matches/:anilistId", () => {
     await put(5, { state: "hidden" });
     expect(await put(5, { state: "unhide" })).toMatchObject(open);
     expect(await remove(5)).toMatchObject({ body: { match: { method: "search" } } });
+  });
+
+  it.each([
+    ["that is certain", { 3: { tvdbId: 9, season: 1 } }, 3, 1],
+    ["that is likely", { 5: { tvdbId: 9, season: 2 } }, 5, 2],
+    ["of a search result", {}, 1, 1],
+  ])("doesn't use or offer a season again %s, once it is said not to be that", async (_, mapping, show, season) => {
+    const dir = mkdtempSync(join(tmpdir(), "animetarr-declined-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const dbPath = join(dir, "test.db");
+    const open = { match: { status: "matched", method: "override", target: { tvdbId: 9, season: null } } };
+    const first = await start({ mapping, dbPath });
+    if (show !== 1) expect(await first.candidates(show)).toMatchObject({ body: { current: { target: { season } } } });
+    expect(await first.put(show, series9(null))).toMatchObject({ body: open });
+    await first.put(show, { state: "hidden" });
+    expect(await first.put(show, { state: "unhide" })).toMatchObject({ body: open });
+    first.db.close();
+
+    const second = await start({ mapping, dbPath });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 40 * 86_400_000 });
+    onTestFinished(() => void vi.useRealTimers());
+    expect((await second.candidates(show)).body).toMatchObject({ current: open.match });
+    // Back to automatic forgets it, and so does choosing the season after all.
+    expect(await second.remove(show)).toMatchObject({ body: { match: { target: { season } } } });
+    await second.put(show, series9(null));
+    await second.put(show, series9(season));
+    expect(second.db.prepare("SELECT value FROM kv WHERE key LIKE 'declined-seasons:%'").all()).toEqual([{ value: "[]" }]);
+  });
+
+  it("says nothing against a season if a match without one is accepted", async () => {
+    const { request, db } = await start();
+    const change = { method: "PUT", body: JSON.stringify(series9(null)) };
+    expect(await request("/matches/1?unless-decided=true", change)).toMatchObject({ status: 200 });
+    expect(db.prepare("SELECT value FROM kv WHERE key LIKE 'declined-seasons:%'").all()).toEqual([]);
   });
 
   it("refuses a series or season that TheTVDB does not have", async () => {

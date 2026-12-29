@@ -109,10 +109,10 @@ describe("a series that the user chose without its season", () => {
   }
 
   it("gets its season once TheTVDB has it, which is looked for once a day", async () => {
-    let series = details(9, "X", first);
+    let series = details(9, "A Show", first);
     const { match, requests, matcher } = choose(() => series);
     expect(await match()).toMatchObject(open);
-    series = details(9, "X", first, ["2025-10-05"], ["2026-10-04"]);
+    series = details(9, "A Show", first, ["2025-10-05"], ["2026-10-04"]);
     expect(await match()).toMatchObject(open);
     expect(requests).toEqual(["#9"]);
     vi.setSystemTime(NOW + DAY + 1);
@@ -134,9 +134,35 @@ describe("a series that the user chose without its season", () => {
   });
 
   it("uses the mapping for the same series", async () => {
-    const { match } = choose(() => details(9, "X", first, [null]), { mapping: { 1: { tvdbId: 9, season: 2 } } });
-    const upcoming = third({ startDate: { year: 2027, month: 4, day: null } });
-    expect(await match(upcoming)).toMatchObject({ status: "matched", target: { season: 2 } });
+    const mapping = { 1: { tvdbId: 9, season: 3 } };
+    const dated = choose(() => details(9, "X", first, [null], ["2026-10-04"]), { mapping });
+    expect(await dated.match(show(1, "Other"))).toMatchObject({ status: "matched", target: { season: 3 } });
+    // The title has the number too.
+    const upcoming = { startDate: { year: 2027, month: 4, day: null } };
+    const { match } = choose(() => details(9, "X", first, [null], [null]), { mapping });
+    expect(await match(third(upcoming))).toMatchObject({ status: "matched", target: { season: 3 } });
+  });
+
+  it("asks if only the mapping, or only a date, speaks for the season", async () => {
+    const upcoming = show(1, "Other", { startDate: { year: 2027, month: 4, day: null } });
+    const mapped = choose(() => details(9, "X", first, [null]), { mapping: { 1: { tvdbId: 9, season: 2 } } });
+    expect(await mapped.match(upcoming)).toMatchObject({ status: "needs-review", confidence: 80, target: { season: 2 } });
+    const dated = choose(() => details(9, "X", first, ["2026-10-04"]));
+    expect(await dated.match(show(1, "Other", { format: "ONA" }))).toMatchObject({ status: "needs-review", target: { season: 2 } });
+  });
+
+  it("doesn't get a season that Sonarr's order doesn't have", async () => {
+    const other = { ...details(9, "A Show", first), defaultSeasonType: 2 };
+    const { match } = choose(() => other, { mapping: { 1: { tvdbId: 9, season: 3 } } });
+    expect(await match()).toMatchObject(open);
+  });
+
+  it("can still get another season than one that it is not", async () => {
+    const series = details(9, "A Show", first, ["2026-10-04"], ["2026-10-06"]);
+    const { match, overrides } = choose(() => series, { mapping: { 1: { tvdbId: 9, season: 2 } } });
+    expect(await match()).toMatchObject({ target: { season: 2 } });
+    overrides.setDeclined(1, 9, [2]);
+    expect(await match()).toMatchObject({ status: "matched", target: { season: 3 } });
   });
 
   it("asks about a season that is only likely, and about specials", async () => {
@@ -159,7 +185,7 @@ describe("a series that the user chose without its season", () => {
     let series: () => ReturnType<typeof details> = down;
     const { match } = choose(() => series());
     expect(await match()).toMatchObject(open);
-    series = () => details(9, "X", first, ["2026-10-04"]);
+    series = () => details(9, "A Show", first, ["2026-10-04"]);
     expect(await match()).toMatchObject({ target: { season: 2 } });
     vi.setSystemTime(NOW + 31 * DAY);
     series = down;

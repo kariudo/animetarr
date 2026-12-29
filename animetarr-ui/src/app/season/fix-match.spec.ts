@@ -112,6 +112,7 @@ describe("fixing a match", () => {
     select.value = "";
     select.dispatchEvent(new Event("change"));
     await settle();
+    expect(app.text()).toContain("Animetarr won't suggest season 1 again");
     await app.click("Use this");
     const request = await app.requestOf({ url: "/matches/1", method: "PUT" });
     expect(request.request.body).toMatchObject({ season: null });

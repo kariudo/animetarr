@@ -131,13 +131,18 @@ export class TextStore {
   }
 }
 
+const declinedKey = (anilistId: number) => `declined-seasons:${anilistId}`;
+const declinedSeasons = z.array(z.object({ tvdbId: id, season: z.int().min(0) }));
+
 /** The user's own decisions, which take precedence over any found match. */
 export class MatchOverrides {
   /** Of what was chosen, and of what was found. */
   readonly texts: TextStore;
+  private readonly kv: KeyValueStore;
 
   constructor(private readonly db: Database) {
     this.texts = new TextStore(db);
+    this.kv = new KeyValueStore(db);
   }
 
   get(anilistId: number): MatchOverride | undefined {
@@ -196,10 +201,27 @@ export class MatchOverrides {
     );
   }
 
+  /** Also forgets which seasons the show is not. */
   delete(anilistId: number): void {
     access(() =>
       this.db.prepare("DELETE FROM match_override WHERE anilist_id = ?").run(anilistId)
     );
+    this.kv.delete(declinedKey(anilistId));
+  }
+
+  /** The seasons of a series that the show is not, as the user said. */
+  getDeclined(anilistId: number, tvdbId: number): number[] {
+    return this.allDeclined(anilistId).flatMap((one) => (one.tvdbId === tvdbId ? [one.season] : []));
+  }
+
+  setDeclined(anilistId: number, tvdbId: number, seasons: number[]): void {
+    const others = this.allDeclined(anilistId).filter((one) => one.tvdbId !== tvdbId);
+    const own = [...new Set(seasons)].sort((a, b) => a - b).map((season) => ({ tvdbId, season }));
+    this.kv.set(declinedKey(anilistId), [...others, ...own]);
+  }
+
+  private allDeclined(anilistId: number) {
+    return this.kv.get(declinedKey(anilistId), declinedSeasons) ?? [];
   }
 }
 
