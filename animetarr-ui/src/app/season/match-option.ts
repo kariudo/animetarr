@@ -1,7 +1,7 @@
 import { Component, computed, input, model, output, signal } from "@angular/core";
 import { MatIconModule } from "@angular/material/icon";
 
-import { type MatchOption, seasonsOf } from "./match-options";
+import { type MatchOption, seasonsOf, suggestedSeason } from "./match-options";
 import { seasonName } from "./show-view";
 
 /** Below this, the percentage of a search result only says that it is another show. */
@@ -66,6 +66,9 @@ const MIN_FIT = 40;
               </select>
             </span>
           </label>
+          @if (season() === null) {
+            <p class="hint">{{ hint() }}</p>
+          }
         }
         @if (one.reasons.length > 0) {
           <ul>
@@ -96,6 +99,14 @@ export class MatchOptionView {
     const status = "status" in candidate ? candidate.status : null;
     const sure = confidence === null || confidence < MIN_FIT ? null : `fits ${Math.round(confidence)}%`;
     return [year, status, sure].filter((fact) => fact !== null).join(" · ");
+  });
+
+  /** What happens if the season is not known. One that is shown now is then not the right one. */
+  protected readonly hint = computed(() => {
+    const shown = suggestedSeason(this.option().candidate);
+    if (shown === null) return "Animetarr keeps looking for it in this series, and uses it once it is certain.";
+    const name = shown === 0 ? "the specials" : `season ${shown}`;
+    return `Animetarr won't suggest ${name} again, but keeps looking for another season in this series.`;
   });
 
   protected setSeason(value: string): void {

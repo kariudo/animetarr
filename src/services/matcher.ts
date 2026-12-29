@@ -14,10 +14,11 @@ import {
   type ShowMatch,
   type TVDBSeriesDetails,
 } from "../models";
-import { DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
+import { airedSeasons, DAY_MS, daysApart, findSeason, seasonsOf, wholeYear } from "./airDates";
 import type { IdMap, MappedIds } from "./idMap";
 import type { MatchCache, MatchOverrides } from "./repositories";
 import {
+  compareWithSeries,
   describeShow,
   fromDetails,
   fromSearch,
@@ -32,6 +33,7 @@ import {
   scoreSeries,
   type SeriesFacts,
   type ShowFacts,
+  type TitleEvidence,
   UNCONFIRMED_EXTRA,
   UNKNOWN_SEASON,
 } from "./scoring";
@@ -89,6 +91,10 @@ const MAX_CANDIDATES = 5;
 const GOOD_ENOUGH = 70;
 /** A candidate below this can't become a match, whatever its episodes say. */
 const MIN_FOR_DETAILS = 35;
+/** For a show in a series that the user chose: as sure as that of its prequel. */
+const CHOSEN_POINTS = 72;
+/** A season that is less likely than this is not worth asking about. */
+const MIN_FOR_SEASON = 70;
 /** An unmatched search result this far below the best one can't win. */
 const WITHIN_REACH = 15;
 
@@ -132,18 +138,29 @@ export class Matcher {
     await this.services.idMap.ready();
     const { overrides } = this.services;
     const decisions = shows.map(({ id }) => overrides.get(id));
-    const others = shows.filter((_, index) => !decisions[index]);
-    for (const [index, decision] of decisions.entries()) {
-      if (decision?.state === "matched") this.texts.refresh(shows[index], decision.target);
-    }
-    const found = await this.matchUndecided(others, signal);
+    const outages = newOutages();
+    const found = await Promise.all(
+      shows.map(async (show, index) => {
+        const decision = decisions[index];
+        if (!decision) return this.matchUndecided(show, outages, signal);
+        const series = openSeries(show, decision);
+        if (series) return this.matchWithin(show, series, outages, signal);
+        if (decision.state === "matched") this.texts.refresh(show, decision.target);
+        return undefined;
+      })
+    );
     // A decision may have been saved or removed while the others were found.
     const isCurrent = shows.every(
       ({ id }, index) => JSON.stringify(overrides.get(id)) === JSON.stringify(decisions[index])
     );
     if (!isCurrent && retries > 0) return this.matchAll(shows, signal, retries - 1);
-    let next = 0;
-    return decisions.map((decision) => (decision ? this.fromOverride(decision) : found[next++]));
+    return shows.map((show, index) => {
+      const match = found[index];
+      if (match) return match;
+      const decision = decisions[index];
+      if (!decision) throw new Error(`AniList ${show.id} was not matched.`);
+      return this.fromOverride(decision);
+    });
   }
 
   private fromOverride(override: MatchOverride): ShowMatch {
@@ -210,8 +227,7 @@ export class Matcher {
    */
   async automatic(show: AnichartMedia, signal?: AbortSignal): Promise<ShowMatch> {
     await this.services.idMap.ready();
-    const [match] = await this.matchUndecided([show], signal);
-    return match;
+    return this.matchUndecided(show, newOutages(), signal);
   }
 
   /**
@@ -221,7 +237,24 @@ export class Matcher {
    */
   async found(show: AnichartMedia): Promise<Pick<MatchCandidate, "target" | "title">[]> {
     await this.services.idMap.ready();
-    return this.services.cache.get(show.id, this.inputsOf(show), Date.now() - DAY_MS)?.candidates ?? [];
+    const { overrides, cache } = this.services;
+    const since = Date.now() - DAY_MS;
+    const series = openSeries(show, overrides.get(show.id));
+    const season = series && cache.getSeason(show.id, this.inputsWithin(show, series));
+    return [
+      ...(season && season.dueAt > since ? season.candidates : []),
+      ...(cache.get(show.id, this.inputsOf(show), since)?.candidates ?? []),
+    ];
+  }
+
+  /**
+   * The user has just said that the season of a match is not known, so it is
+   * only looked for later. The answer then doesn't have to wait for TheTVDB.
+   */
+  postponeSeason(show: AnichartMedia, series: SeriesTarget): void {
+    const inputs = this.inputsWithin(show, series);
+    if (this.services.cache.getSeason(show.id, inputs)) return;
+    this.services.cache.setSeason(show.id, inputs, NO_SEASON, this.lifetimeOf(show, NO_SEASON));
   }
 
   /**
@@ -231,6 +264,8 @@ export class Matcher {
   recall(show: AnichartMedia): ShowMatch | undefined {
     const { overrides, cache, idMap } = this.services;
     const decision = overrides.get(show.id);
+    const series = openSeries(show, decision);
+    if (series) return this.withSeason(series, cache.getSeason(show.id, this.inputsWithin(show, series)));
     if (decision) return this.fromOverride(decision);
     if (show.format === Format.MUSIC) return undefined;
     const known = cache.get(show.id, this.inputsOf(show));
@@ -245,19 +280,53 @@ export class Matcher {
     });
   }
 
-  private matchUndecided(others: AnichartMedia[], signal?: AbortSignal): Promise<ShowMatch[]> {
+  private matchUndecided(show: AnichartMedia, outages: Outages, signal?: AbortSignal): Promise<ShowMatch> {
     // Each show is shared with every load that lists it, whatever else that
     // lists: another route, or the season that it continues from.
-    const outages = newOutages();
-    return Promise.all(
-      others.map((show) =>
-        this.matching.run(
-          `${show.id}:${this.inputsOf(show)}`,
-          (shared) => this.findOne(show, new Asking(outages, shared)),
-          signal
-        )
-      )
+    return this.matching.run(
+      `${show.id}:${this.inputsOf(show)}`,
+      (shared) => this.findOne(show, new Asking(outages, shared)),
+      signal
     );
+  }
+
+  /** The user chose the series, but not the season, so that is looked for now and then. */
+  private matchWithin(
+    show: AnichartMedia,
+    series: SeriesTarget,
+    outages: Outages,
+    signal?: AbortSignal
+  ): Promise<ShowMatch> {
+    const inputs = this.inputsWithin(show, series);
+    return this.matching.run(
+      `${show.id}:${inputs}`,
+      (shared) => this.findWithin(show, series, inputs, new Asking(outages, shared)),
+      signal
+    );
+  }
+
+  private async findWithin(
+    show: AnichartMedia,
+    series: SeriesTarget,
+    inputs: string,
+    asking: Asking
+  ): Promise<ShowMatch> {
+    const { cache, tvdb } = this.services;
+    const known = cache.getSeason(show.id, inputs);
+    let found: CachedMatch | undefined = known;
+    if (!known || known.dueAt <= Date.now()) {
+      try {
+        const details = await new LookUp(tvdb, asking).series(series.tvdbId);
+        found = details ? this.findSeasonIn(show, details) : NO_SEASON;
+        cache.setSeason(show.id, inputs, found, this.lifetimeOf(show, found));
+        this.learnFrom({ ...found, result: series }, asking);
+      } catch (error) {
+        // The series stays what the user chose, with the season from before, if any.
+        if (!(error instanceof UpstreamError)) throw error;
+      }
+    }
+    this.texts.refresh(show, series);
+    return this.withSeason(series, found);
   }
 
   private async findOne(show: AnichartMedia, asking: Asking): Promise<ShowMatch> {
@@ -282,6 +351,20 @@ export class Matcher {
       title: candidates.at(0)?.title ?? null,
       description: this.texts.get(result).description,
     };
+  }
+
+  /** What to list for a series that the user chose. @param known The season, if one was found. */
+  private withSeason(series: SeriesTarget, known: CachedMatch | undefined): ShowMatch {
+    const text = this.texts.get(series);
+    const { result, confidence, reasons, candidates } = known ?? NO_SEASON;
+    if (result?.kind !== "series" || result.season === null) {
+      const reasons = [CHOSEN_SERIES, "Animetarr keeps looking for its season."];
+      return { ...chosen, status: "matched", target: series, ...text, reasons };
+    }
+    // One episode of several among the specials, so that always stays a question.
+    const isCertain = confidence >= this.threshold && result.season !== 0;
+    const status = isCertain ? "matched" : "needs-review";
+    return { method: "override", status, target: result, ...text, confidence, reasons, candidates };
   }
 
   private async findOrRecall(
@@ -330,6 +413,11 @@ export class Matcher {
     // number with the rules for that. Without Radarr, the old matches still hold.
     if (show.format === Format.MOVIE && this.services.radarr) inputs.push(["radarr", 1]);
     return createHash("sha256").update(JSON.stringify(inputs)).digest("base64url").slice(0, 22);
+  }
+
+  private inputsWithin(show: AnichartMedia, { tvdbId }: SeriesTarget): string {
+    const declined = this.services.overrides.getDeclined(show.id, tvdbId);
+    return `${tvdbId}:${declined.join()}:${this.inputsOf(show)}`;
   }
 
   private lifetimeOf(show: AnichartMedia, { result, confidence }: CachedMatch): number {
@@ -420,14 +508,21 @@ export class Matcher {
     facts: ShowFacts,
     lookUp: LookUp
   ): Promise<MatchCandidate | undefined> {
+    for (const { tvdbId, evidence } of this.relationsOf(show, facts)) {
+      const series = await lookUp.series(tvdbId);
+      if (series) return scoreSeries(facts, fromDetails(series), { evidence });
+    }
+    return undefined;
+  }
+
+  /** The series of the shows that it belongs to, the most telling ones first. */
+  private relationsOf(show: AnichartMedia, facts: ShowFacts): { tvdbId: number; evidence: TitleEvidence }[] {
     const { idMap } = this.services;
-    for (const { type, points, verb } of facts.isExtra ? RELATIONS_OF_EXTRAS : RELATIONS) {
+    return (facts.isExtra ? RELATIONS_OF_EXTRAS : RELATIONS).flatMap(({ type, points, verb }) => {
       const others = relatedAnime(show, type);
-      for (const { id, title } of others) {
-        const ids = idMap.get(id);
-        if (ids?.tvdbId === undefined) continue;
-        const series = await lookUp.series(ids.tvdbId);
-        if (!series) continue;
+      return others.flatMap(({ id, title }) => {
+        const { tvdbId } = idMap.get(id) ?? {};
+        if (tvdbId === undefined) return [];
         const name = title?.english ?? title?.romaji ?? title?.native;
         const reason = `It ${verb} ${name ? `"${name}"` : "a show"}, which is part of this series.`;
         // What continues a special is a special too, not the season that starts
@@ -436,15 +531,64 @@ export class Matcher {
           show.format !== Format.TV &&
           others.every((other) => {
             const known = idMap.get(other.id);
-            return known?.tvdbId !== ids.tvdbId || known?.season === 0;
+            return known?.tvdbId !== tvdbId || known?.season === 0;
           });
-        return scoreSeries(facts, fromDetails(series), {
-          evidence: { points, reason, isPartial: false, isSpinOff: type !== "PREQUEL" || isSpecial },
-        });
-      }
-    }
-    return undefined;
+        const isSpinOff = type !== "PREQUEL" || isSpecial;
+        return [{ tvdbId, evidence: { points, reason, isPartial: false, isSpinOff } }];
+      });
+    });
   }
+
+  /** Look for the season of a show in a series that the user chose. */
+  private findSeasonIn(show: AnichartMedia, details: TVDBSeriesDetails): CachedMatch {
+    const facts = this.describe(show);
+    const mapped = this.services.idMap.get(show.id);
+    const isMapped = mapped?.tvdbId === details.id;
+    const declined = this.services.overrides.getDeclined(show.id, details.id);
+    // Without their dates nothing speaks for them, but the series still has them.
+    const left = {
+      ...details,
+      episodes: details.episodes.map((one) => (declined.includes(one.seasonNumber) ? { ...one, aired: null } : one)),
+    };
+    const listed = airedSeasons(details);
+    const related = this.relationsOf(show, facts).find(({ tvdbId }) => tvdbId === details.id);
+    const titles = compareWithSeries(facts, fromDetails(details));
+    const candidates = [
+      ...(isMapped ? fromMapping(facts, mapped, left).candidates : []),
+      scoreInChosen(facts, fromDetails(left), related ? related.evidence.isSpinOff === true : titles.isSpinOff),
+    ];
+    const found = candidates.find(
+      ({ target, confidence }) =>
+        target.kind === "series" &&
+        target.season !== null &&
+        listed.includes(target.season) &&
+        !declined.includes(target.season) &&
+        confidence >= MIN_FOR_SEASON
+    );
+    if (found?.target.kind !== "series") return NO_SEASON;
+    const { season } = found.target;
+    // That the user chose the series doesn't tell why, so something else has to
+    // link the show to it, and its date or number to the season.
+    const isLinked = isMapped || related !== undefined || titles.fits;
+    const byDate = facts.start && findSeason(seasonsOf(left) ?? [], facts.start);
+    const isConfirmed = byDate?.season === season || (facts.season === season && facts.part === undefined);
+    const reasons = found.reasons.includes(CHOSEN_SERIES) ? found.reasons : [CHOSEN_SERIES, ...found.reasons];
+    if (isLinked && isConfirmed) return foundIn({ ...found, reasons });
+    const doubt = isLinked
+      ? "Neither its date nor the number in the title confirms the season."
+      : "But its title is different, and nothing else links the show to the series.";
+    const confidence = Math.min(found.confidence, MAX_UNKNOWN_SEASON);
+    return foundIn({ ...found, confidence, reasons: [...reasons, doubt] });
+  }
+}
+
+/** Score the seasons of a series that the user chose, whatever its title, country and genres are. */
+function scoreInChosen(show: ShowFacts, series: SeriesFacts, isSpinOff: boolean): MatchCandidate {
+  return scoreSeries(
+    show,
+    { ...series, country: show.country, genres: ["anime"] },
+    { evidence: { points: CHOSEN_POINTS, reason: CHOSEN_SERIES, isPartial: false, isSpinOff } }
+  );
 }
 
 /** Notices that a service doesn't answer, from the requests of one load. */
@@ -538,8 +682,30 @@ function isSameSeries(a: MatchCandidate["target"], b?: MatchCandidate["target"])
   return a.kind === "series" && b?.kind === "series" && a.tvdbId === b.tvdbId;
 }
 
+type SeriesTarget = Extract<MatchTarget, { kind: "series" }>;
+
+/** The series that the user chose for a show without saying which season it is. */
+function openSeries({ format }: AnichartMedia, decision: MatchOverride | undefined): SeriesTarget | undefined {
+  if (decision?.state !== "matched" || format === Format.MUSIC) return undefined;
+  const { target } = decision;
+  return target.kind === "series" && target.season === null ? target : undefined;
+}
+
+const CHOSEN_SERIES = "You chose this series.";
+const NO_SEASON: CachedMatch = { result: null, method: "override", confidence: 0, reasons: [], candidates: [] };
+
+const foundIn = (candidate: MatchCandidate): CachedMatch => ({
+  result: candidate.target,
+  method: "override",
+  confidence: candidate.confidence,
+  reasons: candidate.reasons,
+  candidates: [candidate],
+});
+
+const chosen = { confidence: CONFIDENCE.override, method: "override" as const, candidates: [] };
+
 function fromOverride(override: MatchOverride): ShowMatch {
-  const details = { confidence: CONFIDENCE.override, method: "override" as const, candidates: [] };
+  const details = chosen;
   switch (override.state) {
     case "matched":
       return {

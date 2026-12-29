@@ -2,7 +2,6 @@
 // and go back to the automatic match.
 import { HttpError, UpstreamError } from "../errors";
 import {
-  AIRED_ORDER,
   type AnichartMedia,
   type BlockedBy,
   type CandidatesResult,
@@ -24,6 +23,7 @@ import {
   type TVDBSeries,
   type TVDBSeriesDetails,
 } from "../models";
+import { airedSeasons } from "./airDates";
 import type { AniList } from "./anichart";
 import type { Blocks } from "./blocks";
 import type { Matcher } from "./matcher";
@@ -224,8 +224,9 @@ export class Corrections {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       // Someone has decided it since the page was loaded, so that stays.
-      if (unlessDecided && this.services.overrides.get(anilistId)) return this.show(media, signal);
-      const decision = await this.decide(media, change, signal);
+      const current = this.services.overrides.get(anilistId);
+      if (unlessDecided && current && !isSeasonFor(current, change)) return this.show(media, signal);
+      const decision = await this.decide(media, change, signal, unlessDecided);
       if (decision === "automatic") this.services.overrides.delete(anilistId);
       else this.services.overrides.set(anilistId, decision);
       return this.show(media, signal);
@@ -247,7 +248,8 @@ export class Corrections {
   private async decide(
     media: AnichartMedia,
     change: MatchChange,
-    signal: AbortSignal
+    signal: AbortSignal,
+    isAccepted: boolean
   ): Promise<MatchDecision | "automatic"> {
     const { overrides } = this.services;
     const kind = kindOf(media);
@@ -260,6 +262,10 @@ export class Corrections {
           // The description may be missing, and is looked up later.
           const { target, title } = known;
           if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
+          if (target.kind === "series") {
+            if (!isAccepted) await this.decline(media, target);
+            if (target.season === null) this.services.matcher.postponeSeason(media, target);
+          }
           return { state: "matched", target };
         }
         this.services.tvdb.allowLogin();
@@ -281,10 +287,15 @@ export class Corrections {
         if (details.translations) {
           overrides.texts.save(target, { title, description: descriptionOf(details) });
         } else if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
+        if (!isAccepted) await this.decline(media, target, details);
         return { state: "matched", target };
       }
       case "undo":
-        return !current || (current.state === "matched" && isMatchedTo(current.target, change)) ? "automatic" : current;
+        if (!current) return "automatic";
+        if (current.state !== "matched" || !isMatchedTo(current.target, change)) return current;
+        return change.kind === "series" && change.keepSeries
+          ? { state: "matched", target: { kind: "series", tvdbId: change.tvdbId, season: null } }
+          : "automatic";
       case "not-listed":
         return { state: "not-listed", kind };
       case "hidden":
@@ -299,6 +310,28 @@ export class Corrections {
         }
         return current.previous ? { state: "not-listed", kind } : "automatic";
     }
+  }
+
+  /**
+   * Remember which seasons of a series the show is not: those that it had, or
+   * that were suggested, when the user chose that its season is not known. One
+   * that is chosen after all is taken off again.
+   */
+  private async decline(media: AnichartMedia, { tvdbId, season }: SeriesTarget, details?: TVDBSeriesDetails): Promise<void> {
+    const { matcher, overrides } = this.services;
+    const before = overrides.getDeclined(media.id, tvdbId);
+    if (season !== null) {
+      if (before.includes(season)) overrides.setDeclined(media.id, tvdbId, before.filter((one) => one !== season));
+      return;
+    }
+    const found = await matcher.found(media);
+    const shown = [matcher.recall(media)?.target, ...found.map(({ target }) => target)].filter(
+      (target) => target?.kind === "series" && target.tvdbId === tvdbId
+    );
+    // A search result, which the dialog has with a season too.
+    if (shown.length === 0 && details) shown.push(rate(matcher.describe(media), toSeries(details).facts).target);
+    const seasons = shown.flatMap((target) => (target?.kind === "series" ? (target.season ?? []) : []));
+    if (seasons.length > 0) overrides.setDeclined(media.id, tvdbId, [...before, ...seasons]);
   }
 
   /** What the matcher calls the movie, if it is one that it found. */
@@ -573,6 +606,12 @@ function isMatchedTo(
     : target.kind === "series" && target.tvdbId === change.tvdbId && target.season === change.season;
 }
 
+/** Whether a change only adds the season to a series that the user chose without one. */
+function isSeasonFor(current: MatchOverride, change: MatchChange): boolean {
+  if (current.state !== "matched" || current.target.kind !== "series" || current.target.season !== null) return false;
+  return change.state === "matched" && change.kind === "series" && change.tvdbId === current.target.tvdbId;
+}
+
 function isSameTarget(a: MatchTarget, b: MatchTarget): boolean {
   return a.kind === "series"
     ? b.kind === "series" && a.tvdbId === b.tvdbId
@@ -593,17 +632,6 @@ function withLibrary(series: Omit<PickerSeries, "inLibrary">, library: LibraryId
 
 export function kindOf(media: Pick<AnichartMedia, "format">): "series" | "movie" {
   return media.format === Format.MOVIE ? "movie" : "series";
-}
-
-/** The seasons in the order that Sonarr uses, 0 being the specials. */
-export function airedSeasons(details: TVDBSeriesDetails): number[] {
-  const numbers = new Set(
-    details.seasons.filter(({ type }) => type.id === AIRED_ORDER).map(({ number }) => number)
-  );
-  if ((details.defaultSeasonType ?? AIRED_ORDER) === AIRED_ORDER) {
-    for (const { seasonNumber } of details.episodes) numbers.add(seasonNumber);
-  }
-  return [...numbers].sort((a, b) => a - b);
 }
 
 function describeSeasons(seasons: number[]): string {

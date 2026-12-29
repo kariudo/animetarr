@@ -45,8 +45,8 @@ export function matched(tvdbId: number, title: string | null = "On TheTVDB", sea
 }
 
 /** A match that the user chose. */
-export function chosen(tvdbId: number, title = "On TheTVDB"): ShowMatch {
-  const target = { kind: "series", tvdbId, season: 1 } as const;
+export function chosen(tvdbId: number, title = "On TheTVDB", season: number | null = 1): ShowMatch {
+  const target = { kind: "series", tvdbId, season } as const;
   return { status: "matched", target, title, description: null, confidence: 100, method: "override", reasons: [], candidates: [] };
 }
 

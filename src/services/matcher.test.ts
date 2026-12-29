@@ -95,6 +95,112 @@ describe("the user's decisions", () => {
   });
 });
 
+describe("a series that the user chose without its season", () => {
+  const DAY = 86_400_000;
+  const third = (overrides: object = {}) => show(1, "A Show 3", { ...related("PREQUEL", 2, "A Show"), ...overrides });
+  const first = ["2024-10-06"];
+  const open = { status: "matched", method: "override", confidence: 100, target: { tvdbId: 9, season: null } };
+
+  function choose(series: () => ReturnType<typeof details>, options: Parameters<typeof stubMatcher>[0] = {}) {
+    const stub = stubMatcher({ ...options, series });
+    stub.overrides.set(1, { state: "matched", target: { kind: "series", tvdbId: 9, season: null } });
+    const match = async (media = third()) => (await stub.matcher.matchAll([media]))[0];
+    return { ...stub, match };
+  }
+
+  it("gets its season once TheTVDB has it, which is looked for once a day", async () => {
+    let series = details(9, "A Show", first);
+    const { match, requests, matcher } = choose(() => series);
+    expect(await match()).toMatchObject(open);
+    series = details(9, "A Show", first, ["2025-10-05"], ["2026-10-04"]);
+    expect(await match()).toMatchObject(open);
+    expect(requests).toEqual(["#9"]);
+    vi.setSystemTime(NOW + DAY + 1);
+    const found = {
+      status: "matched",
+      method: "override",
+      target: { tvdbId: 9, season: 3 },
+      reasons: ["You chose this series.", "Season 3 started on 2026-10-04, like this show."],
+    };
+    expect(await match()).toMatchObject(found);
+    expect(matcher.recall(third())).toMatchObject(found);
+    expect(requests).toEqual(["#9", "#9"]);
+  });
+
+  it("never leaves the series, whatever the mapping says", async () => {
+    const { match, requests } = choose(() => details(9, "X", first), { mapping: { 1: { tvdbId: 7, season: 1 } } });
+    expect(await match()).toMatchObject(open);
+    expect(requests).toEqual(["#9"]);
+  });
+
+  it("uses the mapping for the same series", async () => {
+    const mapping = { 1: { tvdbId: 9, season: 3 } };
+    const dated = choose(() => details(9, "X", first, [null], ["2026-10-04"]), { mapping });
+    expect(await dated.match(show(1, "Other"))).toMatchObject({ status: "matched", target: { season: 3 } });
+    // The title has the number too.
+    const upcoming = { startDate: { year: 2027, month: 4, day: null } };
+    const { match } = choose(() => details(9, "X", first, [null], [null]), { mapping });
+    expect(await match(third(upcoming))).toMatchObject({ status: "matched", target: { season: 3 } });
+  });
+
+  it("asks if only the mapping, or only a date, speaks for the season", async () => {
+    const upcoming = show(1, "Other", { startDate: { year: 2027, month: 4, day: null } });
+    const mapped = choose(() => details(9, "X", first, [null]), { mapping: { 1: { tvdbId: 9, season: 2 } } });
+    expect(await mapped.match(upcoming)).toMatchObject({ status: "needs-review", confidence: 80, target: { season: 2 } });
+    const dated = choose(() => details(9, "X", first, ["2026-10-04"]));
+    expect(await dated.match(show(1, "Other", { format: "ONA" }))).toMatchObject({ status: "needs-review", target: { season: 2 } });
+  });
+
+  it("doesn't get a season that Sonarr's order doesn't have", async () => {
+    const other = { ...details(9, "A Show", first), defaultSeasonType: 2 };
+    const { match } = choose(() => other, { mapping: { 1: { tvdbId: 9, season: 3 } } });
+    expect(await match()).toMatchObject(open);
+  });
+
+  it("can still get another season than one that it is not", async () => {
+    const series = details(9, "A Show", first, ["2026-10-04"], ["2026-10-06"]);
+    const { match, overrides } = choose(() => series, { mapping: { 1: { tvdbId: 9, season: 2 } } });
+    expect(await match()).toMatchObject({ target: { season: 2 } });
+    overrides.setDeclined(1, 9, [2]);
+    expect(await match()).toMatchObject({ status: "matched", target: { season: 3 } });
+  });
+
+  it("asks about a season that is only likely, and about specials", async () => {
+    // It is dated within three months, and the only one.
+    const { match, matcher } = choose(() => details(9, "X", ["2026-12-23"]));
+    const single = show(1, "Something Else");
+    expect(await match(single)).toMatchObject({ status: "needs-review", method: "override", target: { tvdbId: 9, season: 1 } });
+    // So that accepting it doesn't need TheTVDB.
+    expect(await matcher.found(single)).toMatchObject([{ target: { tvdbId: 9, season: 1 } }]);
+
+    const special = {
+      ...details(9, "X", first),
+      seasons: [0, 1].map((number) => ({ number, type: { id: 1 } })),
+      episodes: [{ seasonNumber: 0, aired: "2026-10-04" }, { seasonNumber: 1, aired: "2024-10-06" }],
+    };
+    expect(await choose(() => special).match()).toMatchObject({ status: "needs-review", target: { season: 0 } });
+  });
+
+  it("stays, with the season from before, while TheTVDB is down", async () => {
+    let series: () => ReturnType<typeof details> = down;
+    const { match } = choose(() => series());
+    expect(await match()).toMatchObject(open);
+    series = () => details(9, "A Show", first, ["2026-10-04"]);
+    expect(await match()).toMatchObject({ target: { season: 2 } });
+    vi.setSystemTime(NOW + 31 * DAY);
+    series = down;
+    expect(await match()).toMatchObject({ status: "matched", target: { season: 2 } });
+  });
+
+  it("is not looked at right after its season was accepted as unknown", async () => {
+    const { match, matcher, requests } = choose(() => details(9, "X", first));
+    matcher.postponeSeason(third(), { kind: "series", tvdbId: 9, season: null });
+    expect(await match()).toMatchObject(open);
+    // Only for the title, in the background.
+    expect(requests.length).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("the mapping", () => {
   const match = async (season: number | undefined, series: ReturnType<typeof details>, media = show(1, "A Show")) =>
     (await stubMatcher({ mapping: { 1: { tvdbId: 9, season } }, series: () => series }).matcher.matchAll([media]))[0];

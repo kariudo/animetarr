@@ -131,6 +131,8 @@ export const matchChangeSchema = z.discriminatedUnion("state", [
       kind: z.literal("series"),
       tvdbId: id,
       season: z.int().min(0).max(999).nullable(),
+      /** Only take back the season, and look for it again in this series. */
+      keepSeries: z.boolean().optional(),
     }),
     z.strictObject({ state: z.literal("undo"), kind: z.literal("movie"), tmdbId: id }),
   ]),

@@ -1,3 +1,4 @@
+import { TestBed } from "@angular/core/testing";
 import type { ShowResult, Status } from "@api";
 import { describe, expect, it, vi } from "vitest";
 
@@ -260,6 +261,20 @@ it("says that it is still working on it", async () => {
     vi.useRealTimers();
   }
   await app.shows("Sonarr is still working on “Frieren, season 2”. That can take a minute or more.");
+});
+
+it("says nothing more once the app is closed", async () => {
+  const app = await openSeason([sequel()]);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    app.find("Add Frieren, season 2")?.click();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    TestBed.resetTestingModule();
+    // It would fail here, or in whatever test runs by then.
+    await vi.advanceTimersByTimeAsync(SLOW_MS);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe("adding a movie", () => {

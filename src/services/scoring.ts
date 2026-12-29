@@ -331,6 +331,12 @@ function scoreTitles(show: ShowFacts, series: SeriesFacts): TitleEvidence {
   return best;
 }
 
+/** What the titles alone say about a series that is known in another way. */
+export function compareWithSeries(show: ShowFacts, series: SeriesFacts): { fits: boolean; isSpinOff: boolean } {
+  const { isPartial, isSpinOff = false } = scoreTitles(show, series);
+  return { fits: !isPartial, isSpinOff };
+}
+
 function sameTitle(kind: TitleKind, isShortened: boolean, name: string): TitleEvidence {
   switch (kind) {
     case "main":

@@ -131,13 +131,18 @@ export class TextStore {
   }
 }
 
+const declinedKey = (anilistId: number) => `declined-seasons:${anilistId}`;
+const declinedSeasons = z.array(z.object({ tvdbId: id, season: z.int().min(0) }));
+
 /** The user's own decisions, which take precedence over any found match. */
 export class MatchOverrides {
   /** Of what was chosen, and of what was found. */
   readonly texts: TextStore;
+  private readonly kv: KeyValueStore;
 
   constructor(private readonly db: Database) {
     this.texts = new TextStore(db);
+    this.kv = new KeyValueStore(db);
   }
 
   get(anilistId: number): MatchOverride | undefined {
@@ -196,10 +201,27 @@ export class MatchOverrides {
     );
   }
 
+  /** Also forgets which seasons the show is not. */
   delete(anilistId: number): void {
     access(() =>
       this.db.prepare("DELETE FROM match_override WHERE anilist_id = ?").run(anilistId)
     );
+    this.kv.delete(declinedKey(anilistId));
+  }
+
+  /** The seasons of a series that the show is not, as the user said. */
+  getDeclined(anilistId: number, tvdbId: number): number[] {
+    return this.allDeclined(anilistId).flatMap((one) => (one.tvdbId === tvdbId ? [one.season] : []));
+  }
+
+  setDeclined(anilistId: number, tvdbId: number, seasons: number[]): void {
+    const others = this.allDeclined(anilistId).filter((one) => one.tvdbId !== tvdbId);
+    const own = [...new Set(seasons)].sort((a, b) => a - b).map((season) => ({ tvdbId, season }));
+    this.kv.set(declinedKey(anilistId), [...others, ...own]);
+  }
+
+  private allDeclined(anilistId: number) {
+    return this.kv.get(declinedKey(anilistId), declinedSeasons) ?? [];
   }
 }
 
@@ -226,6 +248,13 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
+const seasonKey = (anilistId: number) => `open-season:${anilistId}`;
+const foundSeason = z.object({
+  matcher: z.string(),
+  inputs: z.string(),
+  match: cachedMatchSchema.extend({ dueAt: time }),
+});
+
 /**
  * Matches that were found automatically, to be looked up again later. Losing
  * them does no harm, so a database that fails is logged instead of thrown.
@@ -234,6 +263,8 @@ export class MatchCache {
   /** By AniList id. */
   private readonly unwritten: LaterWrites<number>;
   private readonly writes: CacheWrites;
+  /** Has the seasons that were looked for in a series that the user chose. */
+  private readonly kv: KeyValueStore;
 
   /**
    * @param matcher Identifies the rules that produce the matches. Entries made
@@ -245,6 +276,7 @@ export class MatchCache {
     private readonly matcher: string
   ) {
     this.writes = cacheWritesOf(db);
+    this.kv = new KeyValueStore(db);
     this.unwritten = new LaterWrites(
       db,
       `INSERT OR REPLACE INTO match_cache
@@ -300,6 +332,31 @@ export class MatchCache {
     });
   }
 
+  /**
+   * The season that was found in the series that the user chose, apart from the
+   * automatic match, which "Undo" needs. Also given for a while after it is due
+   * to be looked for again, for when TheTVDB can't be reached.
+   */
+  getSeason(anilistId: number, inputs: string): (CachedMatch & { dueAt: number }) | undefined {
+    try {
+      const known = this.kv.get(seasonKey(anilistId), foundSeason);
+      return known?.matcher === this.matcher && known.inputs === inputs ? known.match : undefined;
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      this.writes.reportUnreadable(error);
+      return undefined;
+    }
+  }
+
+  setSeason(anilistId: number, inputs: string, match: CachedMatch, lifetimeMs: number): void {
+    const value: z.infer<typeof foundSeason> = {
+      matcher: this.matcher,
+      inputs,
+      match: { ...match, dueAt: Date.now() + lifetimeMs },
+    };
+    this.kv.cache(seasonKey(anilistId), value, lifetimeMs + SEASON_KEPT_MS);
+  }
+
   /** Unlike the others, this throws if it fails: the old match would come back. */
   delete(anilistId: number): void {
     this.unwritten.delete(anilistId);
@@ -313,6 +370,7 @@ export class MatchCache {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SEASON_KEPT_MS = 30 * DAY_MS;
 /** Enough for three seasons, which have up to three lists each. */
 const MAX_UNWRITTEN_VALUES = 9;
 

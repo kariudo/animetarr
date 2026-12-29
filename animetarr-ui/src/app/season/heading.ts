@@ -2,7 +2,7 @@
 // notices and dialogs, and in the names of buttons.
 import type { CorrectedShow } from "@api";
 
-import { descriptionOf, type ListedShow, needsReview, seasonName, startOf, titleOf } from "./show-view";
+import { descriptionOf, type ListedShow, needsReview, openSeasonName, seasonName, startOf, titleOf } from "./show-view";
 
 /** `isReported` and `detail` are only known for a show in the list. */
 export type Named = Pick<CorrectedShow, "media" | "match"> & Partial<Pick<ListedShow, "isReported" | "detail">>;
@@ -50,7 +50,7 @@ export function headingOf(show: Named): Heading {
   const more = isSeasonUnknown ? main : detail || countedOtherwise(show, number);
   return {
     title,
-    season: isSeasonUnknown ? "Season not known" : known,
+    season: isSeasonUnknown ? openSeasonName(match) : known,
     isSeasonUnknown,
     detail: more === title ? "" : more,
     isDetailRomaji: more !== "" && more === original,

@@ -75,6 +75,17 @@ export function seasonsOf(series: TVDBSeriesDetails): SeasonDates[] | undefined 
     .sort((a, b) => a.number - b.number);
 }
 
+/** The seasons in the order that Sonarr uses, 0 being the specials. */
+export function airedSeasons(details: TVDBSeriesDetails): number[] {
+  const numbers = new Set(
+    details.seasons.filter(({ type }) => type.id === AIRED_ORDER).map(({ number }) => number)
+  );
+  if ((details.defaultSeasonType ?? AIRED_ORDER) === AIRED_ORDER) {
+    for (const { seasonNumber } of details.episodes) numbers.add(seasonNumber);
+  }
+  return [...numbers].sort((a, b) => a - b);
+}
+
 export interface SeasonStart {
   season: number;
   /** When its first episode aired, or the first one after a break. */

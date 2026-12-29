@@ -54,7 +54,7 @@ let nextId = 0;
             matButton="filled"
             type="button"
             disabledInteractive
-            matTooltip="The match is right. This adds nothing yet."
+            [matTooltip]="hint()"
             [disabled]="isSaving()"
             [attr.aria-label]="'Accept ' + guessName() + ', for ' + title()"
             (keydown.enter)="skipRepeated($event)"
@@ -93,6 +93,12 @@ export class MatchNote {
   protected readonly id = `match-reasons-${nextId++}`;
   protected readonly note = computed(() => noteOn(this.show()));
   protected readonly title = computed(() => nameOf(this.show()));
+  protected readonly hint = computed(() => {
+    const guess = this.guess();
+    return guess?.kind === "series" && guess.season === null
+      ? "The series is right. Animetarr keeps looking for the season. This adds nothing yet."
+      : "The match is right. This adds nothing yet.";
+  });
   /** Such as "Frieren, season 2" or "Your Name., a movie". */
   protected readonly guessName = computed(() => {
     const { link } = this.note();
