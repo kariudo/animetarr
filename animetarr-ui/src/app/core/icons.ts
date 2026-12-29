@@ -5,14 +5,12 @@ import { DomSanitizer } from "@angular/platform-browser";
 import add from "../../icons/add.svg" with { loader: "text" };
 import arrowBack from "../../icons/arrow_back.svg" with { loader: "text" };
 import block from "../../icons/block.svg" with { loader: "text" };
-import brightnessAuto from "../../icons/brightness_auto.svg" with { loader: "text" };
 import checkCircle from "../../icons/check_circle.svg" with { loader: "text" };
 import chevronLeft from "../../icons/chevron_left.svg" with { loader: "text" };
 import chevronRight from "../../icons/chevron_right.svg" with { loader: "text" };
 import close from "../../icons/close.svg" with { loader: "text" };
 import cloudDone from "../../icons/cloud_done.svg" with { loader: "text" };
 import cloudOff from "../../icons/cloud_off.svg" with { loader: "text" };
-import darkMode from "../../icons/dark_mode.svg" with { loader: "text" };
 import deleteIcon from "../../icons/delete.svg" with { loader: "text" };
 import edit from "../../icons/edit.svg" with { loader: "text" };
 import event from "../../icons/event.svg" with { loader: "text" };
@@ -23,7 +21,6 @@ import group from "../../icons/group.svg" with { loader: "text" };
 import help from "../../icons/help.svg" with { loader: "text" };
 import info from "../../icons/info.svg" with { loader: "text" };
 import key from "../../icons/key.svg" with { loader: "text" };
-import lightMode from "../../icons/light_mode.svg" with { loader: "text" };
 import coffee from "../../icons/local_cafe.svg" with { loader: "text" };
 import logout from "../../icons/logout.svg" with { loader: "text" };
 import menu from "../../icons/menu.svg" with { loader: "text" };
@@ -70,9 +67,6 @@ const ICONS = {
   "search-off": searchOff,
   settings,
   star,
-  "theme-dark": darkMode,
-  "theme-light": lightMode,
-  "theme-system": brightnessAuto,
   trailer,
   visibility,
   "visibility-off": visibilityOff,

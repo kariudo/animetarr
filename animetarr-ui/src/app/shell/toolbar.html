@@ -33,7 +33,7 @@
 
 <mat-menu #menu="matMenu" xPosition="before">
   <button mat-menu-item type="button" [matMenuTriggerFor]="themeMenu">
-    <mat-icon [svgIcon]="'theme-' + theme.choice()" />Theme
+    <app-theme-swatch matMenuItemIcon [theme]="theme.choice()" />Theme
   </button>
   <a mat-menu-item routerLink="/settings"><mat-icon svgIcon="settings" />Settings</a>
   <button mat-menu-item type="button" (click)="openAbout()">
@@ -46,6 +46,9 @@
 
 <mat-menu #themeMenu="matMenu">
   @for (item of themes; track item.choice) {
+    @if (item.startsGroup) {
+      <mat-divider />
+    }
     <button
       mat-menu-item
       type="button"
@@ -54,7 +57,7 @@
       [class.chosen]="theme.choice() === item.choice"
       (click)="theme.choice.set(item.choice)"
     >
-      <mat-icon [svgIcon]="'theme-' + item.choice" />{{ item.label }}
+      <app-theme-swatch matMenuItemIcon [theme]="item.choice" />{{ item.label }}
     </button>
   }
 </mat-menu>

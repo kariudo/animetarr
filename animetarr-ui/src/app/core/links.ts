@@ -13,4 +13,5 @@ export const LINKS = {
   anilist: "https://anilist.co",
   mapping: "https://github.com/Fribb/anime-lists",
   odbl: "https://opendatacommons.org/licenses/odbl/1-0/",
+  catppuccin: "https://catppuccin.com",
 } as const;
