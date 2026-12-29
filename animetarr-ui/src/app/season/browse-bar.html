@@ -48,8 +48,8 @@
   </div>
   <label class="sort-label" for="sort">Sort by</label>
   <span class="select-box">
-    <select #sort id="sort" (change)="browse.prefer({ sort: sorts[sort.selectedIndex].key })">
-      @for (item of sorts; track item.key) {
+    <select #sort id="sort" (change)="browse.prefer({ sort: browse.sorts()[sort.selectedIndex].key })">
+      @for (item of browse.sorts(); track item.key) {
         <option [value]="item.key" [selected]="item.key === options.sort">{{ item.name }}</option>
       }
     </select>
@@ -102,6 +102,9 @@
     <button type="button" class="link" (click)="browse.filter({ view: 'failed' }); focusFilters()">
       {{ list.views.failed }} not looked up
     </button>
+  }
+  @if (queue.entrance(); as text) {
+    <button type="button" class="link" (click)="browse.openQueue('all')">{{ text }}</button>
   }
   @if (list.shows.length > 0) {
     @for (other of browse.foundElsewhere(); track other.key) {

@@ -1,0 +1,79 @@
+<div class="head">
+  <button mat-button type="button" (click)="browse.openQueue(undefined)">
+    <mat-icon svgIcon="arrow-back" />Back to the list
+  </button>
+  <mat-slide-toggle [checked]="isNewOnly()" (change)="browse.openQueue($event.checked ? 'new' : 'all')">
+    New titles only
+  </mat-slide-toggle>
+</div>
+<h2 #heading id="suggestions-heading" tabindex="-1">
+  Suggestions
+  @if (queue.current()) {
+    <span class="position">{{ queue.position() }} of {{ queue.total() }}</span>
+  }
+</h2>
+<p class="cdk-visually-hidden" role="status">{{ announcement() }}</p>
+
+<app-suggestion-status />
+
+@if (queue.current(); as current) {
+  <div class="slot">
+    <!-- A new card for each show, so that no button of the last one keeps the focus. -->
+    @for (show of [current]; track show.media.id) {
+      <app-show-card
+        withSuggestion="full"
+        [show]="show"
+        (corrected)="corrected.emit($event)"
+        (block)="block.emit(show)"
+        (dismiss)="queue.dismiss()"
+      />
+    }
+  </div>
+}
+
+@if (queue.current() || queue.hasStarted()) {
+  @if (!queue.current()) {
+    <div class="done">
+      <mat-icon svgIcon="check-circle" aria-hidden="true" />
+      <h3>That was all{{ isPreparing() ? " for now" : "" }}</h3>
+      <p>
+        You have gone through the suggestions for {{ season() }}.
+        @if (isPreparing()) {
+          There can be more once they are ready.
+        }
+      </p>
+      @if (queue.skipped(); as count) {
+        <button matButton="outlined" type="button" (click)="queue.startAgain()">
+          Look at the {{ count === 1 ? "one" : count }} you skipped
+        </button>
+      }
+    </div>
+  }
+  <div class="actions" role="group" aria-label="Decide">
+    @if (queue.current()) {
+      @if (!queue.isAdded()) {
+        <button matButton="outlined" type="button" aria-keyshortcuts="N" (click)="press($event, 'dismiss')">Not for me</button>
+      }
+      <button #next [matButton]="queue.isAdded() ? 'filled' : 'outlined'" type="button" aria-keyshortcuts="ArrowRight" (click)="press($event, 'skip')">
+        {{ queue.isAdded() ? "Next" : "Skip for now" }}
+      </button>
+    }
+    @if (queue.hasStarted()) {
+      <button #back matButton type="button" aria-keyshortcuts="ArrowLeft" (click)="press($event, 'goBack')">
+        Back<span class="cdk-visually-hidden"> to the last one</span>
+      </button>
+    }
+  </div>
+  @if (queue.current()) {
+    <p class="keys">Keys: <kbd>→</kbd> skip, <kbd>←</kbd> back, <kbd>N</kbd> not for me</p>
+  }
+} @else if (isReady()) {
+  <div class="done">
+    <mat-icon svgIcon="search-off" aria-hidden="true" />
+    <h3>No suggestions</h3>
+    <p>
+      Nothing {{ isNewOnly() ? "new " : "" }}in {{ season() }} stands out as being like your library, among the tabs and
+      countries that you have chosen and what isn't added yet.
+    </p>
+  </div>
+}

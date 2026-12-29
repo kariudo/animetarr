@@ -20,6 +20,7 @@ import type {
   PreferencesChange,
   PublicKeyCredentialRequestOptionsJSON,
   RenamePasskeyRequest,
+  SeasonResult,
   SeasonsAdded,
   SeriesInSonarr,
   SeriesRemoved,
@@ -66,6 +67,11 @@ export class Api {
   /** For a resource: the season with the shows that still air from earlier ones. */
   static earlierUrl(season: Season): string {
     return `${Api.seasonUrl(season)}?continuing=true`;
+  }
+
+  /** The same as for the resources. @param url From `seasonUrl` or `earlierUrl`. */
+  season(url: string): Observable<SeasonResult> {
+    return this.http.get<SeasonResult>(url, { timeout: TIMEOUT_MS }).pipe(having<SeasonResult>("shows"));
   }
 
   /** For a resource: what a show may be, and what a search finds. */
@@ -185,6 +191,13 @@ export class Api {
 
   removeBlockException(id: number, anilistId: number): Observable<BlockEntry> {
     return this.http.delete<BlockEntry>(`/blocks/${id}/exceptions/${anilistId}`, { timeout: TIMEOUT_MS });
+  }
+
+  /** Remember that a show is not for the user, or no longer. */
+  dismissSuggestion(anilistId: number, isDismissed: boolean): Observable<unknown> {
+    const url = `/suggestions/dismissed/${anilistId}`;
+    const options = { timeout: 10_000 };
+    return isDismissed ? this.http.put(url, {}, options) : this.http.delete(url, options);
   }
 
   /** @param refresh Check again, instead of using a recent result. */

@@ -27,6 +27,8 @@ const TAB_OF: Record<Category, Tab> = {
   music: "music",
 };
 
+export const tabOf = ({ category }: Pick<Media, "category">): Tab => TAB_OF[category];
+
 /** Such as "1 movie" or "12 movies". */
 export function countOf(count: number, tab: Tab): string {
   const { one, many } = TABS.find(({ key }) => key === tab) ?? TABS[0];
@@ -39,6 +41,8 @@ export const SORTS: readonly { key: Sort; name: string }[] = [
   { key: "score", name: "Score" },
   { key: "start", name: "Start date" },
   { key: "title", name: "Title" },
+  // Only offered while suggestions are turned on.
+  { key: "suggested", name: "Suggested" },
 ];
 
 export const COUNTRIES: readonly { key: Country; name: string }[] = [
@@ -216,13 +220,13 @@ const noCountries = (): Record<Country, number> => ({ jp: 0, cn: 0, kr: 0, other
  * Search, filter and sort the shows of a season.
  *
  * @param kept Shows that stay in their place although they were just dealt with,
- * and what they were called then. Otherwise, the next one would move to where
+ * as they were then. Otherwise, the next one would move to where
  * the pointer is.
  */
 export function arrange(
   shows: readonly ListedShow[],
   options: ListOptions,
-  kept: ReadonlyMap<number, string> = new Map()
+  kept: ReadonlyMap<number, ListedShow> = new Map()
 ): Listing {
   const { tab, query, genres, score, popularity, kind, view, hideAdded } = options;
   const isFound = searchFor(query);
@@ -257,7 +261,7 @@ export function arrange(
 
   for (const show of shows) {
     const { media } = show;
-    const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show), away: awayOf(show) };
+    const own = { tab: tabOf(media), country: countryOf(media), view: viewOf(show), away: awayOf(show) };
     // Nothing is to be done about their match, so they are in none of the views.
     const isWanted = view === undefined && (own.away === "hidden" ? options.withHidden : options.withBlocked);
     const isGone = own.away !== undefined && !isWanted;
@@ -301,7 +305,9 @@ export function arrange(
     if ((first === undefined || first === "view") && own.view) listing.views[own.view]++;
     if ((first === undefined || first === "away") && own.away) listing.away[own.away]++;
   }
-  listing.shows.sort(orderBy(options.sort, (show) => kept.get(show.media.id) ?? headingOf(show).title));
+  const order = orderBy(options.sort);
+  const before = (show: ListedShow) => kept.get(show.media.id) ?? show;
+  listing.shows.sort((a, b) => order(before(a), before(b)));
   return { ...listing, genres: [...allGenres].sort() };
 }
 
@@ -330,19 +336,24 @@ const byStart: Order = (a, b) => {
 
 const byPopularity = byMost(({ popularity }) => popularity);
 
+/** The best first. What was dismissed is at the very end, where it can be found again. */
+const rankOf = ({ suggestion }: ListedShow) => (!suggestion ? -1 : suggestion.isDismissed ? -2 : suggestion.score);
+
+/** With the same score, the more popular one comes first. */
+export const bySuggestion: Order = (a, b) => rankOf(b) - rankOf(a) || byPopularity(a, b) || a.media.id - b.media.id;
+
 const ORDER: Record<Exclude<Sort, "title">, Order> = {
   popularity: byPopularity,
   trending: byMost(({ trending }) => trending),
   score: byMost(scoreOf),
   start: byStart,
-  suggested: (a, b) => (b.suggestion?.score ?? -1) - (a.suggestion?.score ?? -1),
+  suggested: bySuggestion,
 };
 
-/** @param nameOf What a show is called in the list. */
-function orderBy(sort: Sort, nameOf: (show: ListedShow) => string): Order {
+function orderBy(sort: Sort): Order {
   const names = new Map<ListedShow, string>();
   const name = (show: ListedShow) => {
-    const known = names.get(show) ?? nameOf(show);
+    const known = names.get(show) ?? headingOf(show).title;
     names.set(show, known);
     return known;
   };

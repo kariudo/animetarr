@@ -96,6 +96,12 @@ let nextId = 0;
           <button mat-button type="button" (click)="isOpen.set(false); fix.emit()">
             <mat-icon svgIcon="edit" />{{ isCertain() ? "Change match" : "Fix match" }}
           </button>
+          @if (show().suggestion; as suggestion) {
+            <button mat-button type="button" (click)="isOpen.set(false); dismiss.emit(!suggestion.isDismissed)">
+              <mat-icon [svgIcon]="suggestion.isDismissed ? 'refresh' : 'close'" />
+              {{ suggestion.isDismissed ? "Suggest it again" : "Not for me, don't suggest it" }}
+            </button>
+          }
           @if (show().match.status !== "hidden") {
             <button mat-button type="button" (click)="isOpen.set(false); hide.emit()">
               <mat-icon svgIcon="visibility-off" />Hide this show
@@ -132,6 +138,8 @@ export class MatchMenu {
   readonly fix = output();
   readonly hide = output();
   readonly block = output();
+  /** The user said that it is not to be suggested, or that it is again. */
+  readonly dismiss = output<boolean>();
   /** To remove the whole series from Sonarr. */
   readonly remove = output();
   /** To read what AniList says about the season. */

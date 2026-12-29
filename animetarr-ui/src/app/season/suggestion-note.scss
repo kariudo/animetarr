@@ -1,0 +1,115 @@
+:host {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Otherwise the card would have a gap for it.
+:host(.none) {
+  display: none;
+}
+
+p {
+  margin: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 24px;
+}
+
+// Without a box, so that it doesn't look like the note on the match.
+button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--mat-sys-on-surface);
+  }
+
+  @media (pointer: coarse) {
+    min-height: 40px;
+  }
+}
+
+.main {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.label {
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+}
+
+.more {
+  flex: none;
+}
+
+mat-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: -4px;
+  // It points down, and up while the reasons are open.
+  transform: rotate(90deg);
+}
+
+[aria-expanded="true"] mat-icon {
+  transform: rotate(-90deg);
+}
+
+// One to three bars, each higher than the last.
+.level {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+
+  span {
+    box-sizing: border-box;
+    width: 4px;
+    height: 5px;
+    border: 1px solid var(--mat-sys-on-surface-variant);
+    border-radius: 1px;
+
+    &:nth-child(2) {
+      height: 9px;
+    }
+
+    &:nth-child(3) {
+      height: 13px;
+    }
+
+    &.on {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-primary);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .level .on {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+}
+
+ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}

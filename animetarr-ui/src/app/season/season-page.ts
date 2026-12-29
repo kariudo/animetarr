@@ -34,11 +34,15 @@ import { AddShow } from "./add-show";
 import { Browse } from "./browse";
 import { BrowseBar } from "./browse-bar";
 import { DataWarning } from "./data-warning";
+import { Dismissals } from "./dismissals";
 import { nameOf } from "./heading";
 import { NoMatches } from "./no-matches";
 import { SeasonStore } from "./season-store";
 import { ShowCard } from "./show-card";
 import type { ListedShow } from "./show-view";
+import { SuggestionQueue } from "./suggestion-queue";
+import { SuggestionReview } from "./suggestion-review";
+import { SuggestionStatus } from "./suggestion-status";
 
 /** Only longer if AniList or TheTVDB makes it wait. */
 const SLOW_MS = 8000;
@@ -75,10 +79,12 @@ const CARDS_AT_ONCE = 24;
     MatProgressBarModule,
     NoMatches,
     ShowCard,
+    SuggestionReview,
+    SuggestionStatus,
     SupportPrompt,
     Toolbar,
   ],
-  providers: [Browse, SeasonStore],
+  providers: [Browse, SeasonStore, SuggestionQueue],
   templateUrl: "./season-page.html",
   styleUrls: ["./season-page.scss", "./banner.scss"],
 })
@@ -88,15 +94,18 @@ export class SeasonPage {
   private readonly document = inject(DOCUMENT);
   private readonly blocking = inject(Blocking);
   private readonly addShow = inject(AddShow);
+  private readonly dismissals = inject(Dismissals);
   protected readonly connections = inject(Connections);
   protected readonly store = inject(SeasonStore);
   protected readonly browse = inject(Browse);
+  private readonly queue = inject(SuggestionQueue);
 
   /** From the URL, which is the only place where the season is kept. */
   readonly year = input.required<string>();
   readonly season = input.required<string>();
 
   private readonly cardList = viewChildren(ShowCard);
+  private readonly review = viewChild(SuggestionReview);
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
   protected readonly links = LINKS;
@@ -108,7 +117,14 @@ export class SeasonPage {
   protected readonly isFarAhead = computed(() => isFarAhead(this.current()));
   /** AniList allows few requests, so a new season sometimes waits for a minute. */
   protected readonly isSlow = signal(false);
-  protected readonly shows = computed(() => this.browse.list().shows);
+  /** Whether the page has one suggestion after the other instead of the list. */
+  protected readonly isInQueue = computed(() => this.browse.options().queue !== undefined);
+  protected readonly isSortedByRating = computed(() => !this.isInQueue() && this.browse.options().sort === "suggested");
+  protected readonly shows = computed(() => {
+    if (!this.isInQueue()) return this.browse.list().shows;
+    const current = this.queue.current();
+    return current ? [current] : [];
+  });
   /**
    * A phone needs most of a second for a few hundred cards. So after a choice
    * the first ones appear at once, and the others right after them.
@@ -146,7 +162,7 @@ export class SeasonPage {
       case "loading":
         return `Loading ${this.label()}…${this.isSlow() ? " This can take a minute or two." : ""}`;
       case "ready":
-        return `${this.label()}: ${this.browse.count()}.`;
+        return this.isInQueue() ? "" : `${this.label()}: ${this.browse.count()}.`;
       default:
         // The page has an alert or a heading for these.
         return "";
@@ -172,8 +188,10 @@ export class SeasonPage {
       this.store.changeBlocks(change);
       // Its card may have left, and the next one is what the user would look at then.
       const nearest = at < 0 ? [] : [...before.slice(at), ...before.slice(0, at).reverse()];
-      this.whenFocusIsLost(() => this.focusFirst(nearest));
+      if (this.isInQueue()) this.review()?.regainFocus();
+      else this.whenFocusIsLost(() => this.focusFirst(nearest));
     });
+    effect(() => this.store.isSortedByRating.set(this.isSortedByRating()));
     effect(() => this.store.withEarlier.set(this.browse.options().earlier));
     effect(() => {
       const isShown = this.store.state() === "ready" && !this.store.libraryError();
@@ -227,10 +245,18 @@ export class SeasonPage {
     if (before && show.match.status === "matched") this.browse.keep(before);
     this.store.apply(show);
     if (!before) return;
+    if (this.isInQueue()) this.review()?.regainFocus();
     // Its card has left the list, and the focus with it.
-    if (!find()) this.focusHeading();
+    else if (!find()) this.focusHeading();
     // The button that was pressed may have been replaced.
     else this.whenFocusIsLost(() => this.cardOf(id)?.focusMatch());
+  }
+
+  /** Its card stays where it is, although such shows are at the end. */
+  protected dismiss(show: ListedShow, isDismissed: boolean): void {
+    this.browse.keep(show);
+    if (isDismissed) void this.dismissals.dismiss(show);
+    else this.dismissals.set(show, false);
   }
 
   /** Ask what to block of the franchise of a show. */

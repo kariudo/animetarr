@@ -220,3 +220,21 @@ export function missingFrom({ match, inLibrary, librarySeason, libraryMovie }: I
       return "";
   }
 }
+
+/** How well a show fits the library. In words, since the score is no probability. */
+export interface FitLevel {
+  /** From 1 to 3. */
+  level: number;
+  label: string;
+}
+
+/**
+ * Nothing if the library doesn't speak for the show. 50 is one that is neither
+ * closer to the library than most nor further from it.
+ */
+export function fitOf({ suggestion }: Pick<ListedShow, "suggestion">): FitLevel | undefined {
+  if (!suggestion || suggestion.isDismissed || suggestion.score <= 50 || suggestion.reasons.length === 0) return undefined;
+  if (suggestion.score >= 75) return { level: 3, label: "Fits your library very well" };
+  if (suggestion.score >= 60) return { level: 2, label: "Fits your library well" };
+  return { level: 1, label: "Fits your library a bit" };
+}

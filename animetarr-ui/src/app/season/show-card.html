@@ -36,6 +36,7 @@
             (fix)="fix()"
             (hide)="acceptMatch.hide(show())"
             (block)="block.emit()"
+            (dismiss)="dismiss.emit($event)"
             [isInSonarr]="isInSonarr()"
             [removalProblem]="addShow.removalProblem(show())"
             (remove)="removeSeries.open(show())"
@@ -75,6 +76,10 @@
       <app-block-note [show]="show()" />
     } @else if (!isCertain()) {
       <app-match-note [show]="show()" [isReviewing]="isReviewing()" (fix)="fix()" />
+    }
+
+    @if (withSuggestion() !== "none" && !show().blockedBy) {
+      <app-suggestion-note [show]="show()" [isFull]="withSuggestion() === 'full'" />
     }
 
     <div class="description">

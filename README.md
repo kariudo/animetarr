@@ -14,7 +14,7 @@ Animetarr lists the anime of every season, past, current or announced, and adds 
 ![A season with its shows, tabs and filters](./.assests/season.webp)
 
 - **[Quick start](#quick-start)** · [Settings](#settings) · [Upgrading](#upgrading-from-2x) · [Troubleshooting](#troubleshooting)
-- **Using it:** [Adding shows](#adding-shows) · [Finding shows](#finding-shows) · [Movies and Radarr](#movies-and-radarr) · [Correcting a match](#correcting-a-match) · [Blocking a franchise](#blocking-a-franchise) · [Themes](#themes)
+- **Using it:** [Adding shows](#adding-shows) · [Finding shows](#finding-shows) · [Suggestions](#suggestions) · [Movies and Radarr](#movies-and-radarr) · [Correcting a match](#correcting-a-match) · [Blocking a franchise](#blocking-a-franchise) · [Themes](#themes)
 - **Running it:** [Keeping your data](#keeping-your-data) · [Backups](#backing-up-and-restoring) · [HTTPS](#https-and-reverse-proxies) · [Passkeys](#passkeys) · [Home Assistant](#home-assistant-and-other-dashboards)
 - **More:** [API for scripts](docs/api.md) · [How matching works](docs/matching.md) · [Development](docs/development.md) · [Where the data comes from](#where-the-data-comes-from)
 
@@ -132,6 +132,14 @@ The search looks at every title, in any language. You can sort by popularity, tr
 Above the shows is every filter in use, with a button to remove it, and how many shows of the tab they hide. The number on **Filters** counts the same ones, and "Clear filters" removes all of them, also the country.
 
 The tab, the order, the countries, "Show added" and the tabs that you have turned off are remembered on the server, so they are the same on all your devices. Everything but the tabs that are off is also in the address, so you can bookmark or share a search.
+
+### Suggestions
+
+Animetarr can tell which shows of a season are like the anime in your Sonarr and Radarr. Turn on "Suggest shows" in the settings. The first time, it takes a few minutes until they are ready. What is in your library only says what was added, not what you liked, so take it as a hint. AniList is only sent the AniList ids of your anime. [How suggestions work](docs/suggestions.md) has the details.
+
+- **Suggested** in "Sort by" lists the best first. A line on the card says why, such as "Sequel to …" or "Like 45 others in your library", and opens the other reasons.
+- **Go through … suggestions** above the shows has one show at a time, from all tabs that are turned on and the countries that you chose. Add it, say **Not for me**, or skip it for now. "Back" returns to the last one and takes "Not for me" back. "New titles only" leaves out sequels and spin-offs, which are otherwise often at the top.
+- A show that is not for you stays in the list, at the end when it is sorted by "Suggested". The button with three dots has "Suggest it again".
 
 ### Movies and Radarr
 
