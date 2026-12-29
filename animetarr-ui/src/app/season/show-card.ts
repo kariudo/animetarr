@@ -30,6 +30,7 @@ import { MatchMenu } from "./match-menu";
 import { MatchNote } from "./match-note";
 import { RemoveSeries } from "./remove-series";
 import { ShowDialogs } from "./show-dialogs";
+import { SuggestionNote } from "./suggestion-note";
 import {
   categoryLabel,
   factsOf,
@@ -53,7 +54,7 @@ const COVER_RETRY_MS = [3_000, 15_000, 60_000];
 
 @Component({
   selector: "app-show-card",
-  imports: [BlockNote, MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule],
+  imports: [BlockNote, MatButtonModule, MatchMenu, MatchNote, MatIconModule, MatMenuModule, MatTooltipModule, SuggestionNote],
   templateUrl: "./show-card.html",
   styleUrl: "./show-card.scss",
 })
@@ -73,10 +74,14 @@ export class ShowCard {
   readonly show = input.required<ListedShow>();
   /** Whether the list only has those whose match needs review. */
   readonly isReviewing = input(false);
+  /** Whether to say why it is suggested, in one line or in full. */
+  readonly withSuggestion = input<"none" | "line" | "full">("none");
   /** The user changed its match. */
   readonly corrected = output<CorrectedShow>();
   /** The user wants to block its franchise. */
   readonly block = output();
+  /** The user said that it is not to be suggested, or that it is again. */
+  readonly dismiss = output<boolean>();
 
   protected readonly media = computed(() => this.show().media);
   protected readonly heading = computed(() => headingOf(this.show()));

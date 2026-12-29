@@ -5,7 +5,7 @@ import { RouterLink } from "@angular/router";
 import { Browse } from "./browse";
 import { Chip } from "./chip";
 import { FilterPanel } from "./filter-panel";
-import { SORTS } from "./show-list";
+import { SuggestionQueue } from "./suggestion-queue";
 
 /** The tabs, the search and the order, with the filters behind a button. */
 @Component({
@@ -16,7 +16,7 @@ import { SORTS } from "./show-list";
 })
 export class BrowseBar {
   protected readonly browse = inject(Browse);
-  protected readonly sorts = SORTS;
+  protected readonly queue = inject(SuggestionQueue);
   protected readonly isOpen = signal(false);
 
   /** Whether there are tabs out of sight, on which side. */

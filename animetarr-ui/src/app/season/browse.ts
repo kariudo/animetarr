@@ -4,7 +4,6 @@ import { ActivatedRoute, type ParamMap, type Params, Router } from "@angular/rou
 import type { Country, PreferencesChange, Tab } from "@api";
 
 import { Preferences } from "../core/preferences";
-import { headingOf } from "./heading";
 import { SeasonStore } from "./season-store";
 import {
   arrange,
@@ -30,6 +29,8 @@ export interface Filters extends Pick<ListOptions, "genres" | "score" | "popular
   earlier: boolean;
   withHidden: boolean;
   withBlocked: boolean;
+  /** Go through the suggestions instead of the list, of all shows or only of new titles. */
+  queue?: "all" | "new";
 }
 
 /** A filter that is in use: anything but the search that makes a difference to what is listed. */
@@ -86,6 +87,9 @@ export class Browse {
     const shown = TABS.filter(({ key }) => !hiddenTabs.includes(key));
     return shown.length > 0 ? shown : TABS;
   });
+  /** Off unless the user has turned them on, and then nothing else says that they exist. */
+  readonly isSuggesting = computed(() => this.preferences.saved().suggestions);
+  readonly sorts = computed(() => SORTS.filter(({ key }) => key !== "suggested" || this.isSuggesting()));
   private readonly isShown = (tab: Tab) => this.tabs().some(({ key }) => key === tab);
 
   readonly options = computed(
@@ -93,7 +97,11 @@ export class Browse {
       const { remembered, filters } = this.fromAddress();
       const wanted = { ...this.preferences.saved(), ...remembered, ...filters, query: this.query() };
       // The one that was chosen last, or linked to, may be hidden by now.
-      return { ...wanted, tab: this.isShown(wanted.tab) ? wanted.tab : this.tabs()[0].key };
+      const tab = this.isShown(wanted.tab) ? wanted.tab : this.tabs()[0].key;
+      if (this.isSuggesting()) return { ...wanted, tab };
+      const usual = this.preferences.saved().sort;
+      const sort = [wanted.sort, usual].find((key) => key !== "suggested") ?? "popularity";
+      return { ...wanted, tab, sort, queue: undefined };
     },
     // The address can change without changing what it says.
     { equal: (one, other) => JSON.stringify(one) === JSON.stringify(other) }
@@ -108,7 +116,7 @@ export class Browse {
   readonly list = computed(() => arrange(this.store.shows(), this.options(), this.kept()));
 
   /** Shows that were dealt with, and stay until something else is listed. */
-  private readonly kept = linkedSignal<unknown, ReadonlyMap<number, string>>({
+  private readonly kept = linkedSignal<unknown, ReadonlyMap<number, ListedShow>>({
     source: () => [this.options(), this.store.season()],
     computation: () => new Map(),
   });
@@ -116,7 +124,21 @@ export class Browse {
   /** Leave a show in its place until something else is listed. */
   keep(show: ListedShow): void {
     const { id } = show.media;
-    this.kept.update((kept) => (kept.has(id) ? kept : new Map([...kept, [id, headingOf(show).title]])));
+    this.kept.update((kept) => (kept.has(id) ? kept : new Map([...kept, [id, show]])));
+  }
+
+  /** Whether the list is not in the order of the newest ratings, which waits for the user. */
+  readonly hasNewOrder = computed(() => this.options().sort === "suggested" && this.store.hasNewRatings());
+
+  updateOrder(): void {
+    this.store.useNewRatings();
+    this.kept.set(new Map());
+  }
+
+  /** Go through the suggestions, or back to the list. */
+  openQueue(queue: Filters["queue"]): void {
+    // Only the way there and back is a step for the back button.
+    this.go(write({ queue }), queue !== undefined && this.options().queue !== undefined);
   }
 
   /** What is remembered, but not in the address. */
@@ -154,11 +176,13 @@ export class Browse {
     });
     // Otherwise, going back would show what was remembered last, not what was there.
     effect(() => {
-      const { tab } = this.fromAddress().remembered;
-      const isComplete = this.missing().length === 0 && (!tab || this.isShown(tab));
+      const { remembered, filters } = this.fromAddress();
+      const { tab, sort: order } = remembered;
+      const isOff = !this.isSuggesting() && (order === "suggested" || filters.queue !== undefined);
+      const isComplete = this.missing().length === 0 && (!tab || this.isShown(tab)) && !isOff;
       if (this.preferences.state() !== "known" || isComplete || this.isLeaving()) return;
-      const { sort, countries, hideAdded, tab: shown } = untracked(this.options);
-      untracked(() => this.go(write({ tab: shown, sort, countries, hideAdded }), true));
+      const { sort, countries, hideAdded, queue, tab: shown } = untracked(this.options);
+      untracked(() => this.go(write({ tab: shown, sort, countries, hideAdded, queue }), true));
     });
   }
 
@@ -336,6 +360,8 @@ const known = <K extends string>(items: readonly { key: K }[], value: string | n
 /** Before 3.2, what is hidden and what is blocked were views of their own. */
 const AWAY_VIEWS = ["hidden", "blocked"] as const;
 
+const QUEUES = ["all", "new"] as const;
+
 /** An address can be typed by hand, so what makes no sense in it is ignored. */
 function read(address: ParamMap): { remembered: PreferencesChange; filters: Filters } {
   const listOf = (name: string) => address.get(name)?.split(",").filter(Boolean) ?? [];
@@ -364,6 +390,7 @@ function read(address: ParamMap): { remembered: PreferencesChange; filters: Filt
       earlier: address.get("earlier") === "show",
       withHidden: address.get("hidden") === "show" || address.get("view") === "hidden",
       withBlocked: address.get("blocked") === "show" || address.get("view") === "blocked",
+      queue: QUEUES.find((queue) => queue === address.get("suggestions")),
     },
   };
 }
@@ -388,5 +415,6 @@ function write(change: PreferencesChange & Partial<Filters>): Params {
   if (change.earlier !== undefined) params["earlier"] = change.earlier ? "show" : null;
   if (change.withHidden !== undefined) params["hidden"] = change.withHidden ? "show" : null;
   if (change.withBlocked !== undefined) params["blocked"] = change.withBlocked ? "show" : null;
+  if ("queue" in change) params["suggestions"] = change.queue ?? null;
   return params;
 }

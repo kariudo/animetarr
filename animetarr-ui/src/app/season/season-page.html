@@ -86,19 +86,28 @@
       </div>
     }
     @case ("ready") {
-      <app-browse-bar />
-      <div class="grid">
-        @for (show of cards(); track show.media.id) {
-          <app-show-card
-            [show]="show"
-            [isReviewing]="browse.options().view === 'review'"
-            (corrected)="correct($event)"
-            (block)="block(show)"
-          />
-        } @empty {
-          <app-no-matches [season]="label()" (changed)="focusHeading()" />
+      @if (isInQueue()) {
+        <app-suggestion-review [season]="label()" (corrected)="correct($event)" (block)="block($event)" />
+      } @else {
+        <app-browse-bar />
+        @if (isSortedByRating()) {
+          <app-suggestion-status (updated)="focusHeading()" />
         }
-      </div>
+        <div class="grid">
+          @for (show of cards(); track show.media.id) {
+            <app-show-card
+              [show]="show"
+              [isReviewing]="browse.options().view === 'review'"
+              [withSuggestion]="isSortedByRating() ? 'line' : 'none'"
+              (dismiss)="dismiss(show, $event)"
+              (corrected)="correct($event)"
+              (block)="block(show)"
+            />
+          } @empty {
+            <app-no-matches [season]="label()" (changed)="focusHeading()" />
+          }
+        </div>
+      }
       <!-- TheTVDB asks for a link where its data is shown. -->
       <p class="sources">
         Matched with <a target="_blank" rel="noopener" [href]="links.tvdb">TheTVDB</a

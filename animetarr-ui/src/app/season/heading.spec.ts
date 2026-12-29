@@ -201,12 +201,12 @@ describe("the list", () => {
     show(3, "Alpha", matched(1, "Alpha", 1)),
     { ...show(4, "Gamma", doubtful(4, "Delta")), media: media(4, "Gamma", { synonyms: ["Third"] }) },
   ].map(listed);
-  const ids = (change: Partial<ListOptions>, kept?: ReadonlyMap<number, string>) =>
+  const ids = (change: Partial<ListOptions>, kept?: Parameters<typeof arrange>[2]) =>
     arrange(shows, { ...options, ...change }, kept).shows.map((one) => one.media.id);
 
   it("is sorted by what is shown, except for what was just changed", () => {
     expect(ids({})).toEqual([3, 1, 2, 4]);
-    expect(ids({}, new Map([[1, "Zoku Alpha"]]))).toEqual([3, 2, 4, 1]);
+    expect(ids({}, new Map([[1, listed(show(1, "Zoku Alpha", unmatched))]]))).toEqual([3, 2, 4, 1]);
   });
 
   it("is searched by every title", () => {

@@ -8,6 +8,7 @@
   "/seasons": { "target": "http://localhost:3000" },
   "/series": { "target": "http://localhost:3000" },
   "/status": { "target": "http://localhost:3000" },
+  "/suggestions": { "target": "http://localhost:3000" },
   "/support": { "target": "http://localhost:3000" },
   "/version": { "target": "http://localhost:3000" }
 }
