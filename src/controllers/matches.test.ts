@@ -71,6 +71,8 @@ const SHOWS: Record<number, object> = {
   1: anilistShow(1, "Frieren", { startDate: START }),
   2: anilistShow(2, "Frieren: The Movie", { format: "MOVIE", startDate: START }),
   3: anilistShow(3, "Nothing Like It", { startDate: START }),
+  /** Its season is not on TheTVDB yet. */
+  5: anilistShow(5, "Frieren Season 3", { startDate: { year: 2030, month: 1, day: 5 } }),
 };
 
 const anilist: Respond = ({ body }) => {
@@ -636,7 +638,7 @@ describe("PUT /matches/:anilistId", () => {
     const { put } = await start({
       sonarr: () => ({ json: [{ tvdbId: 9, monitored: true, seasons: known, ...series }] }),
     });
-    expect(await put(1, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
+    expect(await put(5, series9(null))).toMatchObject({ body: { inLibrary: true, librarySeason } });
   });
 
   it("takes back only the match that is meant", async () => {
@@ -657,12 +659,33 @@ describe("PUT /matches/:anilistId", () => {
 
   it("accepts an unknown season, and the specials", async () => {
     const { put } = await start();
+    expect(await put(5, series9(null))).toMatchObject({
+      body: { match: { status: "matched", target: { tvdbId: 9, season: null } } },
+    });
+    // This one is found at once.
     expect(await put(1, series9(null))).toMatchObject({
-      body: { match: { target: { tvdbId: 9, season: null } } },
+      body: { match: { status: "matched", method: "override", target: { tvdbId: 9, season: 1 } } },
     });
     expect(await put(1, series9(0))).toMatchObject({
       body: { match: { target: { tvdbId: 9, season: 0 } } },
     });
+  });
+
+  it("adds a season to the chosen series, and can take only that back", async () => {
+    const { request, put, remove } = await start();
+    const carefully = (change: unknown) =>
+      request("/matches/5?unless-decided=true", { method: "PUT", body: JSON.stringify(change) });
+    const open = { body: { match: { status: "matched", method: "override", target: { tvdbId: 9, season: null } } } };
+    await put(5, series9(null));
+    // Another series is another decision.
+    expect(await carefully({ ...series9(1), tvdbId: 10 })).toMatchObject(open);
+    expect(await carefully(series9(2))).toMatchObject({ body: { match: { target: { season: 2 } } } });
+    const undo = { ...series9(2), state: "undo", keepSeries: true };
+    expect(await put(5, undo)).toMatchObject(open);
+    expect(await put(5, undo)).toMatchObject(open);
+    await put(5, { state: "hidden" });
+    expect(await put(5, { state: "unhide" })).toMatchObject(open);
+    expect(await remove(5)).toMatchObject({ body: { match: { method: "search" } } });
   });
 
   it("refuses a series or season that TheTVDB does not have", async () => {

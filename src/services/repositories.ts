@@ -226,6 +226,13 @@ const cacheRow = cachedMatchSchema
   })
   .transform(({ resolved_at, ...match }) => ({ ...match, resolvedAt: resolved_at }));
 
+const seasonKey = (anilistId: number) => `open-season:${anilistId}`;
+const foundSeason = z.object({
+  matcher: z.string(),
+  inputs: z.string(),
+  match: cachedMatchSchema.extend({ dueAt: time }),
+});
+
 /**
  * Matches that were found automatically, to be looked up again later. Losing
  * them does no harm, so a database that fails is logged instead of thrown.
@@ -234,6 +241,8 @@ export class MatchCache {
   /** By AniList id. */
   private readonly unwritten: LaterWrites<number>;
   private readonly writes: CacheWrites;
+  /** Has the seasons that were looked for in a series that the user chose. */
+  private readonly kv: KeyValueStore;
 
   /**
    * @param matcher Identifies the rules that produce the matches. Entries made
@@ -245,6 +254,7 @@ export class MatchCache {
     private readonly matcher: string
   ) {
     this.writes = cacheWritesOf(db);
+    this.kv = new KeyValueStore(db);
     this.unwritten = new LaterWrites(
       db,
       `INSERT OR REPLACE INTO match_cache
@@ -300,6 +310,31 @@ export class MatchCache {
     });
   }
 
+  /**
+   * The season that was found in the series that the user chose, apart from the
+   * automatic match, which "Undo" needs. Also given for a while after it is due
+   * to be looked for again, for when TheTVDB can't be reached.
+   */
+  getSeason(anilistId: number, inputs: string): (CachedMatch & { dueAt: number }) | undefined {
+    try {
+      const known = this.kv.get(seasonKey(anilistId), foundSeason);
+      return known?.matcher === this.matcher && known.inputs === inputs ? known.match : undefined;
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      this.writes.reportUnreadable(error);
+      return undefined;
+    }
+  }
+
+  setSeason(anilistId: number, inputs: string, match: CachedMatch, lifetimeMs: number): void {
+    const value: z.infer<typeof foundSeason> = {
+      matcher: this.matcher,
+      inputs,
+      match: { ...match, dueAt: Date.now() + lifetimeMs },
+    };
+    this.kv.cache(seasonKey(anilistId), value, lifetimeMs + SEASON_KEPT_MS);
+  }
+
   /** Unlike the others, this throws if it fails: the old match would come back. */
   delete(anilistId: number): void {
     this.unwritten.delete(anilistId);
@@ -313,6 +348,7 @@ export class MatchCache {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SEASON_KEPT_MS = 30 * DAY_MS;
 /** Enough for three seasons, which have up to three lists each. */
 const MAX_UNWRITTEN_VALUES = 9;
 

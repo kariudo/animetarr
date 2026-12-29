@@ -68,11 +68,44 @@ describe("accepting a guess", () => {
     await app.click(label("Frieren", "season not known"));
     const request = await saving(app, 1);
     expect(request.request.body).toMatchObject({ season: null });
-    request.flush(isAccepted(1, "Frieren", null));
-    await app.shows("“Frieren” is matched to “Frieren?”, season not known.");
+    const open = show(1, "Frieren", chosen(101, "Frieren?", null));
+    request.flush(open);
+    await app.shows("“Frieren” is matched to “Frieren?”. Animetarr keeps looking for its season.");
+    expect(app.query("article h2")?.textContent).toContain("Frieren? Season not listed yet");
+    expect(app.query("app-match-note")).toBeNull();
     await app.click("Add Frieren? (Frieren)");
-    (await app.requestOf("/matches/1/candidates")).flush(candidates(isAccepted(1, "Frieren", null).match));
+    (await app.requestOf("/matches/1/candidates")).flush(candidates(open.match));
     await app.shows("What do you want to add?");
+    expect(app.text()).toContain("Then Animetarr keeps looking for it in this series");
+  });
+
+  it("is fine with a season that was found at once", async () => {
+    const app = await openSeason([guess(1, "Frieren", null)]);
+    await app.click(label("Frieren", "season not known"));
+    (await saving(app, 1)).flush(show(1, "Frieren", chosen(101, "Frieren?", 3)));
+    await app.shows("“Frieren” is matched to “Frieren?”, season 3.");
+  });
+
+  it("goes back to the series that was chosen, if only its season was accepted", async () => {
+    const likely = show(1, "Frieren", {
+      status: "needs-review",
+      target: { kind: "series", tvdbId: 101, season: 3 },
+      title: "Frieren?",
+      description: null,
+      confidence: 80,
+      method: "override",
+      reasons: ["You chose this series."],
+      candidates: [],
+    });
+    const app = await openSeason([likely]);
+    await app.click(label("Frieren", "season 3"));
+    (await saving(app, 1)).flush(show(1, "Frieren", chosen(101, "Frieren?", 3)));
+    await app.click("Undo");
+    const undoing = await app.requestOf({ url: "/matches/1", method: "PUT" });
+    expect(undoing.request.body).toEqual({ state: "undo", kind: "series", tvdbId: 101, season: 3, keepSeries: true });
+    undoing.flush(likely);
+    await app.shows("The season of “Frieren” is open again.");
+    expect(app.find(label("Frieren", "season 3"))).toBeDefined();
   });
 
   it("works for the specials and for movies", async () => {

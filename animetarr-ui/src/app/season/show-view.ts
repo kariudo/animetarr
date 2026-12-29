@@ -111,6 +111,10 @@ export const tmdbLink = (tmdbId: number) => `https://www.themoviedb.org/movie/${
 
 export const seasonName = (season: number) => (season === 0 ? "Specials" : `Season ${season}`);
 
+/** For a series without a season. Once the user has chosen it, Animetarr keeps looking for that. */
+export const openSeasonName = (match: ShowMatch) =>
+  match.status === "matched" && match.method === "override" ? "Season not listed yet" : "Season not known";
+
 /** Whether the user has to look at the match before anything is added. */
 export function needsReview({ match, isReported }: Pick<ListedShow, "match" | "isReported">): boolean {
   return match.status === "needs-review" || (isReported && match.status === "matched");
@@ -126,7 +130,7 @@ export interface MatchLink {
   title: string;
   url: string;
   site: "TheTVDB" | "TMDB";
-  /** Such as "season 2", or empty if it is not known. */
+  /** Such as "season 2" or "season not known". Empty for a movie. */
   season: string;
 }
 
@@ -144,7 +148,7 @@ export function matchLinkOf(match: ShowMatch): MatchLink | undefined {
     title: title ?? `TheTVDB ${tvdbId}`,
     url: tvdbLink(tvdbId),
     site: "TheTVDB",
-    season: season === null ? "season not known" : seasonName(season).toLowerCase(),
+    season: (season === null ? openSeasonName(match) : seasonName(season)).toLowerCase(),
   };
 }
 

@@ -153,7 +153,7 @@ Animetarr uses a mapping made by the community, the show's predecessors and a se
 
 A certain match shows the title and season from TheTVDB. The button with three dots has the title on AniList, a link to check the match, the reasons for it, and "Change match". An uncertain one has a footer that says what the show may be, with a link to check it. "73% sure" shows the reasons, and next to it is what you can do:
 
-- **Accept**, if the guess is right. This adds nothing yet, and "Undo" takes it back.
+- **Accept**, if the guess is right. This adds nothing yet, and "Undo" takes it back. If the season is not known yet, you only confirm the series: the card says "Season not listed yet", and Animetarr keeps looking for the season in it. One that is certain is used by itself, and one that is only likely is shown for you to accept. Nothing is added by itself.
 - **Fix match** lets you choose something else: another series that was found, one that you search for by its title, its id or its address on TheTVDB, the right season, or "Not on TheTVDB yet".
 - **Hide this show** in the same place is for one that you don't want to see. "1 hidden by you" above the shows lists it again.
 - **Back to automatic** forgets what you chose.

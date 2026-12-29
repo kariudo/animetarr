@@ -164,12 +164,13 @@ export class MatchMenu {
   });
   protected readonly certainty = computed(() => {
     const { match } = this.show();
-    if (this.isChosen()) return "You chose it.";
+    if (this.isChosen()) return match.status === "matched" ? (match.reasons.at(0) ?? "You chose it.") : "";
     return match.status === "matched" ? `${Math.round(match.confidence)}% sure` : "";
   });
   protected readonly reasons = computed(() => {
     const { match } = this.show();
-    return match.status === "matched" && !this.isChosen() ? match.reasons : [];
+    if (match.status !== "matched") return [];
+    return this.isChosen() ? match.reasons.slice(1) : match.reasons;
   });
 
   protected askToRemove(): void {

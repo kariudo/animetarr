@@ -7,7 +7,7 @@ import { describeError } from "../core/api-error";
 import { Notices } from "../core/notices";
 import { nameOf } from "./heading";
 import { isDecided } from "./mismatches";
-import { type ListedShow, matchLinkOf, noteOn } from "./show-view";
+import { type ListedShow, matchLinkOf, noteOn, seriesOf } from "./show-view";
 
 /** Long enough to notice a mistake. Later, the match can be fixed on the card. */
 const UNDO_MS = 10_000;
@@ -75,13 +75,18 @@ export class AcceptMatch {
     this.settling.set(true);
     this.settlingTimer = setTimeout(() => this.settling.set(false), DOUBLE_MS);
     this.changes.next({ show: accepted, isUndone: false, isFromKeyboard });
-    if (!isSame(accepted.match.target, show.match.target)) {
+    // Its season may have been found at once.
+    const isOpen = guess.kind === "series" && guess.season === null;
+    if (!isSame(accepted.match.target, show.match.target, isOpen)) {
       this.sayDecided(accepted, title);
       return;
     }
     const link = matchLinkOf(accepted.match);
-    const match = `“${link?.title ?? ""}”${link?.season ? `, ${link.season}` : ""}`;
-    if (await this.notices.offerBriefly(`${title} is matched to ${match}.`, "Undo", UNDO_MS)) await this.undo(show, guess, title);
+    const isLookedFor = isOpen && seriesOf(accepted.match)?.season === null;
+    const season = link?.season && !isLookedFor ? `, ${link.season}` : "";
+    const next = isLookedFor ? " Animetarr keeps looking for its season." : "";
+    const message = `${title} is matched to “${link?.title ?? ""}”${season}.${next}`;
+    if (await this.notices.offerBriefly(message, "Undo", UNDO_MS)) await this.undo(show, guess, title);
   }
 
   /** Leave a show out of the list. It keeps its match. */
@@ -97,18 +102,23 @@ export class AcceptMatch {
     if (shown) this.changes.next({ show: shown, isUndone: true, isFromKeyboard: false });
   }
 
-  /** There was no decision before, so this leaves none, except one that was made since. */
+  /** Go back to what the card had: no decision, or only the series. One that was made since stays. */
   private async undo(show: ListedShow, guess: MatchOf<"matched">, title: string): Promise<void> {
-    const change = this.api.changeMatch(show.media.id, { ...guess, state: "undo" });
+    const hadSeries = isDecided(show.match);
+    const back: MatchChange =
+      guess.kind === "series" && hadSeries ? { ...guess, state: "undo", keepSeries: true } : { ...guess, state: "undo" };
+    const change = this.api.changeMatch(show.media.id, back);
     const undone = await this.save(show, change, `The match of ${title} was not undone.`);
     if (!undone) return;
-    const isUndone = !isDecided(undone.match);
+    const isUndone = hadSeries
+      ? undone.match.status === show.match.status && isSame(undone.match.target, show.match.target)
+      : !isDecided(undone.match);
     this.changes.next({ show: undone, isUndone, isFromKeyboard: false });
     if (!isUndone) {
       this.sayDecided(undone, title);
       return;
     }
-    this.notices.info(`${title} is back to its automatic match.`);
+    this.notices.info(hadSeries ? `The season of ${title} is open again.` : `${title} is back to its automatic match.`);
   }
 
   private sayDecided(show: CorrectedShow, title: string): void {
@@ -140,9 +150,12 @@ export class AcceptMatch {
   }
 }
 
-function isSame(one: MatchTarget | null, other: MatchTarget | null): boolean {
+function isSame(one: MatchTarget | null, other: MatchTarget | null, inAnySeason = false): boolean {
   if (one?.kind === "movie") return other?.kind === "movie" && one.tmdbId === other.tmdbId;
   return (
-    one?.kind === "series" && other?.kind === "series" && one.tvdbId === other.tvdbId && one.season === other.season
+    one?.kind === "series" &&
+    other?.kind === "series" &&
+    one.tvdbId === other.tvdbId &&
+    (inAnySeason || one.season === other.season)
   );
 }

@@ -331,6 +331,10 @@ function scoreTitles(show: ShowFacts, series: SeriesFacts): TitleEvidence {
   return best;
 }
 
+/** Whether its title only begins like that of the series, which its seasons don't. */
+export const isSpinOffByTitle = (show: ShowFacts, series: SeriesFacts): boolean =>
+  scoreTitles(show, series).isSpinOff === true;
+
 function sameTitle(kind: TitleKind, isShortened: boolean, name: string): TitleEvidence {
   switch (kind) {
     case "main":

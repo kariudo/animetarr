@@ -224,7 +224,8 @@ export class Corrections {
     const shown = await this.exclusively(anilistId, async () => {
       const media = await this.getMedia(anilistId, signal);
       // Someone has decided it since the page was loaded, so that stays.
-      if (unlessDecided && this.services.overrides.get(anilistId)) return this.show(media, signal);
+      const current = this.services.overrides.get(anilistId);
+      if (unlessDecided && current && !isSeasonFor(current, change)) return this.show(media, signal);
       const decision = await this.decide(media, change, signal);
       if (decision === "automatic") this.services.overrides.delete(anilistId);
       else this.services.overrides.set(anilistId, decision);
@@ -260,6 +261,7 @@ export class Corrections {
           // The description may be missing, and is looked up later.
           const { target, title } = known;
           if (!overrides.texts.get(target)) overrides.texts.save(target, { title }, 0);
+          if (target.kind === "series" && target.season === null) this.services.matcher.postponeSeason(media, target);
           return { state: "matched", target };
         }
         this.services.tvdb.allowLogin();
@@ -284,7 +286,11 @@ export class Corrections {
         return { state: "matched", target };
       }
       case "undo":
-        return !current || (current.state === "matched" && isMatchedTo(current.target, change)) ? "automatic" : current;
+        if (!current) return "automatic";
+        if (current.state !== "matched" || !isMatchedTo(current.target, change)) return current;
+        return change.kind === "series" && change.keepSeries
+          ? { state: "matched", target: { kind: "series", tvdbId: change.tvdbId, season: null } }
+          : "automatic";
       case "not-listed":
         return { state: "not-listed", kind };
       case "hidden":
@@ -571,6 +577,12 @@ function isMatchedTo(
   return change.kind === "movie"
     ? target.kind === "movie" && target.tmdbId === change.tmdbId
     : target.kind === "series" && target.tvdbId === change.tvdbId && target.season === change.season;
+}
+
+/** Whether a change only adds the season to a series that the user chose without one. */
+function isSeasonFor(current: MatchOverride, change: MatchChange): boolean {
+  if (current.state !== "matched" || current.target.kind !== "series" || current.target.season !== null) return false;
+  return change.state === "matched" && change.kind === "series" && change.tvdbId === current.target.tvdbId;
 }
 
 function isSameTarget(a: MatchTarget, b: MatchTarget): boolean {

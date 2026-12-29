@@ -66,6 +66,9 @@ const MIN_FIT = 40;
               </select>
             </span>
           </label>
+          @if (season() === null) {
+            <p class="hint">Then Animetarr keeps looking for it in this series, and uses it once that is certain.</p>
+          }
         }
         @if (one.reasons.length > 0) {
           <ul>
