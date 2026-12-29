@@ -15,7 +15,7 @@ AniList is asked what those are like: their genres, tags, studio and source (suc
 **What it is like.** Each genre, tag, studio and source of a show is compared: how many in your library have it, and how many would be expected if your library were like the 1,200 most popular anime on AniList? Comedy is in nearly half of those, so having many comedies says little, but 40 shows with the tag "Iyashikei" say a lot.
 
 - The comparison is a ratio, and its logarithm is above 0 for what is more common in your library than usual and below 0 for what is less. Four shows are added to both sides, so that two or three don't make a taste. A single trait counts as five times more or less common at most.
-- The score is made from the weighted average of these. A trait counts more the rarer it usually is, and a tag also by how strongly AniList says it applies. A studio counts half, and the source less than a third. Tags below 50 % are left out, and so are those that give away the plot.
+- The score is made from the weighted average of these. A trait counts more the rarer it usually is, and a tag also by how strongly AniList says it applies. A studio counts half, and the source less than a third. Tags below 50 % are left out, and so are those that AniList marks as spoilers for that show, and those about sexual content.
 - 50 means that it is neither closer to your library nor further from it than most.
 
 **What it belongs to.** A relation to something in your library raises the score by a part of what is missing to 100:
@@ -28,13 +28,17 @@ AniList is asked what those are like: their genres, tags, studio and source (suc
 | a side story | 40 % |
 | related in another way | 35 % |
 
-So a sequel has at least 75, and what it is like decides the order of several. Only direct relations count, as AniList has them. If a show continues something that you don't have, its score is lowered by 30 % instead.
+So a sequel has at least 75, and what it is like decides the order of several. Only direct relations count, as AniList has them. If a show continues something that was not found in your library, its score is lowered by 30 % instead.
 
 An announced show often has only genres and no tags yet, so its score says less. It gets better as AniList learns more.
 
 ## The reasons
 
-There are up to three: what it belongs to, what it has in common with your library, and the studio. "Like 41 others in your library: Iyashikei, Slice of Life" means that 41 of them have both. Only what is at least 25 % more common in your library than usual is named, and at least three of them must have it. A show can have a score without any reason.
+There are up to three: what it belongs to, what it has in common with your library, and the studio. "Like 41 others in your library: Iyashikei, Slice of Life" means that 41 of them have both. The show's own series, and those that it is directly related to, are not counted among these. Only what is at least 25 % more common in your library than usual is named, and at least three of them must have it. A show can have a score without any reason.
+
+Some tags count for the score, but are never named: those that AniList marks as spoilers for any show, such as "Tragedy" or "Time Skip" (but not "Reincarnation"), and a few such as "Nudity" or "Suicide".
+
+"Whose series is in your library" means that Sonarr has the series, but not necessarily that season.
 
 ## When there are none
 

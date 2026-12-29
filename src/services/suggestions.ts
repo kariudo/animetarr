@@ -60,10 +60,14 @@ export interface SuggestedShows {
   shows: ReadonlyMap<number, Suggestion>;
 }
 
+type Target = `series:${number}` | `movie:${number}`;
+
 /** The anime in the library. */
 interface Anime {
-  /** The AniList ids of everything that belongs to a series or movie in it. */
-  all: ReadonlySet<number>;
+  /** The series and movies in it that something belongs to, by AniList id. */
+  belongsTo: ReadonlyMap<number, readonly Target[]>;
+  /** What stands for a series or movie: one of `chosen`, unless the library is too large. */
+  standsFor: ReadonlyMap<Target, number>;
   /** One for each series and movie, which stands for all of it. */
   chosen: number[];
 }
@@ -119,11 +123,16 @@ export class Suggestions {
     const wanted = [...new Set([...chosen, ...candidates.map(({ media }) => media.id)])];
     this.traits.want(wanted);
 
-    const known = chosen.flatMap((id) => this.traits.get(id) ?? []);
+    const known = new Map(
+      chosen.flatMap((id) => {
+        const traits = this.traits.get(id);
+        return traits ? [[id, traits] as const] : [];
+      })
+    );
     const countOf = (ids: number[]) => ids.filter((id) => this.traits.get(id) !== undefined).length;
     const [libraryKnown, total] = [countOf(chosen), wanted.length];
     const allKnown = countOf(wanted);
-    const libraryCount = known.length;
+    const libraryCount = known.size;
     const isReady = libraryKnown >= chosen.length * ENOUGH && allKnown >= total * ENOUGH;
     if (isReady && libraryCount < needed) return without({ status: "not-enough", libraryCount, needed });
     const { problem } = this.traits;
@@ -139,13 +148,13 @@ export class Suggestions {
       shows: new Map(
         candidates.map((show) => {
           const isDismissed = dismissed.has(show.media.id);
-          return [show.media.id, { ...this.describe(show, taste, anime.all), isDismissed }];
+          return [show.media.id, { ...this.describe(show, taste, anime), isDismissed }];
         })
       ),
     };
   }
 
-  private describe(show: ShowResult, taste: Taste, all: ReadonlySet<number>): Omit<Suggestion, "isDismissed"> {
+  private describe(show: ShowResult, taste: Taste, anime: Anime): Omit<Suggestion, "isDismissed"> {
     const { media } = show;
     // The season has these already, and they are newer.
     const traits: Traits = {
@@ -155,14 +164,14 @@ export class Suggestions {
       source: media.source,
       isSettled: false,
     };
-    const fit = taste.rate(traits);
-    const relation = relationTo(show, all);
+    const fit = taste.rate(traits, sameStory(show, anime));
+    const relation = relationTo(show, anime.belongsTo);
     const isLater = media.relations.edges.some(({ relationType }) => relationType === "PREQUEL");
     const score = relation
       ? 1 - (1 - relation.weight) * (1 - fit.fit)
       : fit.fit * (isLater ? WITHOUT_PREQUEL : 1);
     const reasons = [
-      relation?.reason ?? (isLater ? "Continues a show that is not in your library" : undefined),
+      relation?.reason ?? (isLater ? "Continues a show that was not found in your library" : undefined),
       reasonFor(fit),
       studioOf(show, fit),
     ].filter((reason) => reason !== undefined);
@@ -172,13 +181,14 @@ export class Suggestions {
   }
 
   private findAnime({ series, movies }: LibraryIds): Anime {
-    const all = new Set<number>();
+    const belongsTo = new Map<number, Target[]>();
+    const add = (id: number, target: Target) => belongsTo.set(id, [...(belongsTo.get(id) ?? []), target]);
     const ofSeries = new Map<number, { id: number; season: number }>();
     const ofMovies = new Map<number, number>();
     const addSeries = (id: number, tvdbId: number | undefined, season: number | null | undefined) => {
       // One of the specials of a series isn't what the series is like, and is often not there.
       if (tvdbId === undefined || season === 0 || !series?.has(tvdbId)) return;
-      all.add(id);
+      add(id, `series:${tvdbId}`);
       // The first season stands for the series. An unknown one can be all of it.
       const one = { id, season: season ?? 1 };
       const known = ofSeries.get(tvdbId);
@@ -188,7 +198,7 @@ export class Suggestions {
     };
     const addMovie = (id: number, tmdbId: number) => {
       if (!movies?.has(tmdbId)) return;
-      all.add(id);
+      add(id, `movie:${tmdbId}`);
       ofMovies.set(tmdbId, Math.min(id, ofMovies.get(tmdbId) ?? id));
     };
     const decisions = this.services.overrides.getAll();
@@ -204,8 +214,11 @@ export class Suggestions {
       if (target.kind === "series") addSeries(id, target.tvdbId, target.season);
       else addMovie(id, target.tmdbId);
     }
-    const chosen = new Set([...[...ofSeries.values()].map(({ id }) => id), ...ofMovies.values()]);
-    return { all, chosen: sample([...chosen], MAX_LIBRARY) };
+    const standsFor = new Map<Target, number>([
+      ...[...ofSeries].map(([tvdbId, { id }]) => [`series:${tvdbId}`, id] as const),
+      ...[...ofMovies].map(([tmdbId, id]) => [`movie:${tmdbId}`, id] as const),
+    ]);
+    return { belongsTo, standsFor, chosen: sample([...new Set(standsFor.values())], MAX_LIBRARY) };
   }
 
   /** Remember that a show is not for the user. That doesn't hide it, and can be taken back. */
@@ -241,17 +254,33 @@ function isOpen({ media, match, blockedBy, inLibrary, librarySeason, libraryMovi
   return librarySeason === "not-listed" || librarySeason === "not-monitored" || libraryMovie === "not-monitored";
 }
 
+/** What stands in the library for the show itself, and for what it is directly related to. */
+function sameStory({ media, match }: ShowResult, { belongsTo, standsFor }: Anime): Set<number> {
+  const related = media.relations.edges.flatMap(({ relationType, node }) =>
+    RELATIONS[relationType ?? ""] ? [node.id] : []
+  );
+  const targets = [media.id, ...related].flatMap((id) => belongsTo.get(id) ?? []);
+  // The mapping often lacks a new season, but the match knows its series.
+  const target = match.target;
+  if (target) targets.push(target.kind === "series" ? `series:${target.tvdbId}` : `movie:${target.tmdbId}`);
+  return new Set(targets.flatMap((one) => standsFor.get(one) ?? []));
+}
+
 /** The closest relation of a show to something in the library. */
 function relationTo(
   { media, match, inLibrary }: ShowResult,
-  library: ReadonlySet<number>
+  library: Anime["belongsTo"]
 ): { reason: string; weight: number } | undefined {
   const [closest] = media.relations.edges
     .flatMap(({ relationType, node }) => {
-      const relation = library.has(node.id) ? RELATIONS[relationType ?? ""] : undefined;
-      if (!relation) return [];
+      const targets = library.get(node.id);
+      const relation = RELATIONS[relationType ?? ""];
+      if (!targets || !relation) return [];
       const title = node.title && GetTitle({ title: node.title });
-      const what = title ? `“${title}”, which is in your library` : "something in your library";
+      // Of a series, the library may have other seasons than this one.
+      const isMovie = targets.some((target) => target.startsWith("movie:"));
+      const where = isMovie ? "which is in your library" : "whose series is in your library";
+      const what = `${title ? `“${title}”` : "a show"}, ${where}`;
       return [{ reason: `${relation.text} ${what}`, weight: relation.weight }];
     })
     .sort((a, b) => b.weight - a.weight);

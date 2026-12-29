@@ -23,6 +23,29 @@ const STEEPNESS = 3;
 const MIN_TOLD = { lift: Math.log(1.25), count: 3 };
 /** What most shows have anyway is not worth telling either. */
 const MAX_TOLD_USUAL = 0.5;
+/** Tags that count, but are never named to the user. */
+const NEVER_TOLD: ReadonlySet<string> = new Set([
+  // Those that AniList marks as spoilers for any show, except "Reincarnation",
+  // which is usually what a show starts with.
+  "Afterlife",
+  "Age Gap",
+  "Alternate Universe",
+  "Body Swapping",
+  "Time Manipulation",
+  "Time Skip",
+  "Tragedy",
+  // Nothing to be told that one's library is full of.
+  "Cannibalism",
+  "Drugs",
+  "Ero Guro",
+  "Incest",
+  "Inseki",
+  "Nudity",
+  "Psychosexual",
+  "Slavery",
+  "Suicide",
+  "Torture",
+]);
 
 type Kind = keyof typeof WEIGHTS;
 
@@ -40,7 +63,7 @@ interface Trait {
 export interface Fit {
   /** From 0 to 1. At 0.5, nothing speaks for it or against it. */
   fit: number;
-  /** What it has in common with the library, the most telling first. */
+  /** What it has in common with others in the library, the most telling first. */
   common: { names: string[]; count: number } | null;
   /** Studios that are more common in the library than usual. */
   studios: { id: number; count: number }[];
@@ -74,19 +97,19 @@ function traitsOf({ genres, tags, studios, source }: Traits): Trait[] {
 
 /** What is more common in a library than usual, and what is less. */
 export class Taste {
-  /** Which shows of the library have a trait, by their index. */
+  /** The ids of the shows of the library that have a trait. */
   private readonly having = new Map<string, Set<number>>();
   /** What a popular show would have to have of each kind to have as many as those in the library. */
   private readonly share: Record<Kind, number>;
 
-  /** @param library One for each series and movie. */
-  constructor(private readonly library: readonly Traits[]) {
+  /** @param library One for each series and movie, by any id. */
+  constructor(library: ReadonlyMap<number, Traits>) {
     const total: Record<Kind, number> = { genre: 0, tag: 0, studio: 0, source: 0 };
-    for (const [index, traits] of library.entries()) {
+    for (const [id, traits] of library) {
       for (const { kind, key } of traitsOf(traits)) {
         total[kind]++;
         const having = this.having.get(key) ?? new Set();
-        this.having.set(key, having.add(index));
+        this.having.set(key, having.add(id));
       }
     }
     // Popular shows have more tags than others. That must not look like a taste.
@@ -94,23 +117,31 @@ export class Taste {
     this.share = { genre: share("genre"), tag: share("tag"), studio: share("studio"), source: share("source") };
   }
 
-  rate(show: Traits): Fit {
+  /**
+   * @param own What the library has of the same story. It counts for the fit, but
+   * is not among the others that the show is said to be like.
+   */
+  rate(show: Traits, own: ReadonlySet<number> = new Set()): Fit {
+    const othersWith = (key: string) => [...(this.having.get(key) ?? [])].filter((id) => !own.has(id));
     const rated = traitsOf(show).map((trait) => {
       const lift = this.liftOf(trait);
       // What nearly every show has tells little, whether or not it is common here.
       const weight = WEIGHTS[trait.kind] * trait.strength * Math.min(1, -Math.log(trait.usual) / 3);
-      return { ...trait, lift, weight, count: this.having.get(trait.key)?.size ?? 0 };
+      return { ...trait, lift, weight, others: othersWith(trait.key) };
     });
     const weight = sum(rated.map((one) => one.weight));
     const average = sum(rated.map((one) => one.weight * one.lift)) / (weight + NEUTRAL_WEIGHT);
 
     const told = rated
-      .filter(({ lift, count, usual }) => lift >= MIN_TOLD.lift && count >= MIN_TOLD.count && usual <= MAX_TOLD_USUAL)
+      .filter(({ lift, others }) => lift >= MIN_TOLD.lift && others.length >= MIN_TOLD.count)
+      .filter(({ kind, name, usual }) => usual <= MAX_TOLD_USUAL && !(kind === "tag" && NEVER_TOLD.has(name)))
       .sort((a, b) => b.weight * b.lift - a.weight * a.lift);
     return {
       fit: 1 / (1 + Math.exp(-STEEPNESS * average)),
-      common: this.describe(told.filter(({ kind }) => kind === "genre" || kind === "tag")),
-      studios: told.flatMap(({ kind, name, count }) => (kind === "studio" ? [{ id: Number(name), count }] : [])),
+      common: describe(told.filter(({ kind }) => kind === "genre" || kind === "tag")),
+      studios: told.flatMap(({ kind, name, others }) =>
+        kind === "studio" ? [{ id: Number(name), count: others.length }] : []
+      ),
     };
   }
 
@@ -121,16 +152,16 @@ export class Taste {
     const lift = Math.log((count + PRIOR) / (expected + PRIOR));
     return Math.max(-MAX_LIFT, Math.min(MAX_LIFT, lift));
   }
+}
 
-  /** The first trait, and the next one that many of its shows have as well. */
-  private describe([first, ...others]: Trait[]): Fit["common"] {
-    if (!first) return null;
-    const having = this.having.get(first.key) ?? new Set();
-    const enough = Math.max(MIN_TOLD.count, having.size / 3);
-    for (const other of others) {
-      const both = [...(this.having.get(other.key) ?? [])].filter((index) => having.has(index)).length;
-      if (both >= enough) return { names: [first.name, other.name], count: both };
-    }
-    return { names: [first.name], count: having.size };
+/** The first trait, and the next one that many of its shows have as well. */
+function describe([first, ...next]: { name: string; others: number[] }[]): Fit["common"] {
+  if (!first) return null;
+  const having = new Set(first.others);
+  const enough = Math.max(MIN_TOLD.count, having.size / 3);
+  for (const { name, others } of next) {
+    const both = others.filter((id) => having.has(id)).length;
+    if (both >= enough) return { names: [first.name, name], count: both };
   }
+  return { names: [first.name], count: having.size };
 }

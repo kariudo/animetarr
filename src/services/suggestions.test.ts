@@ -147,20 +147,23 @@ describe("Suggestions", () => {
 
   it("has what belongs to the library first, and says how", async () => {
     const { create, settle } = setUp();
-    const drama = { genres: ["Drama"] };
+    const calmOnes = { genres: ["Slice of Life"] };
     const rated = await settle(create(), [
-      result(1, drama),
-      result(2, { ...drama, ...related("PREQUEL", 1003) }),
-      result(3, { ...drama, ...related("PREQUEL", 5) }),
-      result(4, drama, { ...matchedTo({ kind: "series", tvdbId: 4, season: 2 }), librarySeason: "not-listed" }),
+      result(1, calmOnes),
+      result(2, { ...calmOnes, ...related("PREQUEL", 1003) }),
+      result(3, { ...calmOnes, ...related("PREQUEL", 5) }),
+      result(4, calmOnes, { ...matchedTo({ kind: "series", tvdbId: 4, season: 2 }), librarySeason: "not-listed" }),
     ]);
     const scoreOf = (id: number) => rated?.shows.get(id)?.score ?? NaN;
     expect(scoreOf(2)).toBeGreaterThan(scoreOf(1));
     expect(scoreOf(4)).toBeGreaterThan(scoreOf(1));
     expect(scoreOf(3)).toBeLessThan(scoreOf(1));
-    expect(rated?.shows.get(2)?.reasons[0]).toBe("Sequel to “Show 1003”, which is in your library");
-    expect(rated?.shows.get(3)?.reasons.at(-1)).toBe("Continues a show that is not in your library");
+    expect(rated?.shows.get(2)?.reasons[0]).toBe("Sequel to “Show 1003”, whose series is in your library");
+    expect(rated?.shows.get(3)?.reasons.at(-1)).toBe("Continues a show that was not found in your library");
     expect(rated?.shows.get(4)?.reasons[0]).toBe("Another season of “A series”, which is in your library");
+    // The library has 30 of them, but one is the series itself.
+    expect(rated?.shows.get(1)?.reasons).toEqual(["Like 30 others in your library: Iyashikei, Slice of Life"]);
+    for (const id of [2, 4]) expect(rated?.shows.get(id)?.reasons[1]).toMatch(/^Like 29 others/);
   });
 
   it("leaves out what is there already, hidden, blocked or music", async () => {
