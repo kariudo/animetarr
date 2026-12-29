@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, output } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
+import { RouterLink } from "@angular/router";
 
 import { Browse } from "./browse";
 import { countOf, TABS } from "./show-list";
@@ -10,7 +11,7 @@ const names = new Intl.ListFormat("en", { type: "disjunction" });
 /** Says why a list is empty, and offers what would fill it. */
 @Component({
   selector: "app-no-matches",
-  imports: [MatButtonModule, MatIconModule],
+  imports: [MatButtonModule, MatIconModule, RouterLink],
   template: `
     <mat-icon svgIcon="search-off" aria-hidden="true" />
     @if (reasons().length > 0) {
@@ -20,8 +21,11 @@ const names = new Intl.ListFormat("en", { type: "disjunction" });
       <h2>No {{ tab().many }}</h2>
       <p>
         There are no {{ tab().many }} in {{ season()
-        }}{{ browse.list().views.hidden + browse.list().views.blocked > 0 ? ", except what you have hidden or blocked" : "" }}.
+        }}{{ browse.list().away.hidden + browse.list().away.blocked > 0 ? ", except what you have hidden or blocked" : "" }}.
       </p>
+    }
+    @if (browse.foundInHiddenTabs(); as found) {
+      <p>The search has found {{ found }}. <a routerLink="/settings">Choose the tabs in the settings</a></p>
     }
     <div class="ways">
       @for (way of ways(); track way.label) {
@@ -59,15 +63,16 @@ export class NoMatches {
         isCountry: false,
       },
       ...this.browse.active().flatMap(({ condition, name, clear }) =>
-        condition ? [{ name: `“${name}”`, action: `Clear “${name}”`, go: clear, ...hiddenBy[condition], isCountry: false }] : []
+        condition && condition !== "countries"
+          ? [{ name: `“${name}”`, action: `Clear “${name}”`, go: clear, ...hiddenBy[condition], isCountry: false }]
+          : []
       ),
-      {
-        name: "their country",
-        action: `Show ${this.browse.foreign().hidden.from}`,
-        go: () => this.browse.showForeign(),
-        ...hiddenBy.countries,
-        isCountry: true,
-      },
+      // Last, since that is how it reads best.
+      ...this.browse.active().flatMap(({ condition, clear }) =>
+        condition === "countries"
+          ? [{ name: "their country", action: "Show all countries", go: clear, ...hiddenBy.countries, isCountry: true }]
+          : []
+      ),
     ].filter(({ all }) => all > 0);
   });
   protected readonly reasonNames = computed(() => names.format(this.reasons().map(({ name }) => name)));
@@ -77,7 +82,7 @@ export class NoMatches {
     const isNarrowed = this.reasons().some(({ isCountry }) => !isCountry) || this.browse.query().trim() !== "";
     return [
       // What was looked for may be of another kind.
-      ...TABS.filter(({ key }) => isNarrowed && tabs[key] > 0).map(({ key }) => ({
+      ...this.browse.tabs().filter(({ key }) => isNarrowed && tabs[key] > 0).map(({ key }) => ({
         label: `See ${countOf(tabs[key], key)}`,
         go: () => this.browse.prefer({ tab: key }),
       })),
@@ -86,13 +91,13 @@ export class NoMatches {
         label: `See ${countOf(count, tab)} from ${from}`,
         go: () => this.browse.visit(tab, keys),
       })),
-      // What would help on its own, or is the first step.
+      // What would help on its own.
       ...this.reasons()
-        .filter(({ alone, isCountry }) => alone > 0 || (!isCountry && !this.canClearAll()))
-        .map(({ action, alone, go }) => ({ label: alone > 0 ? `${action} (${alone})` : action, go })),
+        .filter(({ alone }) => alone > 0)
+        .map(({ action, alone, go }) => ({ label: `${action} (${alone})`, go })),
     ];
   });
-  protected readonly canClearAll = computed(() => this.reasons().filter(({ isCountry }) => !isCountry).length > 1);
+  protected readonly canClearAll = computed(() => this.reasons().length > 1);
 
   protected clearAll(): void {
     this.browse.query.set("");

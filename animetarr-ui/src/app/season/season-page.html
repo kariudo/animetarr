@@ -89,7 +89,12 @@
       <app-browse-bar />
       <div class="grid">
         @for (show of cards(); track show.media.id) {
-          <app-show-card [show]="show" (corrected)="correct($event)" (block)="block(show)" />
+          <app-show-card
+            [show]="show"
+            [isReviewing]="browse.options().view === 'review'"
+            (corrected)="correct($event)"
+            (block)="block(show)"
+          />
         } @empty {
           <app-no-matches [season]="label()" (changed)="focusHeading()" />
         }

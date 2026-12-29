@@ -300,13 +300,16 @@ describe("the support prompt", () => {
 describe("the preferences", () => {
   it("are kept, and can be changed one at a time", async () => {
     const { request } = await start();
-    const defaults = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false, suggestions: false };
+    const defaults = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false, hiddenTabs: [], suggestions: false };
     expect(await request("/preferences")).toEqual({ status: 200, body: defaults });
     const change = (body: unknown) => request("/preferences", { method: "PATCH", body: JSON.stringify(body) });
     expect((await change({ sort: "title" })).body).toEqual({ ...defaults, sort: "title" });
     const all = { ...defaults, sort: "title", countries: ["jp", "kr"] };
     expect((await change({ countries: ["kr", "jp", "kr"] })).body).toEqual(all);
     expect((await request("/preferences")).body).toEqual(all);
+    const hidden = { ...all, hiddenTabs: ["shorts", "music"] };
+    expect((await change({ hiddenTabs: ["music", "shorts", "music"] })).body).toEqual(hidden);
+    expect((await change({ hiddenTabs: [] })).body).toEqual(all);
   });
 
   it("turn on the suggestions, whose state a season has then", async () => {
@@ -325,6 +328,8 @@ describe("the preferences", () => {
   it.each([
     [{ sort: "newest" }, 400],
     [{ countries: [] }, 400],
+    [{ hiddenTabs: ["shows", "web", "movies", "shorts", "extras", "music"] }, 400],
+    [{ hiddenTabs: ["manga"] }, 400],
     [{ search: "Frieren" }, 400],
     [["title"], 400],
     [{ sort: "x".repeat(3000) }, 413],

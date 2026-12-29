@@ -18,7 +18,7 @@ export function preferences(store: PreferencesStore): Router {
     const change = parseInput(
       preferencesChangeSchema,
       req.body,
-      "Only tab, sort, countries, hideAdded and suggestions can be changed, each to one of its known values."
+      "Only tab, sort, countries, hideAdded, hiddenTabs and suggestions can be changed, each to one of its known values."
     );
     const answer: Preferences = store.change(change);
     res.json(answer);

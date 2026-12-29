@@ -1,7 +1,6 @@
 import { Component, computed, inject, output } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
-import { MatCheckboxModule } from "@angular/material/checkbox";
-import type { Country } from "@api";
+import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 
 import { Browse } from "./browse";
 import { Chip } from "./chip";
@@ -10,7 +9,7 @@ import { countOf, COUNTRIES, KINDS, POPULARITIES, SCORES, type View, VIEWS } fro
 /** All filters. What is chosen applies at once. */
 @Component({
   selector: "app-filter-panel",
-  imports: [Chip, MatButtonModule, MatCheckboxModule],
+  imports: [Chip, MatButtonModule, MatSlideToggleModule],
   templateUrl: "./filter-panel.html",
   styleUrl: "./filter-panel.scss",
   host: { role: "group", "aria-label": "Filters", "(keydown.escape)": "done.emit()" },
@@ -26,6 +25,8 @@ export class FilterPanel {
   protected readonly scores = SCORES;
   protected readonly popularities = POPULARITIES;
 
+  /** Then none is chosen, as with the genres. */
+  protected readonly isAnywhere = computed(() => this.browse.options().countries.length === COUNTRIES.length);
   /** Also those that this season doesn't have, because they can still be in use. */
   protected readonly genres = computed(() => {
     const listed = this.browse.list().genres;
@@ -39,17 +40,6 @@ export class FilterPanel {
       ({ key, count }) => count > 0 || key === this.browse.options().view
     );
   });
-
-  /** Without any country nothing would be left, so the last one stays. */
-  protected isLast(country: Country): boolean {
-    const { countries } = this.browse.options();
-    return countries.length === 1 && countries.includes(country);
-  }
-
-  protected toggleCountry(country: Country): void {
-    if (this.isLast(country)) return;
-    this.browse.toggleCountry(country);
-  }
 
   protected toggleGenre(genre: string): void {
     this.browse.filter({ genres: toggle(this.browse.options().genres, genre).sort() });

@@ -10,6 +10,7 @@ const DEFAULTS: Saved = {
   sort: "popularity",
   countries: ["jp"],
   hideAdded: false,
+  hiddenTabs: [],
   suggestions: false,
 };
 

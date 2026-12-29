@@ -1,7 +1,7 @@
 :host {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 16px 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   padding: 16px 20px 0;
   border: 1px solid var(--app-line);
   border-radius: 20px;
@@ -12,8 +12,14 @@
   }
 }
 
-.wide {
-  grid-column: 1 / -1;
+.origin {
+  display: grid;
+  gap: 16px 24px;
+
+  // Two thirds and one third, or as much as the matches need for a single line.
+  @media (min-width: 1100px) {
+    grid-template-columns: minmax(0, 2fr) minmax(max-content, 1fr);
+  }
 }
 
 h2,
@@ -47,11 +53,10 @@ h2 {
   }
 }
 
-.checks {
+.toggles {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 24px;
-  margin: -4px 0 -8px -11px;
+  gap: 8px 24px;
 }
 
 footer {

@@ -3,26 +3,20 @@ import { MatIconModule } from "@angular/material/icon";
 import { RouterLink } from "@angular/router";
 
 import { Browse } from "./browse";
+import { Chip } from "./chip";
 import { FilterPanel } from "./filter-panel";
-import { countOf, SORTS, TABS } from "./show-list";
+import { SORTS } from "./show-list";
 
 /** The tabs, the search and the order, with the filters behind a button. */
 @Component({
   selector: "app-browse-bar",
-  imports: [FilterPanel, MatIconModule, RouterLink],
+  imports: [Chip, FilterPanel, MatIconModule, RouterLink],
   templateUrl: "./browse-bar.html",
   styleUrl: "./browse-bar.scss",
 })
 export class BrowseBar {
   protected readonly browse = inject(Browse);
-  protected readonly tabs = TABS;
-  /** What the user doesn't want to see, but may want to look for. */
-  protected readonly awayViews = [
-    { key: "blocked", name: "blocked" },
-    { key: "hidden", name: "hidden" },
-  ] as const;
   protected readonly sorts = SORTS;
-  protected readonly countOf = countOf;
   protected readonly isOpen = signal(false);
 
   /** Whether there are tabs out of sight, on which side. */
@@ -49,7 +43,7 @@ export class BrowseBar {
 
   /** On a phone the tabs don't fit, and the current one may be out of sight. */
   private showCurrent(): void {
-    const index = TABS.findIndex(({ key }) => key === this.browse.options().tab);
+    const index = this.browse.tabs().findIndex(({ key }) => key === this.browse.options().tab);
     const list = this.tabList().nativeElement;
     const tab = list.children.item(index);
     if (!(tab instanceof HTMLElement)) return;

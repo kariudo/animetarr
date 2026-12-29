@@ -47,15 +47,16 @@ export class AcceptMatch {
   /** For the list, which may have another season by then. */
   readonly changed = this.changes.asObservable();
   private acceptedAt = -Infinity;
-  private readonly settling = signal<number | undefined>(undefined);
+  private readonly settling = signal(false);
+  private settlingTimer?: ReturnType<typeof setTimeout>;
 
   isSaving({ media }: CorrectedShow): boolean {
     return this.saving().has(media.id);
   }
 
   /** Whether a click may be the second of a double click on "Accept". */
-  isSettling({ media }: CorrectedShow): boolean {
-    return this.settling() === media.id;
+  isSettling(): boolean {
+    return this.settling();
   }
 
   /**
@@ -70,8 +71,9 @@ export class AcceptMatch {
     const accepted = await this.save(show, this.api.changeMatch(id, guess, true), `${title} was not accepted.`);
     if (!accepted) return;
     this.acceptedAt = performance.now();
-    this.settling.set(id);
-    setTimeout(() => this.settling.update((settling) => (settling === id ? undefined : settling)), DOUBLE_MS);
+    clearTimeout(this.settlingTimer);
+    this.settling.set(true);
+    this.settlingTimer = setTimeout(() => this.settling.set(false), DOUBLE_MS);
     this.changes.next({ show: accepted, isUndone: false, isFromKeyboard });
     if (!isSame(accepted.match.target, show.match.target)) {
       this.sayDecided(accepted, title);

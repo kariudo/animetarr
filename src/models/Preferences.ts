@@ -23,6 +23,11 @@ export interface Preferences {
   countries: Country[];
   /** Hide what is in the library already. */
   hideAdded: boolean;
+  /**
+   * Tabs that the user doesn't want to see, never all of them. Not the ones to
+   * show, so that a new one appears for everybody.
+   */
+  hiddenTabs: Tab[];
   /** Work out how well each show fits the library. Off unless the user turns it on. */
   suggestions: boolean;
 }

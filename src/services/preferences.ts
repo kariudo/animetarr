@@ -13,6 +13,7 @@ export const DEFAULTS: Preferences = {
   sort: "popularity",
   countries: ["jp"],
   hideAdded: false,
+  hiddenTabs: [],
   suggestions: false,
 };
 
@@ -23,11 +24,19 @@ const countries = z
   // Each one once, and always in the same order.
   .transform((chosen) => COUNTRIES.filter((country) => chosen.includes(country)));
 
+const hiddenTabs = z
+  .array(z.enum(TABS))
+  .max(TABS.length)
+  .transform((hidden) => TABS.filter((tab) => hidden.includes(tab)))
+  // Something has to be left to look at.
+  .refine((hidden) => hidden.length < TABS.length);
+
 const fields = {
   tab: z.enum(TABS),
   sort: z.enum(SORTS),
   countries,
   hideAdded: z.boolean(),
+  hiddenTabs,
   suggestions: z.boolean(),
 };
 
@@ -42,6 +51,7 @@ const storedSchema = z.object({
   sort: fields.sort.catch(DEFAULTS.sort),
   countries: fields.countries.catch(DEFAULTS.countries),
   hideAdded: fields.hideAdded.catch(DEFAULTS.hideAdded),
+  hiddenTabs: fields.hiddenTabs.catch(DEFAULTS.hiddenTabs),
   suggestions: fields.suggestions.catch(DEFAULTS.suggestions),
 });
 

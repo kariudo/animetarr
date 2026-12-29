@@ -1,47 +1,48 @@
 @let options = browse.options();
 @let list = browse.list();
 
-<section role="group" aria-labelledby="filter-country">
-  <h2 id="filter-country">Produced in</h2>
-  <div class="chips">
-    @for (item of countries; track item.key) {
-      <button
-        app-chip
-        type="button"
-        [count]="list.countries[item.key]"
-        [attr.aria-label]="item.name + ', ' + countOf(list.countries[item.key], options.tab)"
-        [isOn]="options.countries.includes(item.key)"
-        [attr.aria-disabled]="isLast(item.key) || null"
-        (click)="toggleCountry(item.key)"
-      >
-        {{ item.name }}
-      </button>
-    }
-  </div>
-</section>
-
-@if (views().length > 0) {
-  <section role="group" aria-labelledby="filter-match">
-    <h2 id="filter-match">Match</h2>
+<div class="origin">
+  <section role="group" aria-labelledby="filter-country">
+    <h2 id="filter-country">Produced in</h2>
     <div class="chips">
-      @for (item of views(); track item.key) {
+      @for (item of countries; track item.key) {
         <button
           app-chip
           type="button"
-          [count]="item.count"
-          [attr.aria-label]="item.name + ', ' + countOf(item.count, options.tab)"
-          [isOn]="item.key === options.view"
-          (click)="toggleView(item.key)"
+          [count]="list.countries[item.key]"
+          [attr.aria-label]="item.name + ', ' + countOf(list.countries[item.key], options.tab)"
+          [isOn]="!isAnywhere() && options.countries.includes(item.key)"
+          (click)="browse.toggleCountry(item.key)"
         >
           {{ item.name }}
         </button>
       }
     </div>
   </section>
-}
+
+  @if (views().length > 0) {
+    <section role="group" aria-labelledby="filter-match">
+      <h2 id="filter-match">Match</h2>
+      <div class="chips">
+        @for (item of views(); track item.key) {
+          <button
+            app-chip
+            type="button"
+            [count]="item.count"
+            [attr.aria-label]="item.name + ', ' + countOf(item.count, options.tab)"
+            [isOn]="item.key === options.view"
+            (click)="toggleView(item.key)"
+          >
+            {{ item.name }}
+          </button>
+        }
+      </div>
+    </section>
+  }
+</div>
 
 @if (genres().length > 0) {
-  <section class="wide" role="group" aria-labelledby="filter-genre">
+  <section role="group" aria-labelledby="filter-genre">
     <h2 id="filter-genre">Genre</h2>
     <div class="chips">
       @for (genre of genres(); track genre) {
@@ -53,7 +54,7 @@
   </section>
 }
 
-<div class="wide selects">
+<div class="selects">
   <label>
     New or sequel
     <span class="select-box">
@@ -89,16 +90,22 @@
   </label>
 </div>
 
-<div class="wide checks">
-  <mat-checkbox [checked]="options.hideAdded" (change)="browse.prefer({ hideAdded: $event.checked })">
-    Hide what is already added
-  </mat-checkbox>
-  <mat-checkbox [checked]="options.earlier" (change)="browse.filter({ earlier: $event.checked })">
-    Also show what still airs from earlier seasons
-  </mat-checkbox>
+<div class="toggles">
+  <mat-slide-toggle [checked]="!options.hideAdded" (change)="browse.prefer({ hideAdded: !$event.checked })">
+    Show added
+  </mat-slide-toggle>
+  <mat-slide-toggle [checked]="options.earlier" (change)="browse.filter({ earlier: $event.checked })">
+    Show continuing series
+  </mat-slide-toggle>
+  <mat-slide-toggle [checked]="options.withBlocked" (change)="browse.filter({ withBlocked: $event.checked })">
+    Show blocked
+  </mat-slide-toggle>
+  <mat-slide-toggle [checked]="options.withHidden" (change)="browse.filter({ withHidden: $event.checked })">
+    Show those you hid
+  </mat-slide-toggle>
 </div>
 
-<footer class="wide">
+<footer>
   <button
     mat-button
     type="button"

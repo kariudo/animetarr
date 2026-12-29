@@ -33,6 +33,7 @@ import { ShowDialogs } from "./show-dialogs";
 import {
   categoryLabel,
   factsOf,
+  isMissing,
   type ListedShow,
   missingFrom,
   needsReview,
@@ -70,6 +71,8 @@ export class ShowCard {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly show = input.required<ListedShow>();
+  /** Whether the list only has those whose match needs review. */
+  readonly isReviewing = input(false);
   /** The user changed its match. */
   readonly corrected = output<CorrectedShow>();
   /** The user wants to block its franchise. */
@@ -79,8 +82,8 @@ export class ShowCard {
   protected readonly heading = computed(() => headingOf(this.show()));
   protected readonly name = computed(() => nameOf(this.show()));
   protected readonly isCertain = computed(() => isCertain(this.show()));
-  /** The rest of a double click must not hit what has moved to where "Accept" was. */
-  protected readonly isSettling = computed(() => this.acceptMatch.isSettling(this.show()));
+  /** The rest of a double click must not hit what has moved to where "Accept" was, on this card or the next one. */
+  protected readonly isSettling = computed(() => this.acceptMatch.isSettling());
   protected readonly shortFact = shortFact;
   protected readonly facts = computed(() => [categoryLabel(this.media()), ...factsOf(this.media())]);
   protected readonly start = computed(() => startOf(this.media()));
@@ -96,6 +99,7 @@ export class ShowCard {
   protected readonly unsupported = computed(() =>
     this.show().blockedBy ? undefined : unsupportedReason(this.show(), this.connections.isRadarrMissing())
   );
+  protected readonly isMissing = computed(() => isMissing(this.show()));
   protected readonly isDoubtful = computed(() => needsReview(this.show()));
   private readonly inLibraryNow = computed(() => this.addShow.libraryOf(this.show()));
   protected readonly isInSonarr = computed(

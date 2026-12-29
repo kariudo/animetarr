@@ -61,7 +61,7 @@ curl -H "$AUTH" -X PUT http://localhost:3000/suggestions/dismissed/154587
 
 ## Preferences
 
-What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start`, `title` or `suggested`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; and `hideAdded` and `suggestions` are `true` or `false`. The server only remembers `sort`: it doesn't sort anything, and `suggested` needs `suggestions`.
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start`, `title` or `suggested`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; `hideAdded` and `suggestions` are `true` or `false`; and `hiddenTabs` has the tabs that are not shown, which can't be all of them. The server only remembers `sort`: it doesn't sort anything, and `suggested` needs `suggestions`.
 
 ## Matches
 
