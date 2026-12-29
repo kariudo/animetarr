@@ -56,7 +56,13 @@ export async function until<T>(what: string, find: () => T | undefined): Promise
   }
 }
 
-export const PREFERENCES: Preferences = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+export const PREFERENCES: Preferences = {
+  tab: "shows",
+  sort: "popularity",
+  countries: ["jp"],
+  hideAdded: false,
+  hiddenTabs: [],
+};
 
 /**
  * The whole app at an address, with a server that says who is signed in, and
@@ -100,6 +106,11 @@ export async function openApp(url: string, signedIn = true, preferences: Prefere
     async click(name: string): Promise<void> {
       const target = await until(`"${name}" in: ${this.text()}`, () => this.find(name));
       target.click();
+      await settle();
+    },
+    /** Open the panels of the guesses, which have what can be done about them. */
+    async openPanels(): Promise<void> {
+      element.querySelectorAll<HTMLElement>("app-match-note [aria-expanded=false]").forEach((button) => button.click());
       await settle();
     },
   };

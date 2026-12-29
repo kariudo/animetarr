@@ -5,7 +5,13 @@ import { firstValueFrom } from "rxjs";
 import { Api } from "./api";
 import { Notices } from "./notices";
 
-const DEFAULTS: Saved = { tab: "shows", sort: "popularity", countries: ["jp"], hideAdded: false };
+const DEFAULTS: Saved = {
+  tab: "shows",
+  sort: "popularity",
+  countries: ["jp"],
+  hideAdded: false,
+  hiddenTabs: [],
+};
 
 /**
  * How the user likes to look at a season. The server remembers it, so that it

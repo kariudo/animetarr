@@ -56,4 +56,16 @@ $ for tag in latest v3 v3.0 v3.0.0; do
   done
 ```
 
-Replace the example tags with the new version's major, minor and full version. Always push all four, so that people pinned to a tag such as `v3` keep getting updates.
+Replace the example tags with the new version's major, minor and full version. Always push all four, so that people pinned to a tag such as `v3` keep getting updates. Push it as `beta` too, so that nobody there is left behind.
+
+### Betas
+
+`kariudo/animetarr:beta` is `master` between releases. It is built from a clean copy, with the next version and the number of merges since the last release as its version. Nothing is committed or tagged:
+
+```shell
+$ version="3.2.0-beta.$(git rev-list --first-parent --count v3.1.0..master)"
+$ copy=$(mktemp -d) && git archive master | tar -x -C "$copy"
+$ npm --prefix "$copy" version "$version" --no-git-tag-version --ignore-scripts
+$ docker build -t kariudo/animetarr:beta "$copy"
+$ docker push kariudo/animetarr:beta
+```

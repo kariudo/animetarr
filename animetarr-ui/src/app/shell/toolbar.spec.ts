@@ -45,6 +45,14 @@ describe("the toolbar", () => {
     expect(browserColors()).toEqual([]);
   });
 
+  it("follows a theme that is chosen in another tab", async () => {
+    await openMenu();
+    localStorage.setItem("theme", "synthwave");
+    window.dispatchEvent(new StorageEvent("storage", { key: "theme" }));
+    await settle();
+    expect(document.documentElement.dataset["theme"]).toBe("synthwave");
+  });
+
   it("takes an unknown theme for that of the system", () => {
     localStorage.setItem("theme", "vaporwave");
     expect(TestBed.inject(Theme).choice()).toBe("system");

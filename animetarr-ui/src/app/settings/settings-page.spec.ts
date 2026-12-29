@@ -2,7 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import type { PasskeySettings } from "@api";
 import { describe, expect, it } from "vitest";
 
-import { openApp, settle } from "../../testing/app";
+import { openApp, PREFERENCES, settle } from "../../testing/app";
 import { browserError, passkey, passkeySettings, stubPasskeys } from "../../testing/passkeys";
 import { IS_FRAMED } from "../core/framed";
 import { suggestName } from "./add-passkey";
@@ -210,5 +210,25 @@ describe("a passkey in the list", () => {
     await settle();
     expect(app.query("input[name=password]")).not.toBeNull();
     app.http.expectNone("/passkeys");
+  });
+});
+
+describe("the tabs", () => {
+  it("can be turned off, but not all of them", async () => {
+    const app = await openApp("/settings", true, { ...PREFERENCES, hiddenTabs: ["shorts", "extras", "music"] });
+    const toggles = () => [...document.querySelectorAll<HTMLButtonElement>("app-shown-tabs button")];
+    const states = () => toggles().map((toggle) => toggle.getAttribute("aria-checked"));
+    expect(states()).toEqual(["true", "true", "true", "false", "false", "false"]);
+    toggles()[1].click();
+    await settle();
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ hiddenTabs: ["web", "shorts", "extras", "music"] });
+    change.flush({});
+    toggles()[0].click();
+    await settle();
+    expect(toggles()[2].getAttribute("aria-disabled")).toBe("true");
+    toggles()[2].click();
+    await settle();
+    expect(states()).toEqual(["false", "false", "true", "false", "false", "false"]);
   });
 });

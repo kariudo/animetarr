@@ -1,5 +1,6 @@
 :host {
   display: block;
+  container-type: inline-size;
   font-size: 0.8125rem;
   line-height: 1.4;
   color: var(--mat-sys-on-surface-variant);
@@ -8,19 +9,12 @@
 p {
   margin: 0;
   overflow-wrap: anywhere;
-
-  // The buttons follow on the same line, if there is room.
-  &:first-child {
-    display: inline;
-    margin-right: 10px;
-  }
 }
 
 mat-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 4px;
-  vertical-align: -3px;
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 
 a {
@@ -28,92 +22,179 @@ a {
   color: var(--mat-sys-on-surface);
 }
 
-.warn {
-  mat-icon,
-  .confidence {
-    color: var(--app-warn);
-  }
+// Has the same place for the button whether it is open or not.
+.box {
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-match-panel);
 }
 
-.error {
-  mat-icon,
+.warn .head > mat-icon {
+  color: var(--app-warn);
+}
+
+.error .head > mat-icon,
+.error .label {
+  color: var(--mat-sys-error);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.what {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+
+  // The panel has all of it.
+  &:has(.title) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .label {
-    color: var(--mat-sys-error);
+    font-weight: 400;
+    color: var(--mat-sys-on-surface-variant);
   }
 }
 
-.confidence {
-  margin-left: 4px;
-  padding: 1px 8px;
-  border-radius: 10px;
+.season {
+  white-space: nowrap;
+}
+
+.sure {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 4px 0 10px;
+  // Only seen in forced colors.
+  border: 1px solid transparent;
+  border-radius: 14px;
+  font: inherit;
   font-size: 0.75rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: var(--app-warn);
   background: var(--app-warn-surface);
-}
-
-.actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-}
-
-button {
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  font: inherit;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  color: inherit;
-  background: none;
   cursor: pointer;
 
   &:hover {
-    color: var(--mat-sys-on-surface);
+    border-color: currentColor;
+  }
+
+  // It points down, and up while the panel is open.
+  mat-icon {
+    transform: rotate(90deg);
+  }
+
+  &[aria-expanded="true"] mat-icon {
+    transform: rotate(-90deg);
   }
 }
 
-.accept {
-  min-height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--mat-sys-outline);
-  border-radius: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--mat-sys-primary);
+.body {
+  display: grid;
+  gap: 6px;
+  padding: 2px 4px 5px 0;
+}
 
-  &:hover {
-    color: var(--mat-sys-primary);
-    background: var(--app-quiet-surface);
+ul {
+  margin: 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  --mat-button-filled-container-height: 36px;
+  --mat-button-outlined-container-height: 36px;
+  --mat-button-filled-horizontal-padding: 18px;
+  --mat-button-outlined-horizontal-padding: 18px;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+// Without a match there is only one thing to do, which fits next to the text.
+@container (min-width: 300px) {
+  .bare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+
+    .body {
+      display: contents;
+    }
+
+    .reason {
+      grid-column: 1;
+      margin-bottom: 4px;
+    }
+
+    .actions {
+      grid-area: 1 / 2 / span 2;
+      margin: 4px;
+    }
+  }
+}
+
+// The guess and the button don't fit on one line.
+@container (max-width: 359px) {
+  .head:has(.sure) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+
+    .what {
+      flex: 1 0 calc(100% - 24px);
+    }
+
+    // Next to the button, on two lines if it has to.
+    .season {
+      flex: 1 1 0;
+      min-width: 0;
+      white-space: normal;
+    }
+
+    // The icon and the button say it too, and the title needs the room.
+    .what:has(.title) .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
-  &[aria-disabled="true"] {
-    opacity: 0.6;
-    cursor: default;
+  .actions {
+    --mat-button-filled-horizontal-padding: 12px;
+    --mat-button-outlined-horizontal-padding: 12px;
+
+    button {
+      flex: 1 0 auto;
+    }
   }
 }
 
 // Fingers need more room, above all between two choices.
 @media (pointer: coarse) {
-  button,
-  .accept {
-    min-width: 40px;
+  .sure {
     min-height: 40px;
-  }
-
-  .accept {
-    text-align: center;
-    padding: 0 16px;
     border-radius: 20px;
   }
-}
 
-ul {
-  margin: 2px 0 0;
-  padding-left: 16px;
+  .actions {
+    --mat-button-filled-container-height: 40px;
+    --mat-button-outlined-container-height: 40px;
+  }
 }

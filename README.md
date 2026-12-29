@@ -56,6 +56,8 @@ You need Docker with Compose, and Sonarr.
 
 To update, run `docker compose pull` and then `docker compose up -d`.
 
+To try changes before they are released, use `kariudo/animetarr:beta` instead of `latest`. It is updated with every change, and can break. [Make a backup](#backing-up-and-restoring) first: `latest` can't always open a database that a beta has changed. To go back, you then restore the backup, or wait for the next release.
+
 <details>
 <summary>Without Compose</summary>
 
@@ -116,17 +118,20 @@ The description is that of the whole series, since what AniList says about a lat
 
 ### Finding shows
 
-The tabs divide a season into **shows**, **web** series, **movies**, **shorts**, **OVAs & specials**, and **music** videos. If you miss a show, look under Web, which has all that is released online first, including many series made for streaming services. Shorts have episodes of less than 15 minutes. Long before a season starts, AniList often doesn't know the length or the format, so a short can be under Shows until then.
+The tabs divide a season into **shows**, **web** series, **movies**, **shorts**, **OVAs & specials**, and **music** videos. If you miss a show, look under Web, which has all that is released online first, including many series made for streaming services. Shorts have episodes of less than 15 minutes. Long before a season starts, AniList often doesn't know the length or the format, so a short can be under Shows until then. In the settings you can turn off the tabs that you never look at.
 
 The search looks at every title, in any language. You can sort by popularity, trending, score, start date or title. **Filters** has the rest:
 
-- **Produced in** Japan, China, Korea, or Taiwan and other countries. **Only Japan is chosen at first.** The page says how many shows this hides, and "Show" next to it includes them for now.
-- **Match**: those that need review, were not found, could not be looked up, or that you have hidden or [blocked](#blocking-a-franchise).
+- **Produced in** Japan, China, Korea, or Taiwan and other countries. **Only Japan is chosen at first.** With none chosen, all of them are shown.
+- **Match**: those that need review, were not found, or could not be looked up.
 - Genres, new titles or sequels, and the least score and popularity. Shows that have not aired rarely have a score, so asking for one hides them.
-- **Hide what is already added** leaves out what Sonarr or Radarr has.
-- **Also show what still airs from earlier seasons** adds shows that started in one of the four seasons before. That can take a minute or two.
+- **Show added** is on at first. Turn it off to leave out what Sonarr or Radarr has.
+- **Show continuing series** adds shows that started in one of the four seasons before and still air. That can take a minute or two.
+- **Show blocked** and **Show those you hid** list what you have [blocked](#blocking-a-franchise) or hidden among the others.
 
-The tab, the order, the countries and "Hide what is already added" are remembered on the server, so they are the same on all your devices. Everything is also in the address, so you can bookmark or share a search.
+Above the shows is every filter in use, with a button to remove it, and how many shows of the tab they hide. The number on **Filters** counts the same ones, and "Clear filters" removes all of them, also the country.
+
+The tab, the order, the countries, "Show added" and the tabs that you have turned off are remembered on the server, so they are the same on all your devices. Everything but the tabs that are off is also in the address, so you can bookmark or share a search.
 
 ### Movies and Radarr
 
@@ -138,15 +143,16 @@ Radarr looks for a movie once it is available, as `RADARR_MINIMUM_AVAILABILITY` 
 
 Animetarr uses a mapping made by the community, the show's predecessors and a search on TheTVDB, and works out how sure the result is. [How shows are matched](docs/matching.md) has the details.
 
-A certain match shows the title and season from TheTVDB. The button with three dots has the title on AniList, a link to check the match, the reasons for it, and "Change match". An uncertain one says what the show may be, and how sure that is:
+A certain match shows the title and season from TheTVDB. The button with three dots has the title on AniList, a link to check the match, the reasons for it, and "Change match". An uncertain one says in one line what the show may be, with a button such as "73% sure". That opens a panel with a link to check it, the reasons, and what you can do:
 
 - **Accept**, if the guess is right. This adds nothing yet, and "Undo" takes it back.
-- **Why?** shows the reasons.
 - **Fix match** lets you choose something else: another series that was found, one that you search for by its title, its id or its address on TheTVDB, the right season, or "Not on TheTVDB yet".
-- **Hide this show** in the same place is for one that you don't want to see. It is then only listed under "1 hidden" above the shows.
+- **Hide this show** in the same place is for one that you don't want to see. "1 hidden by you" above the shows lists it again.
 - **Back to automatic** forgets what you chose.
 
-"To review" above the shows leads to all uncertain ones. Your choices are kept in the database, so [keep your data](#keeping-your-data).
+Cards without a match have a tinted border and background, and uncertain ones a weaker tint. A card without a match has "Fix match" right there.
+
+"To review" above the shows leads to all uncertain ones, with their panels open. Your choices are kept in the database, so [keep your data](#keeping-your-data).
 
 If a show has no match, TheTVDB often lacks its English or romaji title. You can add it there as a translation or an alias, which helps everyone, and matches tend to be right within a day.
 
@@ -156,7 +162,7 @@ If a show has no match, TheTVDB often lacks its English or romaji title. You can
 
 <img src="./.assests/block.webp" width="480" alt="The dialog that blocks a franchise, with its shows in the season">
 
-"1 hidden" and "2 blocked" above the shows list what is left out of the current tab. There you can show a single show all the same, or unblock the franchise. The settings have the whole list.
+"2 blocked" and "1 hidden by you" above the shows list what is left out of the current tab, among the other shows. On such a card you can show a single show all the same, or unblock the franchise. The settings have the whole list.
 
 Hiding and blocking only change what is listed. They never change or remove anything in Sonarr or Radarr.
 
@@ -354,7 +360,7 @@ You can go back to `kariudo/animetarr:v2.2.0` at any time. It ignores `/data`, w
 | "Too many failed attempts" without having failed | Everyone behind your proxy counts as one visitor. Set [`TRUSTED_PROXIES`](#https-and-reverse-proxies), which also restarts Animetarr and clears the count. |
 | Passkeys are not offered | `PUBLIC_URL` is not exactly the address that you opened, or it has no HTTPS or no domain name. The settings page says which. See [Passkeys](#passkeys). |
 | A dashboard shows an empty frame, or asks you to sign in every time | See [Home Assistant and other dashboards](#home-assistant-and-other-dashboards). |
-| A show is missing | Look under Web and Shorts, and include other countries in the filters. |
+| A show is missing | Look under Web and Shorts, and remove the filters above the shows, such as "Japan". A tab may also be turned off in the settings. |
 | A season takes a minute or more | AniList allows few requests, and a season that is opened for the first time has to be matched. Later it is faster. |
 | "Written by a newer version of Animetarr" at startup | You went back to an older version. Use the newer one again, or [restore](#backing-up-and-restoring) the backup from before. |
 

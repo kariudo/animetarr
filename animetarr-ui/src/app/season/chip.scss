@@ -26,16 +26,11 @@
   --chip-line: var(--mat-sys-outline);
 }
 
-:host([aria-pressed="true"]) {
+:host(.on) {
   --chip-line: var(--mat-sys-primary);
   --chip-text: var(--mat-sys-on-primary);
   --chip-surface: var(--mat-sys-primary);
   --chip-count-surface: color-mix(in srgb, var(--mat-sys-primary), light-dark(#000, #fff) 22%);
-}
-
-// It is on, and has to stay so.
-:host([aria-disabled="true"]) {
-  cursor: default;
 }
 
 span {
@@ -61,16 +56,16 @@ span {
   background: var(--chip-count-surface);
 }
 
-:host([aria-pressed="false"]) .none {
+:host(:not(.on)) .none {
   color: var(--mat-sys-on-surface-variant);
 }
 
-:host([aria-pressed="true"]) .count {
+:host(.on) .count {
   border-left-color: var(--mat-sys-on-primary);
 }
 
 @media (forced-colors: active) {
-  :host([aria-pressed="true"]) {
+  :host(.on) {
     forced-color-adjust: none;
 
     --chip-line: SelectedItem;
@@ -79,7 +74,7 @@ span {
     --chip-count-surface: SelectedItem;
   }
 
-  :host([aria-pressed="true"]) .count {
+  :host(.on) .count {
     border-left-color: SelectedItemText;
   }
 }

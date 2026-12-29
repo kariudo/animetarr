@@ -161,21 +161,51 @@ describe("the views of a season", () => {
     list({ ...music(9, "Hidden song"), match: hidden }),
   ];
 
-  it("have every show that isn't hidden, or only some", () => {
+  it("have every show, or only some", () => {
     expect(ids(shows)).toEqual([1, 2, 3, 4, 6]);
     expect(ids(shows, { view: "review" })).toEqual([2, 3]);
     expect(ids(shows, { view: "missing" })).toEqual([4]);
     expect(ids(shows, { view: "failed" })).toEqual([6]);
-    expect(ids(shows, { view: "hidden" })).toEqual([5]);
     expect(ids(shows, { view: "missing", tab: "movies" })).toEqual([7]);
     // Music is never looked for, so none of it is missing.
     expect(ids(shows, { view: "missing", tab: "music" })).toEqual([]);
-    expect(ids(shows, { view: "hidden", tab: "music" })).toEqual([9]);
   });
 
   it("are counted within the tab, whichever is shown", () => {
-    const views = { review: 2, missing: 1, failed: 1, hidden: 1 };
-    expect(arrange(shows, OPTIONS)).toMatchObject({ views, total: 5 });
-    expect(arrange(shows, { ...OPTIONS, view: "hidden" })).toMatchObject({ views, total: 5 });
+    const views = { review: 2, missing: 1, failed: 1 };
+    expect(arrange(shows, OPTIONS)).toMatchObject({ views, total: 5, hidden: 0 });
+    expect(arrange(shows, { ...OPTIONS, view: "failed" })).toMatchObject({ views, total: 5, hidden: 4 });
+  });
+});
+
+describe("what the user doesn't want to see", () => {
+  const blockedBy = { id: 1, name: "One", reason: "" };
+  const shows = [
+    list(show(1, "One")),
+    list({ ...show(2, "Blocked"), blockedBy }),
+    list({ ...listed(3, { countryOfOrigin: "CN" }), blockedBy }),
+    list(show(4, "Hidden", hidden)),
+    list({ ...show(5, "Both", hidden), blockedBy }),
+    listed(6, { countryOfOrigin: "CN" }),
+    list({ ...movie(7, "Blocked movie"), blockedBy }),
+  ];
+
+  it("is listed among the others if they ask for it", () => {
+    expect(ids(shows)).toEqual([1]);
+    expect(ids(shows, { withBlocked: true })).toEqual([1, 2, 5]);
+    expect(ids(shows, { withHidden: true })).toEqual([1, 4]);
+    // There is nothing to do about the match of these.
+    expect(ids(shows, { withBlocked: true, withHidden: true, view: "missing" })).toEqual([]);
+    const { hidden: withThem } = arrange(shows, { ...OPTIONS, withBlocked: true, view: "missing" });
+    expect(withThem).toBe(arrange(shows, { ...OPTIONS, view: "missing" }).hidden);
+  });
+
+  it("is counted apart from what the filters hide", () => {
+    const away = { blocked: 2, hidden: 1 };
+    expect(arrange(shows, OPTIONS)).toMatchObject({ away, hidden: 1, total: 2, tabs: { shows: 1, movies: 0 } });
+    // The Chinese one is hidden by its country now, and only by that.
+    expect(arrange(shows, { ...OPTIONS, withBlocked: true })).toMatchObject({ away, hidden: 2, tabs: { shows: 3, movies: 1 } });
+    // What the search leaves out is not hidden by a filter.
+    expect(arrange(shows, { ...OPTIONS, query: "one" })).toMatchObject({ hidden: 0 });
   });
 });

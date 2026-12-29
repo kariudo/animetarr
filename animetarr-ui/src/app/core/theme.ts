@@ -1,4 +1,4 @@
-import { effect, Injectable, signal } from "@angular/core";
+import { DestroyRef, effect, inject, Injectable, signal } from "@angular/core";
 
 /**
  * The themes, by the name that is stored, with the background of each for the
@@ -25,6 +25,13 @@ export class Theme {
   readonly choice = signal<ThemeChoice>(readChoice());
 
   constructor() {
+    // Another tab has changed it. Without a key, everything was removed.
+    const follow = ({ key }: StorageEvent) => {
+      if (key === KEY || key === null) this.choice.set(readChoice());
+    };
+    window.addEventListener("storage", follow);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener("storage", follow));
+
     effect(() => {
       const choice = this.choice();
       const root = document.documentElement;

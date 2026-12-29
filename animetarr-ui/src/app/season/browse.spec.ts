@@ -65,7 +65,7 @@ afterEach(() => vi.useRealTimers());
 describe("what is remembered", () => {
   it("decides what is shown first, and goes into the address", async () => {
     const app = await openSeason({
-      preferences: { tab: "shows", sort: "title", countries: ["jp", "kr"], hideAdded: true },
+      preferences: { tab: "shows", sort: "title", countries: ["jp", "kr"], hideAdded: true, hiddenTabs: [] },
     });
     expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
     expect(Object.fromEntries(address())).toEqual({ tab: "shows", sort: "title", country: "jp,kr", added: "hide" });
@@ -118,10 +118,12 @@ describe("what is remembered", () => {
   });
 
   it("keeps a choice that was made before it was known", async () => {
-    const app = await openApp(`${PAGE}?tab=shows&sort=title&country=jp&added=show`, true, null);
+    const app = await openApp(PAGE, true, null);
     (await app.requestOf(FALL)).flush(season(SHOWS));
+    (await app.requestOf("/preferences")).flush({ message: "No." }, { status: 500, statusText: "" });
     await settle();
     await app.click("Movies 1");
+    void TestBed.inject(Preferences).load();
     (await app.requestOf({ method: "GET", url: "/preferences" })).flush({ ...PREFERENCES, sort: "score" });
     await settle();
     expect(TestBed.inject(Preferences).saved()).toEqual({ ...PREFERENCES, sort: "score", tab: "movies" });
@@ -142,36 +144,42 @@ describe("what is remembered", () => {
 });
 
 describe("productions of other countries", () => {
-  it("are hidden, but mentioned, and one click shows them for now", async () => {
+  it("are hidden by a filter like any other, and leaving it is remembered", async () => {
     const app = await openSeason();
-    expect(app.text()).toContain("2 from China and Korea hidden");
-    await app.click("Show China and Korea");
+    expect(app.text()).toContain("2 shows (2 hidden by filters)");
+    expect(app.find("Filters 1 in use")).toBeDefined();
+    await app.click("Remove the filter Japan");
     expect(titles()).toHaveLength(4);
-    expect(app.text()).toContain("2 from China and Korea included");
-    app.http.expectNone({ method: "PATCH" });
-    await app.click("Hide China and Korea");
-    expect(titles()).toHaveLength(2);
+    expect(app.text()).not.toContain("hidden by filters");
+    expect(app.find("Filters")).toBeDefined();
+    const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
+    expect(change.request.body).toEqual({ countries: ["jp", "cn", "kr", "other"] });
   });
 
   it("can be chosen one by one, which is remembered", async () => {
     const app = await openSeason();
-    await app.click("Filters");
+    await app.click("Filters 1 in use");
     await app.click("Korea, 1 show");
     expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
+    expect(app.find("Remove the filter Japan or Korea")).toBeDefined();
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
     expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
     change.flush({});
     await app.click("Japan, 2 shows");
-    await app.click("Korea, 1 show");
-    // The last one stays.
     expect(titles()).toEqual(["Solo"]);
+    // Without any of them, there is no such filter. The next one starts over.
+    await app.click("Korea, 1 show");
+    expect(titles()).toHaveLength(4);
+    expect(app.find("Japan, 2 shows")?.getAttribute("aria-pressed")).toBe("false");
+    await app.click("Japan, 2 shows");
+    expect(titles()).toEqual(["Akira", "Frieren"]);
+    expect(TestBed.inject(Preferences).saved().countries).toEqual(["jp"]);
   });
 
   it("that are only shown for now are not remembered with another choice", async () => {
-    const app = await openSeason({ shows: SHOWS.filter(({ media: { countryOfOrigin } }) => countryOfOrigin !== "KR") });
-    await app.click("Show China");
-    await app.click("Filters");
-    await app.click("Korea, 0 shows");
+    const app = await openSeason({ path: `${PAGE}?country=jp,cn` });
+    await app.click("Filters 1 in use");
+    await app.click("Korea, 1 show");
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
     expect(change.request.body).toEqual({ countries: ["jp", "kr"] });
     change.flush({});
@@ -179,15 +187,6 @@ describe("productions of other countries", () => {
     expect(address().get("country")).toBe("jp,cn,kr");
     await app.click("China, 1 show");
     expect(address().get("country")).toBe("jp,kr");
-    app.http.expectNone({ method: "PATCH" });
-  });
-
-  it("don't replace what is remembered by nothing", async () => {
-    const app = await openSeason();
-    await app.click("Show China and Korea");
-    await app.click("Filters");
-    await app.click("Japan, 2 shows");
-    expect(titles()).toEqual(["Link Click", "Solo"]);
     app.http.expectNone({ method: "PATCH" });
   });
 });
@@ -285,19 +284,21 @@ describe("web series", () => {
 describe("the filters", () => {
   it("are counted, can be left one by one or all at once, and are not remembered", async () => {
     const app = await openSeason();
-    await app.click("Filters");
+    await app.click("Filters 1 in use");
     await app.click("Action");
     await select("app-filter-panel select", "New titles");
     expect(titles()).toEqual(["Akira"]);
     expect(address().get("genre")).toBe("Action");
-    expect(app.find("Filters 2 in use")).toBeDefined();
+    expect(app.find("Filters 3 in use")).toBeDefined();
     await app.click("Remove the filter Action");
     expect(titles()).toHaveLength(2);
-    expect(document.activeElement).toBe(app.find("Filters 1 in use"));
+    expect(document.activeElement).toBe(app.find("Filters 2 in use"));
+    app.http.expectNone({ method: "PATCH" });
+    // Every one that is counted, so also the country.
     await app.click("Clear filters");
+    expect(titles()).toHaveLength(4);
     expect(app.find("Filters")).toBeDefined();
     expect([...address().keys()].sort()).toEqual(["added", "country", "sort", "tab"]);
-    app.http.expectNone({ method: "PATCH" });
   });
 
   it("say which of them hides everything, and what would help", async () => {
@@ -308,13 +309,15 @@ describe("the filters", () => {
     expect(app.find("Clear “1,000 users or more” (1)")).toBeDefined();
     expect(app.find("Clear “Action”")).toBeUndefined();
     await app.click("Clear search and filters");
-    expect(titles()).toHaveLength(2);
+    expect(titles()).toHaveLength(4);
   });
 
   it("hide what was in the library, but not what is added now", async () => {
     const app = await openSeason({ shows: [show(1, "Frieren"), show(2, "Akira", matched(2, "Akira"), true)] });
-    await app.click("Filters");
-    app.query("app-filter-panel mat-checkbox input")?.click();
+    await app.click("Filters 1 in use");
+    const added = app.query("app-filter-panel mat-slide-toggle button");
+    expect(added?.getAttribute("aria-checked")).toBe("true");
+    added?.click();
     await settle();
     expect(titles()).toEqual(["Frieren"]);
     const change = await app.requestOf({ method: "PATCH", url: "/preferences" });
@@ -337,11 +340,11 @@ describe("the filters", () => {
 
   it("close with Escape, and give the focus back", async () => {
     const app = await openSeason();
-    await app.click("Filters");
+    await app.click("Filters 1 in use");
     app.query("app-filter-panel")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await settle();
     expect(app.query("app-filter-panel")).toBeNull();
-    expect(document.activeElement).toBe(app.find("Filters"));
+    expect(document.activeElement).toBe(app.find("Filters 1 in use"));
   });
 });
 
@@ -352,15 +355,15 @@ describe("shows from earlier seasons", () => {
   it("are only asked for when wanted, without hiding the season meanwhile", async () => {
     const app = await openSeason();
     app.http.expectNone(EARLIER);
-    await app.click("Filters");
-    app.query("app-filter-panel mat-checkbox:last-child input")?.click();
+    await app.click("Filters 1 in use");
+    app.query("app-filter-panel mat-slide-toggle:nth-child(2) button")?.click();
     const request = await app.requestOf(EARLIER);
     expect(titles()).toHaveLength(2);
     expect(app.text()).toContain("Looking for what still airs from earlier seasons.");
     request.flush(season([...SHOWS, older], { continuing: { status: "ok" } }));
     await settle();
     expect(titles()).toEqual(["Akira", "Frieren", "One Piece"]);
-    await app.click("Remove the filter With earlier seasons");
+    await app.click("Remove the filter With continuing series");
     expect(titles()).toEqual(["Akira", "Frieren"]);
   });
 
@@ -388,6 +391,39 @@ describe("shows from earlier seasons", () => {
     await settle();
     expect(app.find("Add One Piece")).toBeDefined();
     expect(app.http.match((request) => request.url.startsWith("/seasons"))).toEqual([]);
+  });
+});
+
+describe("hidden tabs", () => {
+  const preferences: typeof PREFERENCES = { ...PREFERENCES, tab: "music", hiddenTabs: ["shorts", "music"] };
+  const tabs = () => [...document.querySelectorAll(".tabs a .label")].map(({ textContent }) => textContent.trim());
+
+  it.each([PAGE, `${PAGE}?tab=music&sort=title&country=jp&added=show`])("give way to the first one: %s", async (path) => {
+    const app = await openSeason({ path, preferences });
+    expect(tabs()).toEqual(["Shows", "Web", "Movies", "OVAs & specials"]);
+    expect(app.find("Shows 2")?.getAttribute("aria-current")).toBe("page");
+    expect(titles()).toEqual(["Akira", "Frieren"]);
+    expect(address().get("tab")).toBe("shows");
+    // It is there again once the tab is.
+    app.http.expectNone({ method: "PATCH" });
+  });
+
+  it("are only mentioned if a search finds something there", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=music&q=song`, preferences });
+    expect(titles()).toEqual([]);
+    expect(app.text()).toContain("The search has found 1 music video, in a tab that you turned off.");
+    expect(app.find("Choose the tabs in the settings")?.getAttribute("href")).toBe("/settings");
+    expect(app.text()).not.toContain("See 1");
+    await app.click("Clear the search");
+    expect(app.text()).not.toContain("turned off");
+  });
+
+  it("are mentioned next to what is found here, also if their country is hidden", async () => {
+    const short = { ...show(7, "Frieren Mini"), media: media(7, "Frieren Mini", { category: "short", countryOfOrigin: "CN" }) };
+    const app = await openSeason({ path: `${PAGE}?q=frieren`, preferences, shows: [...SHOWS, short, music(8, "Frieren Song")] });
+    expect(titles()).toEqual(["Frieren"]);
+    const link = app.find("1 short from China and 1 music video, in tabs that you turned off");
+    expect(link?.getAttribute("href")).toBe("/settings");
   });
 });
 

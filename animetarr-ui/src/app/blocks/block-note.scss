@@ -1,9 +1,56 @@
-p:first-child {
+:host {
   display: block;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+p {
   margin: 0 0 6px;
+  overflow-wrap: anywhere;
 }
 
 strong {
   font-weight: 600;
   color: var(--mat-sys-on-surface);
+}
+
+mat-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+// Fingers need more room, above all between two choices.
+@media (pointer: coarse) {
+  button {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
