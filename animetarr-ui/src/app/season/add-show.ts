@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from "@angular/core";
+import { computed, DestroyRef, inject, Injectable, signal } from "@angular/core";
 import type { AddSeriesRequest, CorrectedShow, LibraryMovie, MovieAdded, SeasonsAdded } from "@api";
 import { firstValueFrom } from "rxjs";
 
@@ -40,6 +40,7 @@ export class AddShow {
   private readonly api = inject(Api);
   private readonly connections = inject(Connections);
   private readonly notices = inject(Notices);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** Keys of seasons and movies. Two shows can be seasons of the same series. */
   private readonly adding = signal<ReadonlySet<string>>(new Set());
@@ -269,10 +270,12 @@ export class AddShow {
     const timer = setTimeout(() => {
       this.notices.info(`${service} is still working on “${title}”. That can take a minute or more.`);
     }, SLOW_MS);
+    const forget = this.destroyRef.onDestroy(() => clearTimeout(timer));
     try {
       return await work();
     } finally {
       clearTimeout(timer);
+      forget();
       this.adding.update((all) => new Set([...all].filter((key) => !keys.includes(key))));
     }
   }
