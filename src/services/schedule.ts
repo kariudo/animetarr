@@ -20,11 +20,13 @@ import type { KeyValueStore } from "./repositories";
 import type { Radarr } from "./radarr";
 import type { List, SeasonLists } from "./seasonLists";
 import type { Sonarr } from "./sonarr";
+import type { Suggestions } from "./suggestions";
 
 export interface ScheduleServices {
   lists: SeasonLists;
   matcher: Matcher;
   blocks: Blocks;
+  suggestions: Suggestions;
   sonarr: Sonarr;
   /** Undefined if it is not set up. */
   radarr?: Radarr;
@@ -49,7 +51,7 @@ export async function getSeason(
   { withContinuing = false }: SeasonOptions,
   signal: AbortSignal
 ): Promise<SeasonResult> {
-  const { matcher, blocks, sonarr, radarr } = services;
+  const { matcher, blocks, suggestions, sonarr, radarr } = services;
   const load = async () => {
     const listed = await getListed(services, year, season, signal);
     const others = withContinuing
@@ -81,6 +83,11 @@ export async function getSeason(
     radarr && readLibrary(() => readMovies(radarr)),
   ]);
   const library = { series: series.content, movies: movies?.content };
+  const results = shows.map((show) => ({
+    ...toShowResult(show, library),
+    isContinuing: show.isContinuing,
+  }));
+  const suggested = suggestions.rate(results, library, series.status);
   return {
     year,
     season,
@@ -90,10 +97,11 @@ export async function getSeason(
     listing,
     music,
     continuing,
-    shows: shows.map((show) => ({
-      ...toShowResult(show, library),
-      isContinuing: show.isContinuing,
-    })),
+    ...(suggested && { suggestions: suggested.state }),
+    shows: results.map((show) => {
+      const suggestion = suggested?.shows.get(show.media.id);
+      return suggestion ? { ...show, suggestion } : show;
+    }),
   };
 }
 

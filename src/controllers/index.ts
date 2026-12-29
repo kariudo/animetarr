@@ -9,5 +9,6 @@ export * from "./root";
 export * from "./seasons";
 export * from "./series";
 export * from "./status";
+export * from "./suggestions";
 export * from "./support";
 export * from "./version";

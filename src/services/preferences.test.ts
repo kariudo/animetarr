@@ -30,9 +30,9 @@ describe("PreferencesStore", () => {
     const { kv, store } = start();
     const old = { tab: "music", sort: "title", countries: ["jp", "kr"], hideAdded: true };
     kv.set("preferences", old);
-    expect(store.get()).toEqual({ ...old, hiddenTabs: [] });
+    expect(store.get()).toEqual({ ...old, hiddenTabs: [], suggestions: false });
     kv.set("preferences", { ...old, hiddenTabs: ["music", "manga"] });
-    expect(store.get()).toEqual({ ...old, hiddenTabs: [] });
+    expect(store.get()).toEqual({ ...old, hiddenTabs: [], suggestions: false });
   });
 
   it("has the defaults if they can't be read, but says so if they can't be saved", () => {

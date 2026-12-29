@@ -8,9 +8,10 @@ import {
 } from "../models";
 import { type FamilyShow, familyShowSchema } from "./family";
 import { endedLaterQuery, musicQuery, runningQuery, seasonQuery } from "./graphQLQuery";
-import { mediaByIdQuery, relationsQuery } from "./mediaQuery";
+import { mediaByIdQuery, relationsQuery, traitsQuery } from "./mediaQuery";
 import type { Priority } from "./rateLimiter";
 import { SharedWork } from "./sharedWork";
+import { type ShowTraits, showTraitsSchema } from "./traits";
 import { UpstreamClient, type UpstreamOptions, type UpstreamRequest } from "./upstream";
 
 /** Far more than any season has; stops a reply that always claims another page. */
@@ -134,6 +135,25 @@ export class AniList {
     });
     const { Page } = this.client.parse(anichartPageSchema, reply).data;
     return this.client.parseItems(familyShowSchema, Page.media, "show");
+  }
+
+  /**
+   * Get what up to 50 shows are like, with one request. Shows that AniList
+   * doesn't have, or that are for adults, are left out.
+   */
+  async getTraits(
+    ids: number[],
+    options: Pick<UpstreamRequest, "signal" | "priority"> = {}
+  ): Promise<ShowTraits[]> {
+    const reply = await this.client.request("/", {
+      method: "POST",
+      body: { query: traitsQuery, variables: { ids } },
+      repeatable: true, // It only reads.
+      ...options,
+    });
+    // One that is missing is taken for gone, so the reply has to be complete.
+    const { Page } = this.client.parse(anichartListPageSchema, reply).data;
+    return this.client.parseItems(showTraitsSchema, Page.media, "show");
   }
 
   /**

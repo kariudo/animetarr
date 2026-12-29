@@ -15,6 +15,7 @@ import {
   securityHeaders,
   series,
   status,
+  suggestions,
   support,
   version,
 } from "./controllers";
@@ -65,6 +66,7 @@ export function createApp({
   app.use("/seasons", authorized, seasons(services));
   app.use("/matches", authorized, matches(corrections));
   app.use("/blocks", authorized, blocks(services.blocks));
+  app.use("/suggestions", authorized, suggestions(services.suggestions));
   app.use("/status", authorized, status(statusService));
   app.use("/preferences", authorized, preferences(new PreferencesStore(services.kv)));
   app.use("/support", authorized, support(prompt));

@@ -18,6 +18,7 @@ import { KeyValueStore } from "../services/repositories";
 import { SeasonLists } from "../services/seasonLists";
 import { Sonarr } from "../services/sonarr";
 import { RecentCalls, StatusService } from "../services/status";
+import { Suggestions } from "../services/suggestions";
 import { TVDB } from "../services/tvdb";
 import { anilistPage, anilistShow } from "../testing/anilistShow";
 import { RECORDED } from "../testing/families";
@@ -166,6 +167,7 @@ async function start({
         lists,
         matcher,
         blocks,
+        suggestions: new Suggestions({ anilist, db, kv, idMap, overrides }),
         sonarr,
         kv,
         corrections: new Corrections({

@@ -208,7 +208,7 @@ export function targetKey(target: MatchTarget): string {
   return `match-title:${target.kind}:${target.kind === "series" ? target.tvdbId : target.tmdbId}`;
 }
 
-const json = z.string().transform((text, context): unknown => {
+export const json = z.string().transform((text, context): unknown => {
   try {
     return JSON.parse(text);
   } catch {

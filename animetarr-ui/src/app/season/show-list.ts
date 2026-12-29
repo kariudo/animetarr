@@ -72,7 +72,7 @@ export const SCORES: readonly number[] = [60, 70, 75, 80, 85];
 export const POPULARITIES: readonly number[] = [1_000, 5_000, 10_000, 25_000, 50_000];
 
 /** Everything that decides what is listed. */
-export interface ListOptions extends Omit<Preferences, "hiddenTabs"> {
+export interface ListOptions extends Omit<Preferences, "hiddenTabs" | "suggestions"> {
   query: string;
   /** Any of them will do. Every genre if it is empty. */
   genres: readonly string[];
@@ -335,6 +335,7 @@ const ORDER: Record<Exclude<Sort, "title">, Order> = {
   trending: byMost(({ trending }) => trending),
   score: byMost(scoreOf),
   start: byStart,
+  suggested: (a, b) => (b.suggestion?.score ?? -1) - (a.suggestion?.score ?? -1),
 };
 
 /** @param nameOf What a show is called in the list. */

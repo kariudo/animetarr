@@ -14,6 +14,7 @@ export const DEFAULTS: Preferences = {
   countries: ["jp"],
   hideAdded: false,
   hiddenTabs: [],
+  suggestions: false,
 };
 
 const countries = z
@@ -36,6 +37,7 @@ const fields = {
   countries,
   hideAdded: z.boolean(),
   hiddenTabs,
+  suggestions: z.boolean(),
 };
 
 /** What is to be changed. Only known values, so what is stored stays small. */
@@ -50,6 +52,7 @@ const storedSchema = z.object({
   countries: fields.countries.catch(DEFAULTS.countries),
   hideAdded: fields.hideAdded.catch(DEFAULTS.hideAdded),
   hiddenTabs: fields.hiddenTabs.catch(DEFAULTS.hiddenTabs),
+  suggestions: fields.suggestions.catch(DEFAULTS.suggestions),
 });
 
 export class PreferencesStore {

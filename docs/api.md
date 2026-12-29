@@ -11,6 +11,7 @@ Everything that the UI does goes through this API, and scripts can use it too. I
 | `POST /movies` | [Movies in Radarr](#movies) |
 | `GET /blocks`, `/blocks/preview`, `POST /blocks`, … | [The block list](#block-list) |
 | `GET` and `PATCH /preferences` | [What the UI remembers](#preferences) |
+| `PUT` and `DELETE /suggestions/dismissed/<anilist id>` | [Not for me](#suggestions) |
 | `GET /status` | [Whether the services can be used](#status) |
 
 The rest (`/auth/…`, `/passkeys` and `/support/…`) is only for the UI.
@@ -40,9 +41,27 @@ An error is answered with a `message`, and with a `code` where a script may want
 - `listing` tells how old AniList's list of the season is: `fetchedAt`, and `refreshError` if it could not be renewed since. A stored list is returned at once. If it is old, a new one is fetched in the background, and returned the next time: after 12 hours for this season and the next, a day for those further ahead, a week for those that ended within a year, and 30 days for older ones.
 - `library` (Sonarr), `movieLibrary` (Radarr), `music` and `continuing` have a `status` of `ok`, or `error` with a `message` if that part could not be read. The rest is returned all the same. Without `?continuing=true`, the status of `continuing` is `not-requested`. Without Radarr, that of `movieLibrary` is `not-configured`.
 
+### Suggestions
+
+With the preference `suggestions`, `GET /seasons` also tells how well each show fits what is in Sonarr and Radarr. [How suggestions work](suggestions.md) has the method. It is off at first, and then neither field is there.
+
+- `suggestion` of a show has a `score` from 0 to 100, up to three `reasons`, and `isDismissed`. It is missing for shows that the library has already or will get, for hidden and blocked ones, and for music videos. A show whose series is in Sonarr without this season has one.
+- `suggestions` of the season has a `status`:
+  - `ready`, with the `libraryCount`: how many anime of the library this is based on.
+  - `preparing`, with `known` of `total` shows looked up, `libraryCount`, and the `problem` if AniList could not be asked. The shows have a `suggestion` once half of the library is known, which can still change. Load the season again later for the rest.
+  - `not-enough`, with the `libraryCount` and how many are `needed`. No show has a `suggestion` then.
+  - `unavailable`, with a `message`, if Sonarr can't be read, or it is not known which anime it has. No show has one either. If only Radarr can't be read, its movies are left out.
+
+`PUT /suggestions/dismissed/<anilist id>` remembers that a show is not for you, and `DELETE` takes that back. Both answer 204, also if nothing changes. The show stays listed with its `suggestion`, with `isDismissed: true`, so leave it out of what you suggest. Other shows are rated as before.
+
+```shell
+curl -H "$AUTH" -X PATCH -H 'Content-Type: application/json' -d '{"suggestions":true}' http://localhost:3000/preferences
+curl -H "$AUTH" -X PUT http://localhost:3000/suggestions/dismissed/154587
+```
+
 ## Preferences
 
-What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start` or `title`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; `hideAdded` is `true` or `false`; and `hiddenTabs` has the tabs that are not shown, which can't be all of them.
+What the UI remembers is at `GET /preferences`. `PATCH /preferences` changes only what it is sent, such as `{"sort": "title", "countries": ["jp", "kr"]}`. `tab` is `shows`, `web`, `movies`, `shorts`, `extras` or `music`; `sort` is `popularity`, `trending`, `score`, `start`, `title` or `suggested`; `countries` has at least one of `jp`, `cn`, `kr` and `other`; `hideAdded` and `suggestions` are `true` or `false`; and `hiddenTabs` has the tabs that are not shown, which can't be all of them. The server only remembers `sort`: it doesn't sort anything, and `suggested` needs `suggestions`.
 
 ## Matches
 

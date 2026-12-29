@@ -62,6 +62,7 @@ export const PREFERENCES: Preferences = {
   countries: ["jp"],
   hideAdded: false,
   hiddenTabs: [],
+  suggestions: false,
 };
 
 /**

@@ -65,7 +65,7 @@ afterEach(() => vi.useRealTimers());
 describe("what is remembered", () => {
   it("decides what is shown first, and goes into the address", async () => {
     const app = await openSeason({
-      preferences: { tab: "shows", sort: "title", countries: ["jp", "kr"], hideAdded: true, hiddenTabs: [] },
+      preferences: { tab: "shows", sort: "title", countries: ["jp", "kr"], hideAdded: true, hiddenTabs: [], suggestions: false },
     });
     expect(titles()).toEqual(["Akira", "Frieren", "Solo"]);
     expect(Object.fromEntries(address())).toEqual({ tab: "shows", sort: "title", country: "jp,kr", added: "hide" });

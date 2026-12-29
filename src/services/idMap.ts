@@ -99,6 +99,11 @@ export class IdMap {
     return this.entries.get(anilistId);
   }
 
+  /** Everything it knows, by AniList id. */
+  getAll(): ReadonlyMap<number, MappedIds> {
+    return this.entries;
+  }
+
   get size(): number {
     return this.entries.size;
   }
