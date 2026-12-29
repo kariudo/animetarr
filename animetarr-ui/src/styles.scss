@@ -1,9 +1,13 @@
 @use "@angular/cdk";
 @use "@angular/material" as mat;
+@use "schemes/schemes";
 
 @include cdk.a11y-visually-hidden();
 
-html {
+// Also for the samples in the menu, whatever the scheme of the page is.
+html,
+[data-theme="light"],
+[data-theme="dark"] {
   @include mat.theme(
     (
       color: (
@@ -15,16 +19,9 @@ html {
     )
   );
 
-  // Every color below has a value for each theme, and this selects one.
+  // Every color below has a value for light and for dark, and this selects one.
+  // The other schemes are in schemes/_schemes.scss, and set all of them.
   color-scheme: light dark;
-
-  &[data-theme="light"] {
-    color-scheme: light;
-  }
-
-  &[data-theme="dark"] {
-    color-scheme: dark;
-  }
 
   // Quieter than Material's own, so that the covers have the strongest colors.
   @include mat.theme-overrides(
@@ -43,9 +40,13 @@ html {
   --app-card: light-dark(#ffffff, #141c1a);
   --app-line: light-dark(#dbe3de, #25302d);
   --app-quiet-surface: light-dark(#edf1ee, #1d2725);
+  --app-link: var(--mat-sys-primary);
+  --app-focus: var(--mat-sys-primary);
   --app-warn: light-dark(#8a4b00, #ffb95c);
   --app-warn-surface: light-dark(#fff0da, #33260f);
   --app-error-surface: light-dark(#ffe9e6, #3a1b18);
+  --app-error-notice: light-dark(#7a1d16, #ffdad5);
+  --app-on-error-notice: light-dark(#ffffff, #410e0a);
   // For a card without a match, and weaker for one with a doubtful match.
   --app-missing-line: color-mix(in srgb, var(--app-warn) 50%, var(--app-line));
   --app-missing-card: color-mix(in srgb, var(--app-warn) 8%, var(--app-card));
@@ -62,6 +63,18 @@ html {
   --app-gutter: clamp(16px, 3vw, 48px);
 }
 
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html {
+  scrollbar-color: var(--mat-sys-outline) transparent;
+}
+
 body {
   margin: 0;
   font: 400 1rem/1.5 "Figtree Variable", system-ui, sans-serif;
@@ -70,18 +83,18 @@ body {
 }
 
 a:not([mat-icon-button], .mdc-button, .home) {
-  color: var(--mat-sys-primary);
+  color: var(--app-link);
   text-underline-offset: 2px;
 }
 
 :focus-visible {
-  outline: 2px solid var(--mat-sys-primary);
+  outline: 2px solid var(--app-focus);
   outline-offset: 2px;
 }
 
 // Material only has a faint halo for it.
 .mat-mdc-slide-toggle .mdc-switch:focus-visible {
-  outline: 2px solid var(--mat-sys-primary);
+  outline: 2px solid var(--app-focus);
   outline-offset: 2px;
   border-radius: 16px;
 }
@@ -104,14 +117,30 @@ a:not([mat-icon-button], .mdc-button, .home) {
 }
 
 .mat-mdc-menu-item.chosen {
-  font-weight: 700;
   background: var(--app-quiet-surface);
+
+  .mat-mdc-menu-item-text {
+    font-weight: 700;
+  }
+
+  // A check mark, for those who can't tell by the background.
+  &::after {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    width: 7px;
+    height: 13px;
+    margin: -4px 4px 0 16px;
+    border: solid;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
 }
 
 .mat-mdc-snack-bar-container.error-notice {
-  --mat-snack-bar-container-color: light-dark(#7a1d16, #ffdad5);
-  --mat-snack-bar-supporting-text-color: light-dark(#ffffff, #410e0a);
-  --mat-snack-bar-button-color: light-dark(#ffffff, #410e0a);
+  --mat-snack-bar-container-color: var(--app-error-notice);
+  --mat-snack-bar-supporting-text-color: var(--app-on-error-notice);
+  --mat-snack-bar-button-color: var(--app-on-error-notice);
 }
 
 // Around a <select>, because browsers put their own arrow right at the edge,

@@ -1,0 +1,229 @@
+@use "sass:map";
+
+// The color schemes besides Light and Dark. Each one sets every color that
+// styles.scss and Material do. schemes.spec.ts checks that none is missing, and
+// that everything can be read.
+//
+// They apply to any element with the attribute, not just to the page, so that the
+// menu can show a sample of each.
+
+// Colors that follow from the others of a scheme.
+@mixin -derived {
+  --mat-sys-background: var(--mat-sys-surface);
+  --mat-sys-on-background: var(--mat-sys-on-surface);
+  --mat-sys-surface-bright: var(--mat-sys-surface-container-highest);
+  --mat-sys-surface-dim: var(--mat-sys-surface);
+  --mat-sys-surface-container-lowest: var(--mat-sys-surface);
+  --mat-sys-surface-container-low: var(--app-card);
+  --mat-sys-surface-variant: var(--mat-sys-surface-container-highest);
+  --mat-sys-surface-tint: var(--mat-sys-primary);
+  --mat-sys-on-secondary: var(--mat-sys-on-primary);
+  --mat-sys-on-tertiary: var(--mat-sys-on-primary);
+  --mat-sys-primary-container: var(--mat-sys-surface-container-highest);
+  --mat-sys-on-primary-container: var(--mat-sys-on-surface);
+  --mat-sys-secondary-container: color-mix(in srgb, var(--mat-sys-primary) 20%, var(--app-card));
+  --mat-sys-on-secondary-container: var(--mat-sys-on-surface);
+  --mat-sys-tertiary-container: var(--mat-sys-surface-container-highest);
+  --mat-sys-on-tertiary-container: var(--mat-sys-on-surface);
+  --mat-sys-error-container: var(--app-error-surface);
+  --mat-sys-on-error-container: var(--mat-sys-on-surface);
+  --mat-sys-outline-variant: var(--app-line);
+}
+
+// The official colors of https://github.com/catppuccin/palette, version 1.8.0.
+// Its license is in CATPPUCCIN-LICENSE.txt.
+$latte: (
+  mauve: #8839ef,
+  red: #d20f39,
+  yellow: #df8e1d,
+  text: #4c4f69,
+  subtext1: #5c5f77,
+  overlay2: #7c7f93,
+  surface0: #ccd0da,
+  base: #eff1f5,
+  mantle: #e6e9ef,
+  crust: #dce0e8,
+);
+$frappe: (
+  pink: #f4b8e4,
+  mauve: #ca9ee6,
+  red: #e78284,
+  maroon: #ea999c,
+  peach: #ef9f76,
+  text: #c6d0f5,
+  subtext1: #b5bfe2,
+  overlay2: #949cbb,
+  overlay1: #838ba7,
+  surface1: #51576d,
+  surface0: #414559,
+  base: #303446,
+  mantle: #292c3c,
+  crust: #232634,
+);
+$macchiato: (
+  pink: #f5bde6,
+  mauve: #c6a0f6,
+  red: #ed8796,
+  maroon: #ee99a0,
+  peach: #f5a97f,
+  text: #cad3f5,
+  subtext1: #b8c0e0,
+  overlay1: #8087a2,
+  surface1: #494d64,
+  surface0: #363a4f,
+  base: #24273a,
+  mantle: #1e2030,
+  crust: #181926,
+);
+$mocha: (
+  pink: #f5c2e7,
+  mauve: #cba6f7,
+  red: #f38ba8,
+  maroon: #eba0ac,
+  peach: #fab387,
+  text: #cdd6f4,
+  subtext1: #bac2de,
+  overlay1: #7f849c,
+  surface1: #45475a,
+  surface0: #313244,
+  base: #1e1e2e,
+  mantle: #181825,
+  crust: #11111b,
+);
+
+@mixin -catppuccin-dark($palette) {
+  $base: map.get($palette, base);
+  $surface0: map.get($palette, surface0);
+
+  color-scheme: dark;
+
+  --mat-sys-surface: #{map.get($palette, mantle)};
+  --mat-sys-surface-container: color-mix(in srgb, #{$surface0} 30%, #{$base});
+  --mat-sys-surface-container-high: color-mix(in srgb, #{$surface0} 30%, #{$base});
+  --mat-sys-surface-container-highest: #{$surface0};
+  --mat-sys-on-surface: #{map.get($palette, text)};
+  --mat-sys-on-surface-variant: #{map.get($palette, subtext1)};
+  --mat-sys-inverse-surface: #{map.get($palette, text)};
+  --mat-sys-inverse-on-surface: #{$base};
+  --mat-sys-inverse-primary: #{$surface0};
+  --mat-sys-outline: #{map.get($palette, overlay1)};
+  --mat-sys-primary: #{map.get($palette, mauve)};
+  --mat-sys-on-primary: #{map.get($palette, crust)};
+  --mat-sys-secondary: #{map.get($palette, subtext1)};
+  --mat-sys-tertiary: #{map.get($palette, pink)};
+  // The red of Frappé is too dark for text in a dialog.
+  --mat-sys-error: #{map.get($palette, maroon)};
+  --mat-sys-on-error: #{map.get($palette, crust)};
+
+  --app-card: #{$base};
+  --app-line: #{map.get($palette, surface1)};
+  --app-quiet-surface: color-mix(in srgb, #{$surface0} 70%, #{$base});
+  --app-warn: #{map.get($palette, peach)};
+  --app-warn-surface: color-mix(in srgb, #{map.get($palette, peach)} 10%, #{$base});
+  --app-error-surface: color-mix(in srgb, #{map.get($palette, red)} 16%, #{$base});
+  --app-error-notice: #{map.get($palette, red)};
+  --app-on-error-notice: #{map.get($palette, crust)};
+  --app-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+  --app-glow: radial-gradient(90% 70% at 50% 0%, #{$surface0}, transparent) var(--mat-sys-surface);
+
+  @include -derived;
+}
+
+// Mauve and red can only just be read on the base, so nothing is much darker.
+[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+
+  --mat-sys-surface: #{map.get($latte, base)};
+  --mat-sys-surface-container: #{map.get($latte, base)};
+  --mat-sys-surface-container-high: #{map.get($latte, base)};
+  --mat-sys-surface-container-highest: #{map.get($latte, crust)};
+  --mat-sys-on-surface: #{map.get($latte, text)};
+  --mat-sys-on-surface-variant: #{map.get($latte, subtext1)};
+  --mat-sys-inverse-surface: #{map.get($latte, text)};
+  --mat-sys-inverse-on-surface: #{map.get($latte, base)};
+  --mat-sys-inverse-primary: #{map.get($latte, surface0)};
+  --mat-sys-outline: #{map.get($latte, overlay2)};
+  --mat-sys-primary: #{map.get($latte, mauve)};
+  --mat-sys-on-primary: #{map.get($latte, base)};
+  --mat-sys-secondary: #{map.get($latte, subtext1)};
+  --mat-sys-tertiary: #{map.get($latte, red)};
+  --mat-sys-error: #{map.get($latte, red)};
+  --mat-sys-on-error: #{map.get($latte, base)};
+
+  --app-card: #{map.get($latte, base)};
+  --app-line: #{map.get($latte, surface0)};
+  --app-quiet-surface: color-mix(in srgb, #{map.get($latte, mantle)} 70%, #{map.get($latte, base)});
+  // Its yellow, peach and maroon are all too light for text. What it is on is
+  // yellow, unlike for an error.
+  --app-warn: #{map.get($latte, red)};
+  --app-warn-surface: color-mix(in srgb, #{map.get($latte, yellow)} 7%, #{map.get($latte, base)});
+  // Not from the red of a warning, which would look like an error.
+  --app-missing-line: color-mix(in srgb, #{map.get($latte, yellow)} 60%, #{map.get($latte, surface0)});
+  --app-missing-card: color-mix(in srgb, #{map.get($latte, yellow)} 5%, #{map.get($latte, base)});
+  --app-doubtful-line: color-mix(in srgb, #{map.get($latte, yellow)} 30%, #{map.get($latte, surface0)});
+  --app-doubtful-card: color-mix(in srgb, #{map.get($latte, yellow)} 2%, #{map.get($latte, base)});
+  --app-match-panel: var(--app-card);
+  --app-error-surface: color-mix(in srgb, #{map.get($latte, red)} 10%, #{map.get($latte, base)});
+  --app-error-notice: #{map.get($latte, red)};
+  --app-on-error-notice: #{map.get($latte, base)};
+  --app-shadow: 0 12px 40px rgb(76 79 105 / 20%);
+  --app-glow: radial-gradient(90% 70% at 50% 0%, #{map.get($latte, surface0)}, transparent)
+    var(--mat-sys-surface);
+
+  @include -derived;
+}
+
+[data-theme="catppuccin-frappe"] {
+  @include -catppuccin-dark($frappe);
+
+  // It has the least contrast of the dark ones, above all on a card without a match.
+  --mat-sys-outline: #{map.get($frappe, overlay2)};
+  --app-match-panel: color-mix(in srgb, #{map.get($frappe, text)} 3%, transparent);
+}
+
+[data-theme="catppuccin-macchiato"] {
+  @include -catppuccin-dark($macchiato);
+}
+
+[data-theme="catppuccin-mocha"] {
+  @include -catppuccin-dark($mocha);
+}
+
+// Deep purple with neon pink, and cyan for links and the focus.
+[data-theme="synthwave"] {
+  color-scheme: dark;
+
+  --mat-sys-surface: #150a2b;
+  --mat-sys-surface-container: #291850;
+  --mat-sys-surface-container-high: #291850;
+  --mat-sys-surface-container-highest: #382368;
+  --mat-sys-on-surface: #f5edff;
+  --mat-sys-on-surface-variant: #c5b5e8;
+  --mat-sys-inverse-surface: #f5edff;
+  --mat-sys-inverse-on-surface: #291850;
+  --mat-sys-inverse-primary: #a10a72;
+  --mat-sys-outline: #8d78d3;
+  --mat-sys-primary: #ff6ac8;
+  --mat-sys-on-primary: #2b0320;
+  --mat-sys-secondary: #c5b5e8;
+  --mat-sys-tertiary: #35e4f5;
+  --mat-sys-error: #ff9180;
+  --mat-sys-on-error: #35060a;
+
+  --app-card: #1f1140;
+  --app-line: #46317f;
+  --app-quiet-surface: #301d5c;
+  --app-link: #35e4f5;
+  --app-focus: #35e4f5;
+  --app-warn: #ffd45c;
+  --app-warn-surface: #3b2638;
+  --app-error-surface: #54173a;
+  --app-error-notice: #ff9180;
+  --app-on-error-notice: #35060a;
+  --app-shadow: 0 12px 40px rgb(4 0 16 / 65%);
+  --app-glow:
+    radial-gradient(70% 60% at 25% 0%, rgb(255 106 200 / 28%), transparent),
+    radial-gradient(70% 60% at 80% 100%, rgb(53 228 245 / 16%), transparent) var(--mat-sys-surface);
+
+  @include -derived;
+}
