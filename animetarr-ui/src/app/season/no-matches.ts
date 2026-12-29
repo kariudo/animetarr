@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, output } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatIconModule } from "@angular/material/icon";
+import { RouterLink } from "@angular/router";
 
 import { Browse } from "./browse";
 import { countOf, TABS } from "./show-list";
@@ -10,7 +11,7 @@ const names = new Intl.ListFormat("en", { type: "disjunction" });
 /** Says why a list is empty, and offers what would fill it. */
 @Component({
   selector: "app-no-matches",
-  imports: [MatButtonModule, MatIconModule],
+  imports: [MatButtonModule, MatIconModule, RouterLink],
   template: `
     <mat-icon svgIcon="search-off" aria-hidden="true" />
     @if (reasons().length > 0) {
@@ -22,6 +23,9 @@ const names = new Intl.ListFormat("en", { type: "disjunction" });
         There are no {{ tab().many }} in {{ season()
         }}{{ browse.list().away.hidden + browse.list().away.blocked > 0 ? ", except what you have hidden or blocked" : "" }}.
       </p>
+    }
+    @if (browse.foundInHiddenTabs(); as found) {
+      <p>The search has found {{ found }}. <a routerLink="/settings">Choose the tabs in the settings</a></p>
     }
     <div class="ways">
       @for (way of ways(); track way.label) {

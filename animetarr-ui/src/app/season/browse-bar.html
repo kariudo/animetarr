@@ -109,6 +109,9 @@
         {{ other.count }} {{ $first ? "more " : "" }}in {{ other.name }}
       </button>
     }
+    @if (browse.foundInHiddenTabs(); as found) {
+      <a class="link" routerLink="/settings">{{ found }}</a>
+    }
   }
   @if (list.away.blocked || list.away.hidden) {
     <div class="away">

@@ -197,6 +197,22 @@ export class Browse {
       .map(({ key, name }) => ({ key, name, count: tabs[key] }));
   });
 
+  /**
+   * What the search has found in tabs that are turned off, such as "1 short".
+   * Nobody would know why it is missing otherwise. Empty without a search.
+   */
+  readonly foundInHiddenTabs = computed(() => {
+    const { tabs, foreign } = this.list();
+    if (this.query().trim() === "") return "";
+    const found = TABS.filter(({ key }) => !this.isShown(key)).flatMap(({ key }) => {
+      if (tabs[key] > 0) return [countOf(tabs[key], key)];
+      const { count, from } = productionsOf(foreign[key]);
+      return count > 0 ? [`${countOf(count, key)} from ${from}`] : [];
+    });
+    if (found.length === 0) return "";
+    return `${together.format(found)}, in ${found.length === 1 ? "a tab" : "tabs"} that you turned off`;
+  });
+
   /** Go to another tab, and show these countries there, which is only for now. */
   visit(tab: Tab, countries: readonly Country[]): void {
     this.preferences.change({ tab });
@@ -298,6 +314,8 @@ export class Browse {
     void this.router.navigate([], { queryParams, queryParamsHandling: "merge", replaceUrl });
   }
 }
+
+const together = new Intl.ListFormat("en");
 
 /** What there is from some countries, in words. */
 function productionsOf(count: Record<Country, number>) {

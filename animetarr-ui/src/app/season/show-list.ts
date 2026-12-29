@@ -258,7 +258,9 @@ export function arrange(
   for (const show of shows) {
     const { media } = show;
     const own = { tab: TAB_OF[media.category], country: countryOf(media), view: viewOf(show), away: awayOf(show) };
-    const isGone = (own.away === "hidden" && !options.withHidden) || (own.away === "blocked" && !options.withBlocked);
+    // Nothing is to be done about their match, so they are in none of the views.
+    const isWanted = view === undefined && (own.away === "hidden" ? options.withHidden : options.withBlocked);
+    const isGone = own.away !== undefined && !isWanted;
     if (!isGone) media.genres.forEach((genre) => allGenres.add(genre));
 
     const failed: Condition[] = [];

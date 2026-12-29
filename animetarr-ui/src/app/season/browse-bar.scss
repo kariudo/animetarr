@@ -312,7 +312,10 @@ nav {
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
   font-weight: 500;
+  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
 }

@@ -196,6 +196,8 @@ describe("what the user doesn't want to see", () => {
     expect(ids(shows, { withHidden: true })).toEqual([1, 4]);
     // There is nothing to do about the match of these.
     expect(ids(shows, { withBlocked: true, withHidden: true, view: "missing" })).toEqual([]);
+    const { hidden: withThem } = arrange(shows, { ...OPTIONS, withBlocked: true, view: "missing" });
+    expect(withThem).toBe(arrange(shows, { ...OPTIONS, view: "missing" }).hidden);
   });
 
   it("is counted apart from what the filters hide", () => {

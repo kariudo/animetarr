@@ -408,10 +408,22 @@ describe("hidden tabs", () => {
     app.http.expectNone({ method: "PATCH" });
   });
 
-  it("are not pointed to", async () => {
-    const app = await openSeason({ path: `${PAGE}?q=song`, preferences });
+  it("are only mentioned if a search finds something there", async () => {
+    const app = await openSeason({ path: `${PAGE}?tab=music&q=song`, preferences });
     expect(titles()).toEqual([]);
+    expect(app.text()).toContain("The search has found 1 music video, in a tab that you turned off.");
+    expect(app.find("Choose the tabs in the settings")?.getAttribute("href")).toBe("/settings");
     expect(app.text()).not.toContain("See 1");
+    await app.click("Clear the search");
+    expect(app.text()).not.toContain("turned off");
+  });
+
+  it("are mentioned next to what is found here, also if their country is hidden", async () => {
+    const short = { ...show(7, "Frieren Mini"), media: media(7, "Frieren Mini", { category: "short", countryOfOrigin: "CN" }) };
+    const app = await openSeason({ path: `${PAGE}?q=frieren`, preferences, shows: [...SHOWS, short, music(8, "Frieren Song")] });
+    expect(titles()).toEqual(["Frieren"]);
+    const link = app.find("1 short from China and 1 music video, in tabs that you turned off");
+    expect(link?.getAttribute("href")).toBe("/settings");
   });
 });
 
