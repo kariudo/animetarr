@@ -104,7 +104,7 @@
     </button>
   }
   @if (queue.entrance(); as text) {
-    <button type="button" class="link" (click)="browse.openQueue('all')">{{ text }}</button>
+    <button #entrance type="button" class="link" (click)="browse.openQueue('all')">{{ text }}</button>
   }
   @if (list.shows.length > 0) {
     @for (other of browse.foundElsewhere(); track other.key) {

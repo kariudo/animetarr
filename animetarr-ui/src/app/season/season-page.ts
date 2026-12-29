@@ -66,6 +66,9 @@ function isForSonarr({ media, match }: ListedShow): boolean {
   return match.target ? match.target.kind === "series" : media.category !== "movie" && media.category !== "music";
 }
 
+/** How long a click can still be meant for what was in its place before. */
+const SETTLING_MS = 500;
+
 /** More than fit on a large screen. */
 const CARDS_AT_ONCE = 24;
 
@@ -106,6 +109,7 @@ export class SeasonPage {
 
   private readonly cardList = viewChildren(ShowCard);
   private readonly review = viewChild(SuggestionReview);
+  private readonly bar = viewChild(BrowseBar);
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
 
   protected readonly links = LINKS;
@@ -125,6 +129,8 @@ export class SeasonPage {
     const current = this.queue.current();
     return current ? [current] : [];
   });
+  /** Whether the first suggestions have just put the list in another order. */
+  protected readonly isSettling = signal(false);
   /**
    * A phone needs most of a second for a few hundred cards. So after a choice
    * the first ones appear at once, and the others right after them.
@@ -213,6 +219,22 @@ export class SeasonPage {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
       });
+    });
+    effect((onCleanup) => {
+      if (!this.store.hasRatings() || !untracked(this.isSortedByRating)) return;
+      this.isSettling.set(true);
+      const timer = setTimeout(() => this.isSettling.set(false), SETTLING_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
+    let wasInQueue = false;
+    effect(() => {
+      const isInQueue = this.isInQueue();
+      if (wasInQueue && !isInQueue) {
+        this.whenFocusIsLost(() => {
+          if (!this.bar()?.focusSuggestions()) this.heading().nativeElement.focus({ preventScroll: true });
+        });
+      }
+      wasInQueue = isInQueue;
     });
     let hadProblem = false;
     effect(() => {

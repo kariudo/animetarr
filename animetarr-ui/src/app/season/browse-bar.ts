@@ -25,6 +25,7 @@ export class BrowseBar {
   });
 
   private readonly tabList = viewChild.required<ElementRef<HTMLElement>>("tabList");
+  private readonly entrance = viewChild<ElementRef<HTMLElement>>("entrance");
   private readonly filterButton = viewChild.required<ElementRef<HTMLElement>>("filterButton");
 
   constructor() {
@@ -53,6 +54,13 @@ export class BrowseBar {
   protected measure(): void {
     const { scrollLeft, scrollWidth, clientWidth } = this.tabList().nativeElement;
     this.hidden.set({ before: scrollLeft > 1, after: scrollLeft + clientWidth < scrollWidth - 1 });
+  }
+
+  /** @returns Whether there is a way to the suggestions, which then has the focus. */
+  focusSuggestions(): boolean {
+    const entrance = this.entrance()?.nativeElement;
+    entrance?.focus({ preventScroll: true });
+    return entrance !== undefined;
   }
 
   protected close(): void {

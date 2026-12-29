@@ -119,12 +119,15 @@ export class SeasonStore {
     source: () => ({ season: this.season(), newest: this.newestRatings(), isHeld: this.isSortedByRating() }),
     computation: ({ season, newest, isHeld }, previous) => {
       if (!previous || !isHeld || previous.source.season !== season) return newest;
+      // The first ones are what the user is waiting for.
+      if (previous.value.suggestions.size === 0) return newest;
       // What wasn't listed before moves the others anyway.
       const { listed, suggestions } = previous.value;
       const added = [...newest.suggestions].filter(([id]) => !listed.has(id));
       return { listed: new Set([...listed, ...newest.listed]), suggestions: new Map([...suggestions, ...added]) };
     },
   });
+  readonly hasRatings = computed(() => this.ratings().suggestions.size > 0);
   /** Whether there are newer ratings than those that the list is sorted by. */
   readonly hasNewRatings = computed(() => {
     const { suggestions } = this.ratings();
