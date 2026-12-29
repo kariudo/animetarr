@@ -822,6 +822,39 @@ describe("PUT /matches/:anilistId", () => {
     expect(slow.db.prepare("SELECT * FROM match_override").all()).toEqual([]);
   });
 
+  it("saves what the matcher has found without TheTVDB, but nothing else", async () => {
+    const stub = tvdbStub();
+    let logins: number | undefined;
+    const { put, remove, listed, tvdb, db } = await start({
+      // Nobody can log in any more: first it hangs, and then it says so.
+      tvdb: (request, count) => {
+        if (logins === undefined) return stub(request, count);
+        if (request.url !== "/login") return { status: 401, json: {} };
+        return ++logins === 1 ? "stall" : { status: 504, json: {} };
+      },
+    });
+    const found = await listed(1);
+    expect(found).toMatchObject({ target: { tvdbId: 9, season: 1 } });
+    logins = 0;
+    const asked = tvdb.requests.length;
+    expect(await put(1, series9(1))).toMatchObject({
+      status: 200,
+      body: { match: { status: "matched", method: "override", title: "Frieren", target: { tvdbId: 9, season: 1 } } },
+    });
+    // At most the missing description is looked up, which nobody waits for.
+    expect(tvdb.requests.slice(asked).every(({ url }) => !url.startsWith("/search"))).toBe(true);
+
+    expect((await put(1, series9(2))).status).toBe(504);
+    expect(await put(1, series9(2))).toEqual({
+      status: 502,
+      body: { message: "Unable to log in to TheTVDB: TheTVDB answered with an error (HTTP 504)." },
+    });
+    expect(db.prepare("SELECT tvdb_id, tvdb_season FROM match_override").all()).toEqual([
+      { tvdb_id: 9, tvdb_season: 1 },
+    ]);
+    expect(await remove(1)).toMatchObject({ status: 200, body: { match: found } });
+  });
+
   it("does not need TheTVDB to hide or to mark a show", async () => {
     const { put } = await start({ tvdb: await unusedAddress() });
     expect((await put(1, { state: "hidden" })).status).toBe(200);
