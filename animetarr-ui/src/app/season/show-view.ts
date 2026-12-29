@@ -116,6 +116,12 @@ export function needsReview({ match, isReported }: Pick<ListedShow, "match" | "i
   return match.status === "needs-review" || (isReported && match.status === "matched");
 }
 
+/** Whether it has no match although it should. Music videos are never looked for. */
+export function isMissing({ media, match, blockedBy }: Pick<ListedShow, "media" | "match" | "blockedBy">): boolean {
+  if (blockedBy || media.category === "music") return false;
+  return match.status === "unmatched" || match.status === "not-listed" || match.status === "error";
+}
+
 export interface MatchLink {
   title: string;
   url: string;

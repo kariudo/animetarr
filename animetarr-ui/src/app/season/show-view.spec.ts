@@ -1,11 +1,12 @@
 import type { LibraryMovie, LibrarySeason, ShowMatch } from "@api";
 import { describe, expect, it } from "vitest";
 
-import { doubtful, matched, matchedMovie, media, movie, music, show, unmatched } from "../../testing/shows";
+import { doubtful, hidden, matched, matchedMovie, media, movie, music, notListed, show, unmatched } from "../../testing/shows";
 import {
   descriptionOf,
   factsOf,
   shortFact,
+  isMissing,
   type ListedShow,
   missingFrom,
   noteOn,
@@ -101,6 +102,14 @@ describe("the note on a match", () => {
       tone: "error",
       reasons: ["Down."],
     });
+  });
+
+  it("only misses a match where there should be one", () => {
+    const { media: about } = show(1, "A");
+    const down = { status: "error", target: null, message: "Down." } as const;
+    expect([unmatched, notListed, down].map((match) => isMissing({ media: about, match }))).toEqual([true, true, true]);
+    expect([matched(1), doubtful(1), hidden].some((match) => isMissing({ media: about, match }))).toBe(false);
+    expect(isMissing(music(1, "A"))).toBe(false);
   });
 
   it("links a movie to TMDB", () => {

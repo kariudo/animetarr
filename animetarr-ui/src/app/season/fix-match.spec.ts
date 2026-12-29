@@ -35,6 +35,7 @@ type App = Awaited<ReturnType<typeof openSeason>>;
 
 /** Open the dialog of the first show. */
 async function openDialog(app: App, answer: CandidatesResult, button = "Fix match of Frieren") {
+  await app.openPanels();
   app.find(button)?.focus();
   await app.click(button);
   // For a certain match, it is in a menu.
@@ -140,6 +141,7 @@ describe("fixing a match", () => {
       });
     async function searchFirst(type: "text" | "url" | "number", button: string) {
       const app = await openSeason([show(1, "Frieren", doubtful(9))]);
+      await app.openPanels();
       await app.click(button);
       const suggestions = await app.requestOf("/matches/1/candidates");
       (await search(app, "x")).flush(answer(type, "x"));
@@ -398,7 +400,7 @@ describe("the mismatches of the UI from before 3.0", () => {
     localStorage.setItem("mismatches", '["Frieren","From another season"]');
     const app = await openSeason([show(1, "Frieren", matched(9)), show(2, "Other")]);
     expect(app.text()).toContain("1 to review");
-    expect(app.text()).toContain("Maybe not On TheTVDB");
+    expect(app.text()).toContain("Maybe not");
     await openDialog(app, candidates(matched(9)), "Add Frieren");
     app.http.expectNone("/series");
     expect(app.text()).toContain("You marked it as a mismatch in an earlier version of Animetarr.");

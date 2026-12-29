@@ -27,7 +27,7 @@ import { Blocking } from "./blocking";
       </div>
     }
   `,
-  styleUrls: ["../season/match-note.scss", "./block-note.scss"],
+  styleUrl: "./block-note.scss",
 })
 export class BlockNote {
   protected readonly blocking = inject(Blocking);

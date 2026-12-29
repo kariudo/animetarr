@@ -1,4 +1,4 @@
-<article [class.settling]="isSettling()" [attr.aria-labelledby]="'show-' + media().id" [style.--cover-color]="media().coverImage?.color">
+<article [class.settling]="isSettling()" [class.missing-match]="isMissing()" [class.doubtful]="isDoubtful() && !show().blockedBy" [attr.aria-labelledby]="'show-' + media().id" [style.--cover-color]="media().coverImage?.color">
   <div class="cover">
     @if (media().coverImage?.extraLarge; as url) {
       @if (hasCover()) {
@@ -74,7 +74,7 @@
     @if (show().blockedBy) {
       <app-block-note [show]="show()" />
     } @else if (!isCertain()) {
-      <app-match-note [show]="show()" (fix)="fix()" />
+      <app-match-note [show]="show()" [isReviewing]="isReviewing()" (fix)="fix()" />
     }
 
     <div class="description">

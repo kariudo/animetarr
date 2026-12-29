@@ -102,5 +102,10 @@ export async function openApp(url: string, signedIn = true, preferences: Prefere
       target.click();
       await settle();
     },
+    /** Open the panels of the guesses, which have what can be done about them. */
+    async openPanels(): Promise<void> {
+      element.querySelectorAll<HTMLElement>("app-match-note [aria-expanded=false]").forEach((button) => button.click());
+      await settle();
+    },
   };
 }
